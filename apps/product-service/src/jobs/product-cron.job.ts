@@ -1,38 +1,38 @@
 import imagekit from "@packages/libs/imagekit";
-import { prisma } from "@packages/libs/prisma";
+import { purgeExpiredProducts as deleteExpiredProducts } from "@packages/db/repositories/products";
 import cron from "node-cron";
 
+const PURGE_BATCH_SIZE = 100;
+
 /**
- * Permanently removes products whose soft-delete restore window has expired,
- * together with their image records and the files stored in ImageKit.
+ * Permanently removes products whose restore window has passed, then deletes
+ * their stored images from ImageKit. Rows are claimed with SKIP LOCKED, so
+ * overlapping runs or several service instances never purge the same
+ * product twice. The database is the source of truth: if deleting a file
+ * fails, it is logged (with its id) for manual clean-up.
  */
 export const purgeExpiredProducts = async () => {
-  const expired = await prisma.products.findMany({
-    where: { isDeleted: true, deletedAt: { lt: new Date() } },
-    select: { id: true, images: { select: { id: true, file_id: true } } },
-  });
+  let total = 0;
 
-  let purged = 0;
-  for (const product of expired) {
-    try {
-      for (const image of product.images) {
-        await imagekit.deleteFile(image.file_id).catch((error: unknown) => {
-          // A file that is already gone should not block the purge.
-          console.warn(`Could not delete ImageKit file ${image.file_id}:`, error);
-        });
+  for (;;) {
+    const purged = await deleteExpiredProducts(PURGE_BATCH_SIZE);
+    total += purged.length;
+
+    const fileIds = purged.flatMap((product) => product.imageFileIds);
+    const results = await Promise.allSettled(
+      fileIds.map((fileId) => imagekit.deleteFile(fileId)),
+    );
+    results.forEach((result, index) => {
+      if (result.status === "rejected") {
+        console.error(`Could not delete ImageKit file ${fileIds[index]}:`, result.reason);
       }
-      await prisma.$transaction([
-        prisma.images.deleteMany({ where: { productsId: product.id } }),
-        prisma.products.delete({ where: { id: product.id } }),
-      ]);
-      purged += 1;
-    } catch (error) {
-      console.error(`Failed to purge product ${product.id}:`, error);
-    }
+    });
+
+    if (purged.length < PURGE_BATCH_SIZE) break;
   }
 
-  if (expired.length > 0) {
-    console.log(`${purged}/${expired.length} expired products permanently deleted.`);
+  if (total > 0) {
+    console.log(`${total} expired products permanently deleted.`);
   }
 };
 
