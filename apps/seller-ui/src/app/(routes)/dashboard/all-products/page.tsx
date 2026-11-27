@@ -136,14 +136,17 @@ const ProductList = () => {
         ),
       },
       {
-        accessorKey: "rating",
+        accessorKey: "ratings",
         header: "Rating",
-        cell: ({ row }: any) => (
-          <div className="flex items-center gap-1 text-yellow-400">
-            <Star fill="#fdeo47" size={16} />{" "}
-            <span className="text-white">{row.original.rating || 5}</span>
-          </div>
-        ),
+        cell: ({ row }: any) =>
+          row.original.ratings > 0 ? (
+            <div className="flex items-center gap-1 text-yellow-400">
+              <Star fill="#facc15" size={16} />{" "}
+              <span className="text-white">{row.original.ratings.toFixed(1)}</span>
+            </div>
+          ) : (
+            <span className="text-gray-400">No ratings yet</span>
+          ),
       },
       {
         header: "Actions",
