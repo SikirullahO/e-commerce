@@ -22,6 +22,12 @@ import {
   verifyUserForgotPassword,
 } from "../controller/auth.controller";
 import {
+  addAddress,
+  editAddress,
+  listAddresses,
+  removeAddress,
+} from "../controller/address.controller";
+import {
   isSellerAuthenticated,
   isUserAuthenticated,
 } from "@packages/middleware/isAuthenticated";
@@ -38,6 +44,12 @@ router.get("/logged-in-user", isUserAuthenticated, getUser);
 router.post("/forgot-password-user", userForgotPassword);
 router.post("/verify-forgot-password-user", verifyUserForgotPassword);
 router.post("/reset-password-user", resetUserPassword);
+
+// buyer addresses
+router.get("/addresses", isUserAuthenticated, listAddresses);
+router.post("/addresses", isUserAuthenticated, addAddress);
+router.put("/addresses/:addressId", isUserAuthenticated, editAddress);
+router.delete("/addresses/:addressId", isUserAuthenticated, removeAddress);
 
 // seller accounts
 router.post("/seller-registration", registerSeller);
