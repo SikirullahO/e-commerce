@@ -8,6 +8,7 @@ import { AlignLeft, ChevronDown, HeartIcon } from "lucide-react";
 import Link from "next/link";
 import React, { useEffect, useState } from "react";
 import { useStore } from "apps/user-ui/src/store";
+import useCart from "apps/user-ui/src/hooks/useCart";
 import { useQuery } from "@tanstack/react-query";
 import axiosInstance from "apps/user-ui/src/utils/axiosInstance";
 
@@ -16,7 +17,7 @@ const HeaderBottom = () => {
   const [isSticky, setIsSticky] = useState(false);
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
   const wishlist = useStore((state: any) => state.wishlist);
-  const cart = useStore((state: any) => state.cart);
+  const { itemCount } = useCart();
   const { user, isLoading } = useUser();
 
   const { data } = useQuery({
@@ -192,7 +193,7 @@ const HeaderBottom = () => {
                   <CartIcon />
                   <div className="w-6 h-6 border-2 border-white bg-red-500 absolute rounded-full flex items-center justify-center top-[-10px] right-[-10px]">
                     <span className="text-white font-medium text-sm">
-                      {cart?.length}
+                      {itemCount}
                     </span>
                   </div>
                 </Link>
