@@ -203,7 +203,7 @@ const OrderDetails = () => {
           <dd className="text-right">{money(o.shipping)}</dd>
           {o.discount > 0 && (
             <>
-              <dt>Discount</dt>
+              <dt>Discount{o.discountCode ? ` (${o.discountCode})` : ""}</dt>
               <dd className="text-right">−{money(o.discount)}</dd>
             </>
           )}
