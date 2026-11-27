@@ -8,7 +8,8 @@
     "dev:ui": "concurrently -k -n user-ui,seller-ui \"npm run dev -w apps/user-ui\" \"npm run dev -w apps/seller-ui\"",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "jest --config jest.unit.config.js",
+    "test": "jest",
+    "e2e": "npm run e2e -w apps/auth-service-e2e",
     "auth-docs": "node apps/auth-service/src/swagger.js",
     "product-docs": "node apps/product-service/src/swagger.js"
   },
