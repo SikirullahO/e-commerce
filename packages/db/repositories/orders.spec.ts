@@ -6,6 +6,7 @@ import { createProduct } from "./products";
 import { addToCart, getCart } from "./cart";
 import { createUserAddress } from "./addresses";
 import { CheckoutError } from "./order-plan";
+import { createDiscountCode } from "./discount-codes";
 import {
   cancelUserOrder,
   expireUnpaidOrders,
@@ -13,6 +14,7 @@ import {
   listUserOrders,
   placeOrder,
   PlaceOrderInput,
+  previewOrder,
 } from "./orders";
 
 beforeEach(resetTables);
@@ -257,7 +259,6 @@ describe("discount codes at checkout", () => {
     const shop = await newShop();
     const product = await newProduct(shop.id, { priceMinor: 100000 });
     const sellerId = (await query<{ id: string }>("SELECT seller_id AS id FROM shops WHERE id = $1", [shop.id]))[0].id;
-    const { createDiscountCode } = await import("./discount-codes");
     const code = await createDiscountCode({
       sellerId,
       publicName: "Launch",
@@ -269,7 +270,6 @@ describe("discount codes at checkout", () => {
     const buyer = await newBuyer();
     await addToCart(buyer.user.id, product.id, 2);
 
-    const { previewOrder } = await import("./orders");
     const preview = await previewOrder(buyer.user.id, {
       paymentMethod: "online",
       shippingPerShopMinor: 150000,
