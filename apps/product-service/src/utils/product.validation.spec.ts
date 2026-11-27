@@ -32,12 +32,22 @@ describe("parseProductInput", () => {
     expect(result.slug).toBe("wireless-mouse");
     expect(result.tags).toEqual(["mouse", "wireless"]);
     expect(result.stock).toBe(10);
-    expect(result.sale_price).toBe(40);
-    expect(result.regular_price).toBe(50);
+    expect(result.currency).toBe("NGN");
+    expect(result.salePriceMinor).toBe(4000);
+    expect(result.regularPriceMinor).toBe(5000);
+    expect(result.cashOnDelivery).toBe(true);
     expect(result.images).toEqual([
-      { fileId: "file-1", file_url: "https://ik.imagekit.io/x/1.jpg" },
+      { fileId: "file-1", url: "https://ik.imagekit.io/x/1.jpg" },
     ]);
     expect(result.status).toBe("Active");
+  });
+
+  it("converts prices to exact minor units", () => {
+    const result = parseProductInput(
+      validProduct({ regular_price: "4.35", sale_price: 1.1 }),
+    );
+    expect(result.regularPriceMinor).toBe(435);
+    expect(result.salePriceMinor).toBe(110);
   });
 
   it("accepts a stock of zero", () => {
@@ -57,6 +67,9 @@ describe("parseProductInput", () => {
     ["sale above regular", { sale_price: "60" }],
     ["no images", { images: [null] }],
     ["no tags", { tags: "" }],
+    ["too many decimals", { sale_price: "39.999" }],
+    ["non-UUID discount code", { discountCodes: ["64b7f0c2a1b2c3d4e5f60718"] }],
+    ["unsupported currency", { currency: "XYZ" }],
     ["invalid slug", { slug: "Bad Slug!" }],
     ["missing title", { title: "  " }],
   ])("rejects %s", (_label, overrides) => {
@@ -71,7 +84,7 @@ describe("parseProductInput", () => {
         detailed_description: '<p>Hi</p><script>alert(1)</script><img src=x onerror="x()">',
       }),
     );
-    expect(result.detailed_description).toBe("<p>Hi</p>");
+    expect(result.detailedDescription).toBe("<p>Hi</p>");
   });
 
   it("only allows Draft or Active status", () => {
@@ -92,34 +105,54 @@ describe("parseProductInput", () => {
         ],
       }),
     );
-    expect(result.custom_specifications).toEqual([{ name: "Weight", value: "90g" }]);
-    expect(result.custom_properties).toEqual([
+    expect(result.customSpecifications).toEqual([{ name: "Weight", value: "90g" }]);
+    expect(result.customProperties).toEqual([
       { label: "Material", values: ["Plastic"] },
     ]);
   });
 });
 
 describe("parseDiscountCodeInput", () => {
-  it("normalizes the code to upper case", () => {
+  it("parses a percentage code exactly", () => {
     expect(
       parseDiscountCodeInput({
         public_name: "Launch",
         discountType: "percentage",
-        discountValue: "10",
+        discountValue: "12.5",
         discountCode: " launch10 ",
       }),
     ).toEqual({
-      public_name: "Launch",
+      publicName: "Launch",
+      code: "LAUNCH10",
       discountType: "percentage",
-      discountValue: 10,
-      discountCode: "LAUNCH10",
+      percentOff: 12.5,
+    });
+  });
+
+  it("parses a flat code into minor units", () => {
+    expect(
+      parseDiscountCodeInput({
+        public_name: "Flat",
+        discountType: "flat",
+        discountValue: "500",
+        discountCode: "FLAT500",
+      }),
+    ).toEqual({
+      publicName: "Flat",
+      code: "FLAT500",
+      discountType: "flat",
+      currency: "NGN",
+      amountOffMinor: 50000,
     });
   });
 
   it.each([
     [{ discountType: "bogus", discountValue: "10" }],
     [{ discountType: "percentage", discountValue: "150" }],
+    [{ discountType: "percentage", discountValue: "0" }],
+    [{ discountType: "percentage", discountValue: "10.555" }],
     [{ discountType: "flat", discountValue: "0" }],
+    [{ discountType: "flat", discountValue: "abc" }],
   ])("rejects invalid input %#", (overrides) => {
     expect(() =>
       parseDiscountCodeInput({

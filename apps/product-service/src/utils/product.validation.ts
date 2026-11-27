@@ -1,4 +1,12 @@
 import { ValidationError } from "@packages/error-handler";
+import type { CreateProductInput } from "@packages/db/repositories/products";
+import type { CreateDiscountCodeInput } from "@packages/db/repositories/discount-codes";
+import { isUuid } from "@packages/utils/ids";
+import {
+  DEFAULT_CURRENCY,
+  isSupportedCurrency,
+  toMinorUnits,
+} from "@packages/utils/money";
 import { sanitizeRichText } from "./sanitize";
 
 export const MAX_PRODUCT_IMAGES = 8;
@@ -13,6 +21,32 @@ const isNonEmptyString = (value: unknown): value is string =>
 
 const toNumber = (value: unknown): number =>
   typeof value === "number" ? value : Number(String(value ?? "").trim());
+
+const asAmountText = (value: unknown): string | number =>
+  typeof value === "number" ? value : String(value ?? "");
+
+/** Parses a major-unit amount (e.g. "1500.50") into positive minor units. */
+const parseAmount = (value: unknown, currency: string, label: string): number => {
+  let minor: number;
+  try {
+    minor = toMinorUnits(asAmountText(value), currency);
+  } catch {
+    throw new ValidationError(`${label} must be a valid amount in ${currency}.`);
+  }
+  if (minor <= 0) {
+    throw new ValidationError(`${label} must be greater than 0.`);
+  }
+  return minor;
+};
+
+const parseCurrency = (value: unknown): string => {
+  if (value === undefined || value === null || value === "") return DEFAULT_CURRENCY;
+  const currency = String(value).trim().toUpperCase();
+  if (!isSupportedCurrency(currency)) {
+    throw new ValidationError(`Unsupported currency: ${currency}`);
+  }
+  return currency;
+};
 
 export interface ParsedImageUpload {
   base64: string;
@@ -60,29 +94,8 @@ export interface ProductProperty {
   values: string[];
 }
 
-export interface ProductInput {
-  title: string;
-  slug: string;
-  short_description: string;
-  detailed_description: string;
-  warranty?: string;
-  tags: string[];
-  cashOnDelivery: "yes" | "no";
-  brand?: string;
-  video_url?: string;
-  category: string;
-  subCategory: string;
-  colors: string[];
-  sizes: string[];
-  discountCodeIds: string[];
-  stock: number;
-  sale_price: number;
-  regular_price: number;
-  custom_specifications: ProductSpecification[];
-  custom_properties: ProductProperty[];
-  images: ProductImageInput[];
-  status: "Active" | "Draft";
-}
+/** A validated product, ready to store for a shop. */
+export type ProductInput = Omit<CreateProductInput, "shopId">;
 
 const stringList = (value: unknown): string[] => {
   if (Array.isArray(value)) {
@@ -175,16 +188,16 @@ export const parseProductInput = (body: Record<string, unknown>): ProductInput =
     throw new ValidationError("Stock must be a whole number of 0 or more.");
   }
 
-  const regular_price = toNumber(body.regular_price);
-  const sale_price = toNumber(body.sale_price);
-  if (!Number.isFinite(regular_price) || regular_price <= 0) {
-    throw new ValidationError("Regular price must be greater than 0.");
-  }
-  if (!Number.isFinite(sale_price) || sale_price <= 0) {
-    throw new ValidationError("Sale price must be greater than 0.");
-  }
-  if (sale_price > regular_price) {
+  const currency = parseCurrency(body.currency);
+  const regularPriceMinor = parseAmount(body.regular_price, currency, "Regular price");
+  const salePriceMinor = parseAmount(body.sale_price, currency, "Sale price");
+  if (salePriceMinor > regularPriceMinor) {
     throw new ValidationError("Sale price cannot be higher than the regular price.");
+  }
+
+  const discountCodeIds = stringList(body.discountCodes);
+  if (!discountCodeIds.every(isUuid)) {
+    throw new ValidationError("One or more discount codes are invalid.");
   }
 
   const images = parseImages(body.images);
@@ -195,40 +208,36 @@ export const parseProductInput = (body: Record<string, unknown>): ProductInput =
     throw new ValidationError(`A product can have at most ${MAX_PRODUCT_IMAGES} images.`);
   }
 
-  const cashOnDelivery = body.cash_on_delivery === "no" ? "no" : "yes";
-  const status = body.status === "Draft" ? "Draft" : "Active";
-
   return {
     title: String(body.title).trim(),
     slug,
-    short_description: String(body.short_description).trim(),
-    detailed_description: sanitizeRichText(optionalString(body.detailed_description) ?? ""),
+    shortDescription: String(body.short_description).trim(),
+    detailedDescription: sanitizeRichText(optionalString(body.detailed_description) ?? ""),
     warranty: optionalString(body.warranty),
     tags,
-    cashOnDelivery,
+    cashOnDelivery: body.cash_on_delivery !== "no",
     brand: optionalString(body.brand),
-    video_url: optionalString(body.video_url),
+    videoUrl: optionalString(body.video_url),
     category: String(body.category).trim(),
     subCategory: String(body.subCategory).trim(),
     colors: stringList(body.colors),
     sizes: stringList(body.sizes),
-    discountCodeIds: stringList(body.discountCodes),
+    discountCodeIds: [...new Set(discountCodeIds)],
     stock,
-    sale_price,
-    regular_price,
-    custom_specifications: parseSpecifications(body.custom_specifications),
-    custom_properties: parseProperties(body.customProperties),
-    images,
-    status,
+    currency,
+    regularPriceMinor,
+    salePriceMinor,
+    customSpecifications: parseSpecifications(body.custom_specifications),
+    customProperties: parseProperties(body.customProperties),
+    images: images.map((image) => ({ fileId: image.fileId, url: image.file_url })),
+    status: body.status === "Draft" ? "Draft" : "Active",
   };
 };
 
-export interface DiscountCodeInput {
-  public_name: string;
-  discountType: "percentage" | "flat";
-  discountValue: number;
-  discountCode: string;
-}
+/** A validated discount code, ready to store for a seller. */
+export type DiscountCodeInput =
+  | Omit<Extract<CreateDiscountCodeInput, { discountType: "percentage" }>, "sellerId">
+  | Omit<Extract<CreateDiscountCodeInput, { discountType: "flat" }>, "sellerId">;
 
 export const parseDiscountCodeInput = (
   body: Record<string, unknown>,
@@ -237,20 +246,35 @@ export const parseDiscountCodeInput = (
   if (!isNonEmptyString(public_name) || !isNonEmptyString(discountCode)) {
     throw new ValidationError("Title and discount code are required.");
   }
-  if (discountType !== "percentage" && discountType !== "flat") {
-    throw new ValidationError("Discount type must be 'percentage' or 'flat'.");
-  }
-  const discountValue = toNumber(body.discountValue);
-  if (!Number.isFinite(discountValue) || discountValue <= 0) {
-    throw new ValidationError("Discount value must be greater than 0.");
-  }
-  if (discountType === "percentage" && discountValue > 100) {
-    throw new ValidationError("A percentage discount cannot exceed 100%.");
-  }
-  return {
-    public_name: public_name.trim(),
-    discountType,
-    discountValue,
-    discountCode: discountCode.trim().toUpperCase(),
+  const common = {
+    publicName: public_name.trim(),
+    code: discountCode.trim().toUpperCase(),
   };
+
+  if (discountType === "percentage") {
+    // Percentages keep up to two decimal places (e.g. 12.5%), parsed exactly
+    // as hundredths of a percent.
+    let hundredths: number;
+    try {
+      hundredths = toMinorUnits(asAmountText(body.discountValue), "USD");
+    } catch {
+      throw new ValidationError("Percentage must be a number with at most two decimals.");
+    }
+    if (hundredths <= 0 || hundredths > 10_000) {
+      throw new ValidationError("A percentage discount must be above 0 and at most 100%.");
+    }
+    return { ...common, discountType, percentOff: hundredths / 100 };
+  }
+
+  if (discountType === "flat") {
+    const currency = parseCurrency(body.currency);
+    return {
+      ...common,
+      discountType,
+      currency,
+      amountOffMinor: parseAmount(body.discountValue, currency, "Discount amount"),
+    };
+  }
+
+  throw new ValidationError("Discount type must be percentage or flat.");
 };
