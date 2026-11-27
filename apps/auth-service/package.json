@@ -3,37 +3,10 @@
   "version": "0.0.1",
   "private": true,
   "scripts": {
-    "dev": "node src/main.ts"
-  },
-  "nx": {
-    "name": "@e-commerce/auth-service",
-    "projectType": "application",
-    "sourceRoot": "auth-service/src",
-    "targets": {
-      "serve": {
-        "executor": "@nx/js:node",
-        "defaultConfiguration": "development",
-        "dependsOn": [
-          "build"
-        ],
-        "options": {
-          "buildTarget": "@e-commerce/auth-service:build",
-          "runBuildTargetDependencies": false
-        },
-        "configurations": {
-          "development": {
-            "buildTarget": "@e-commerce/auth-service:build:development"
-          },
-          "production": {
-            "buildTarget": "@e-commerce/auth-service:build:production"
-          }
-        }
-      },
-      "test": {
-        "options": {
-          "passWithNoTests": true
-        }
-      }
-    }
+    "dev": "node ../../scripts/build-service.mjs auth-service --watch",
+    "build": "node ../../scripts/build-service.mjs auth-service",
+    "start": "cd ../.. && node --enable-source-maps apps/auth-service/dist/main.js",
+    "typecheck": "tsc -p tsconfig.app.json",
+    "test": "jest -c jest.config.cts"
   }
 }
