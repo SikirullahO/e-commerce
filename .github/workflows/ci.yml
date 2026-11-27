@@ -32,9 +32,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      # Placeholders so code generation and builds can run; no service is
-      # contacted during CI.
-      DATABASE_URL: mongodb://localhost:27017/ci
+      # Placeholders so the apps can build; no external service is contacted.
       NEXT_PUBLIC_SERVER_URI: http://localhost:8081
       NEXT_PUBLIC_USER_UI_LINK: http://localhost:3000
       POSTGRES_TEST_URL: postgres://ebuy:ebuy@localhost:5432/ebuy_test
@@ -50,9 +48,6 @@ jobs:
       - run: npm install -g npm@11.6.4
 
       - run: npm ci
-
-      - name: Generate Prisma client
-        run: npx prisma generate
 
       - name: Type-check
         run: npm run typecheck
