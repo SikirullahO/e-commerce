@@ -1,10 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "out-tsc/auth-service",
-    "types": ["node"],
-    "rootDir": "../../",
-    "tsBuildInfoFile": "out-tsc/auth-service/tsconfig.app.tsbuildinfo"
+    "types": [
+      "node"
+    ],
+    "rootDir": "../../"
   },
   "include": [
     "src/**/*.ts",
