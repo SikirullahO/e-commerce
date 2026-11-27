@@ -9,6 +9,7 @@ import "./jobs/reservation-expiry.job";
 import cartRouter from "./routes/cart.routes";
 import orderRouter from "./routes/order.routes";
 import paymentRouter, { webhookRouter } from "./routes/payment.routes";
+import sellerOrderRouter from "./routes/seller-order.routes";
 
 const app = express();
 
@@ -35,6 +36,7 @@ app.get("/", (_req, res) => {
 app.use("/api", cartRouter);
 app.use("/api", orderRouter);
 app.use("/api", paymentRouter);
+app.use("/api", sellerOrderRouter);
 
 app.use(errorMiddleware);
 
