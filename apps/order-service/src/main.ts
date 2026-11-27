@@ -10,6 +10,7 @@ import cartRouter from "./routes/cart.routes";
 import orderRouter from "./routes/order.routes";
 import paymentRouter, { webhookRouter } from "./routes/payment.routes";
 import sellerOrderRouter from "./routes/seller-order.routes";
+import adminRouter from "./routes/admin.routes";
 
 const app = express();
 
@@ -37,6 +38,7 @@ app.use("/api", cartRouter);
 app.use("/api", orderRouter);
 app.use("/api", paymentRouter);
 app.use("/api", sellerOrderRouter);
+app.use("/api", adminRouter);
 
 app.use(notFoundHandler);
 app.use(errorMiddleware);
