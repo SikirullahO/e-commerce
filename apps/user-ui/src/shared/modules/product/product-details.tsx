@@ -11,6 +11,8 @@ import useLocationTracking from "apps/user-ui/src/hooks/useLocationTracking";
 import useDeviceTracking from "apps/user-ui/src/hooks/useDeviceTracking";
 import { useStore } from "apps/user-ui/src/store";
 import { trackEvent } from "apps/user-ui/src/utils/trackEvent";
+import useCart from "apps/user-ui/src/hooks/useCart";
+import { formatMoney } from "apps/user-ui/src/utils/money";
 
 type ProductImage = { id?: string; url: string | null };
 type ProductSpecification = { name: string; value: string };
@@ -33,6 +35,7 @@ export type ProductDetailsData = {
   sizes: string[];
   stock: number;
   sale_price: number;
+  currency?: string;
   regular_price: number;
   ratings?: number | null;
   warranty?: string | null;
@@ -55,12 +58,11 @@ const ProductDetails = ({ product }: { product: ProductDetailsData }) => {
   const location = useLocationTracking();
   const deviceInfo = useDeviceTracking();
 
-  const addToCart = useStore((state) => state.addToCart);
   const addToWishlist = useStore((state) => state.addToWishlist);
   const removeFromWishlist = useStore((state) => state.removeFromWishlist);
-  const isInCart = useStore((state) =>
-    state.cart.some((item) => item.id === product.id),
-  );
+  const cart = useCart();
+  const isInCart = cart.contains(product.id);
+  const [cartError, setCartError] = useState<string | null>(null);
   const isWishlisted = useStore((state) =>
     state.wishlist.some((item) => item.id === product.id),
   );
@@ -79,12 +81,13 @@ const ProductDetails = ({ product }: { product: ProductDetailsData }) => {
   }, [user?.id, product.id, location, deviceInfo]);
 
   const outOfStock = product.stock <= 0;
-  const cartItem = {
-    ...product,
-    price: product.sale_price,
-    image: images[0]?.url ?? "",
-    quantity,
-    selectedOptions: { color, size },
+  const wishlistItem = { ...product, selectedOptions: { color, size } };
+
+  const addToCart = () => {
+    setCartError(null);
+    cart.add(product, quantity, { color, size }).catch(() => {
+      setCartError("Could not add this item to your cart. Please try again.");
+    });
   };
 
   const specifications = Array.isArray(product.custom_specifications)
@@ -151,11 +154,11 @@ const ProductDetails = ({ product }: { product: ProductDetailsData }) => {
 
           <div className="mt-5 flex items-center gap-4">
             <span className="text-3xl font-semibold text-gray-900">
-              ${product.sale_price.toFixed(2)}
+              {formatMoney(product.sale_price, product.currency)}
             </span>
             {product.regular_price > product.sale_price && (
               <span className="text-lg text-red-600 line-through">
-                ${product.regular_price.toFixed(2)}
+                {formatMoney(product.regular_price, product.currency)}
               </span>
             )}
           </div>
@@ -220,8 +223,8 @@ const ProductDetails = ({ product }: { product: ProductDetailsData }) => {
             </div>
             <button
               type="button"
-              disabled={isInCart || outOfStock}
-              onClick={() => addToCart(cartItem, user, location, deviceInfo)}
+              disabled={isInCart || outOfStock || cart.isUpdating}
+              onClick={addToCart}
               className="flex items-center gap-2 px-5 py-2 bg-[#ff5722] hover:bg-[#e64a19] text-white font-medium rounded-lg transition disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <CartIcon /> {isInCart ? "In Cart" : "Add to Cart"}
@@ -235,7 +238,7 @@ const ProductDetails = ({ product }: { product: ProductDetailsData }) => {
               onClick={() =>
                 isWishlisted
                   ? removeFromWishlist(product.id, user, location, deviceInfo)
-                  : addToWishlist(cartItem, user, location, deviceInfo)
+                  : addToWishlist(wishlistItem, user, location, deviceInfo)
               }
             >
               <Heart
@@ -245,6 +248,12 @@ const ProductDetails = ({ product }: { product: ProductDetailsData }) => {
               />
             </button>
           </div>
+
+          {cartError && (
+            <p role="alert" className="mt-3 text-sm text-red-600">
+              {cartError}
+            </p>
+          )}
 
           <p
             className={`mt-3 font-semibold ${outOfStock ? "text-red-600" : "text-green-600"}`}
