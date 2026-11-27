@@ -39,7 +39,10 @@ export const sendEmail = async (
   data: Record<string, unknown>,
 ): Promise<boolean> => {
   try {
-    const html = await renderEmailTemplate(templateName, data);
+    const html = await renderEmailTemplate(templateName, {
+      supportEmail: process.env.SUPPORT_EMAIL || process.env.SMTP_USER,
+      ...data,
+    });
 
     await transporter.sendMail({
       from: process.env.SMTP_FROM || `"Ebuy" <${process.env.SMTP_USER}>`,

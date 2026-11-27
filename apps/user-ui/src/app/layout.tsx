@@ -5,8 +5,8 @@ import { Poppins, Roboto } from "next/font/google";
 import Providers from "./providers";
 
 export const metadata = {
-  title: "Eshop",
-  description: "Eshop",
+  title: "Ebuy",
+  description: "Shop quality products from trusted sellers on Ebuy.",
 };
 
 const roboto = Roboto({

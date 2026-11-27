@@ -62,7 +62,7 @@ const Login = () => {
       <div className="w-full flex justify-center">
         <div className="md:w-[480px] p-8 bg-white shadow rounded-lg">
           <h3 className="text-3xl font-semibold text-center mb-2">
-            Login to Eshop
+            Login to Ebuy
           </h3>
           <p className="text-center text-gray-500 mb-4">
             Don't have an account?{" "}
@@ -81,7 +81,7 @@ const Login = () => {
             <label className="block text-gray-700 mb-1">Email</label>
             <input
               type="email"
-              placeholder="support@becodemy.com"
+              placeholder="you@example.com"
               className="w-full p-2 border border-gray-300 outline-0 !rounded mb-1"
               {...register("email", {
                 required: "Email is required",
