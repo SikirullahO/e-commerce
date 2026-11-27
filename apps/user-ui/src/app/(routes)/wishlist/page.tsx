@@ -41,7 +41,7 @@ const WishListPage = () => {
 
   return (
     <div className="w-full bg-white">
-      <div className="md:[80%] w-[95%] mx-auto min-h-screen">
+      <div className="md:w-[80%] w-[95%] mx-auto min-h-screen">
         {/* Breadcrumb */}
         <div className="pb-[50px]">
           <h1 className="md:pt-[50px] font-medium text-[44px] leading-[1] mb-[16px] font-jost">
