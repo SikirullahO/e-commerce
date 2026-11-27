@@ -12,7 +12,8 @@ services:
       POSTGRES_PASSWORD: ebuy
       POSTGRES_DB: ebuy
     ports:
-      - "5432:5432"
+      # 5433 on the host avoids clashing with a locally installed PostgreSQL.
+      - "5433:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
