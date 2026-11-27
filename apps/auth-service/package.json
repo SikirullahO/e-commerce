@@ -7,6 +7,6 @@
     "build": "node ../../scripts/build-service.mjs auth-service",
     "start": "cd ../.. && node --enable-source-maps apps/auth-service/dist/main.js",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "jest -c jest.config.cts"
+    "test": "jest -c jest.config.cjs"
   }
 }

@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "scripts": {
-    "e2e": "jest -c jest.config.cts",
+    "e2e": "jest -c jest.config.cjs",
     "typecheck": "tsc -p tsconfig.json"
   }
 }

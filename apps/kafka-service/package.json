@@ -7,6 +7,6 @@
     "build": "node ../../scripts/build-service.mjs kafka-service",
     "start": "cd ../.. && node --enable-source-maps apps/kafka-service/dist/main.js",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "jest -c jest.config.cts"
+    "test": "jest -c jest.config.cjs"
   }
 }
