@@ -1,0 +1,13 @@
+import { closePool, query } from "../index";
+
+/** Empties every application table between tests. */
+export const resetTables = async () => {
+  await query(`
+    TRUNCATE users, sellers, shops, shop_reviews, discount_codes, products,
+      product_images, product_discount_codes, user_analytics, user_actions,
+      product_analytics, processed_events
+    RESTART IDENTITY CASCADE
+  `);
+};
+
+export { closePool };

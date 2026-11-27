@@ -9,6 +9,7 @@
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "jest",
+    "test:db": "jest -c packages/db/jest.config.cjs",
     "e2e": "npm run e2e -w apps/auth-service-e2e",
     "db:migrate": "node scripts/migrate.mjs",
     "db:status": "node scripts/migrate.mjs --status",
