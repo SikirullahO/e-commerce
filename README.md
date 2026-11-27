@@ -1,82 +1,74 @@
-# ECommerce
+# Ebuy
 
-<a alt="Nx logo" href="https://nx.dev" target="_blank" rel="noreferrer"><img src="https://raw.githubusercontent.com/nrwl/nx/master/images/nx-logo.png" width="45"></a>
+Ebuy is a multi-vendor marketplace: buyers shop from many independent sellers,
+each running their own shop.
 
-✨ Your new, shiny [Nx workspace](https://nx.dev) is almost ready ✨.
+The repository is an npm workspace with Node.js services behind an API gateway
+and two Next.js frontends.
 
-[Learn more about this workspace setup and its capabilities](https://nx.dev/nx-api/node?utm_source=nx_project&amp;utm_medium=readme&amp;utm_campaign=nx_projects) or run `npx nx graph` to visually explore what was created. Now, let's get you up to speed!
+| Path | What it is | Port |
+| --- | --- | --- |
+| `apps/api-gateway` | Express gateway: rate limiting, CORS, proxies `/product/*` to the product service and everything else to the auth service | 8081 |
+| `apps/auth-service` | Buyer and seller accounts: registration with email OTP, login, sessions, password reset, shop onboarding | 6001 |
+| `apps/product-service` | Products, categories, discount codes, image uploads, search, analytics event intake | 6002 |
+| `apps/kafka-service` | Kafka consumer that turns buyer events into user and product analytics | – |
+| `apps/user-ui` | Storefront (Next.js) | 3000 |
+| `apps/seller-ui` | Seller dashboard (Next.js) | 3001 |
+| `apps/auth-service-e2e` | Smoke tests against a running auth service | – |
+| `packages/` | Shared code imported as `@packages/*`: error classes, auth middleware, Prisma/Redis/ImageKit clients, Kafka helpers, form components | – |
+| `prisma/` | Database schema (Prisma) | – |
 
-## Finish your CI setup
+The frontends call the gateway only (`NEXT_PUBLIC_SERVER_URI`).
 
-[Click here to finish setting up your workspace!](https://cloud.nx.app/connect/ob0PiRAUfx)
+## Requirements
 
+- Node.js 22.12 or newer
+- npm 11 (the lockfile is maintained with npm 11; `npm install -g npm@11`)
+- Access to MongoDB, Redis, Kafka, SMTP, ImageKit and Stripe (see `.env.example`)
 
-## Run tasks
-
-To run the dev server for your app, use:
-
-```sh
-npx nx serve auth-service
-```
-
-To create a production bundle:
-
-```sh
-npx nx build auth-service
-```
-
-To see all available targets to run for a project, run:
-
-```sh
-npx nx show project auth-service
-```
-
-These targets are either [inferred automatically](https://nx.dev/concepts/inferred-tasks?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) or defined in the `project.json` or `package.json` files.
-
-[More about running tasks in the docs &raquo;](https://nx.dev/features/run-tasks?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-
-## Add new projects
-
-While you could add new projects to your workspace manually, you might want to leverage [Nx plugins](https://nx.dev/concepts/nx-plugins?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) and their [code generation](https://nx.dev/features/generate-code?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) feature.
-
-Use the plugin's generator to create new projects.
-
-To generate a new application, use:
+## Getting started
 
 ```sh
-npx nx g @nx/node:app demo
+npm install
+cp .env.example .env                 # fill in real values
+cp apps/user-ui/.env.example apps/user-ui/.env
+cp apps/seller-ui/.env.example apps/seller-ui/.env
+npx prisma generate                  # generates the client into generated/prisma
+npx prisma db push                   # creates collections and indexes
+npm run dev                          # all services and both apps
 ```
 
-To generate a new library, use:
+To start only one side, use `npm run dev:services` or `npm run dev:ui`. To start
+a single app, use `npm run dev -w apps/<name>`. Services rebuild and restart when their
+source changes.
+
+Never commit `.env` files; only the `.env.example` templates are tracked.
+
+## Scripts
+
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Run every service and app in watch mode |
+| `npm run build` | Build all services (esbuild, `apps/<service>/dist`) and apps (`next build`) |
+| `npm run typecheck` | Type-check every workspace, including tests |
+| `npm test` | Unit tests for the services |
+| `npm run e2e` | Auth service smoke tests (start the auth service first) |
+| `npm run start -w apps/<name>` | Run a built service or app |
+
+## Docker
+
+Each Node service is built with the same Dockerfile:
 
 ```sh
-npx nx g @nx/node:lib mylib
+docker build -f docker/service.Dockerfile --build-arg SERVICE=auth-service -t ebuy-auth .
+docker run --env-file .env -p 6001:6001 ebuy-auth
 ```
 
-You can use `npx nx list` to get a list of installed plugins. Then, run `npx nx list <plugin-name>` to learn about more specific capabilities of a particular plugin. Alternatively, [install Nx Console](https://nx.dev/getting-started/editor-setup?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) to browse plugins and generators in your IDE.
+`SERVICE` is one of `api-gateway`, `auth-service`, `product-service` or
+`kafka-service`.
 
-[Learn more about Nx plugins &raquo;](https://nx.dev/concepts/nx-plugins?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) | [Browse the plugin registry &raquo;](https://nx.dev/plugin-registry?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
+## Continuous integration
 
-
-[Learn more about Nx on CI](https://nx.dev/ci/intro/ci-with-nx#ready-get-started-with-your-provider?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-
-## Install Nx Console
-
-Nx Console is an editor extension that enriches your developer experience. It lets you run tasks, generate code, and improves code autocompletion in your IDE. It is available for VSCode and IntelliJ.
-
-[Install Nx Console &raquo;](https://nx.dev/getting-started/editor-setup?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-
-## Useful links
-
-Learn more:
-
-- [Learn more about this workspace setup](https://nx.dev/nx-api/node?utm_source=nx_project&amp;utm_medium=readme&amp;utm_campaign=nx_projects)
-- [Learn about Nx on CI](https://nx.dev/ci/intro/ci-with-nx?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-- [Releasing Packages with Nx release](https://nx.dev/features/manage-releases?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-- [What are Nx plugins?](https://nx.dev/concepts/nx-plugins?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-
-And join the Nx community:
-- [Discord](https://go.nx.dev/community)
-- [Follow us on X](https://twitter.com/nxdevtools) or [LinkedIn](https://www.linkedin.com/company/nrwl)
-- [Our Youtube channel](https://www.youtube.com/@nxdevtools)
-- [Our blog](https://nx.dev/blog?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
+GitHub Actions (`.github/workflows/ci.yml`) installs dependencies, generates
+the Prisma client, type-checks, runs the unit tests and builds everything on
+pushes to `main` and `refactor/**` branches and on pull requests.
