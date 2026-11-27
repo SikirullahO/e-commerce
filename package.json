@@ -10,6 +10,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "jest",
     "e2e": "npm run e2e -w apps/auth-service-e2e",
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:status": "node scripts/migrate.mjs --status",
     "auth-docs": "node apps/auth-service/src/swagger.js",
     "product-docs": "node apps/product-service/src/swagger.js"
   },
