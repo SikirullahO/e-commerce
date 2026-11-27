@@ -47,8 +47,8 @@ export class ForbiddenError extends AppError {
 
 // Conflict Error (the request conflicts with existing data, e.g. duplicates)
 export class ConflictError extends AppError {
-  constructor(message = "This resource already exists") {
-    super(message, 409);
+  constructor(message = "This resource already exists", details?: unknown) {
+    super(message, 409, true, details);
   }
 }
 
