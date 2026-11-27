@@ -6,7 +6,6 @@
     "importHelpers": true,
     "isolatedModules": true,
     "baseUrl": ".",
-    "ignoreDeprecations": "6.0",
     "lib": ["es2022"],
     "module": "nodenext",
     "moduleResolution": "nodenext",
