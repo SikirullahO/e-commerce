@@ -6,33 +6,52 @@ import {
   getUser,
   loginSeller,
   loginUser,
-  refreshToken,
+  logoutSeller,
+  logoutUser,
+  refreshSellerToken,
+  refreshUserToken,
   registerSeller,
+  resetSellerPassword,
   resetUserPassword,
+  sellerForgotPassword,
   userForgotPassword,
   userRegistration,
   verifySeller,
+  verifySellerForgotPassword,
   verifyUser,
   verifyUserForgotPassword,
 } from "../controller/auth.controller";
-import isAuthenticated from "@packages/middleware/isAuthenticated";
-import { isSeller } from "@packages/middleware/authorizeRoles";
+import {
+  isSellerAuthenticated,
+  isUserAuthenticated,
+} from "@packages/middleware/isAuthenticated";
 
 const router: Router = express.Router();
 
+// buyer accounts
 router.post("/user-registration", userRegistration);
 router.post("/verify-user", verifyUser);
 router.post("/login-user", loginUser);
-router.post("/refresh-token", refreshToken);
-router.get("/logged-in-user", isAuthenticated, getUser);
+router.post("/refresh-token", refreshUserToken);
+router.post("/logout-user", logoutUser);
+router.get("/logged-in-user", isUserAuthenticated, getUser);
 router.post("/forgot-password-user", userForgotPassword);
-router.post("/reset-password-user", resetUserPassword);
 router.post("/verify-forgot-password-user", verifyUserForgotPassword);
+router.post("/reset-password-user", resetUserPassword);
+
+// seller accounts
 router.post("/seller-registration", registerSeller);
 router.post("/verify-seller", verifySeller);
-router.post("/create-shop", createShop);
-router.post("/create-stripe-link", createStripeConnectLink);
 router.post("/login-seller", loginSeller);
-router.get("/logged-in-seller", isAuthenticated, isSeller, getSeller);
+router.post("/refresh-token-seller", refreshSellerToken);
+router.post("/logout-seller", logoutSeller);
+router.get("/logged-in-seller", isSellerAuthenticated, getSeller);
+router.post("/forgot-password-seller", sellerForgotPassword);
+router.post("/verify-forgot-password-seller", verifySellerForgotPassword);
+router.post("/reset-password-seller", resetSellerPassword);
+
+// seller onboarding
+router.post("/create-shop", isSellerAuthenticated, createShop);
+router.post("/create-stripe-link", isSellerAuthenticated, createStripeConnectLink);
 
 export default router;

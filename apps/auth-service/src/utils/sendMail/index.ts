@@ -8,7 +8,7 @@ dotenv.config();
 
 const smtpConfig: SMTPTransport.Options = {
   host: process.env.SMTP_HOST,
-  port: 587,
+  port: Number(process.env.SMTP_PORT) || 587,
   service: process.env.SMTP_SERVICE,
   auth: {
     user: process.env.SMTP_USER,
@@ -21,20 +21,14 @@ export default transporter;
 
 // Render an EJS email template
 const renderEmailTemplate = async (
-  templateName: String,
-  data: Record<string, any>,
+  templateName: string,
+  data: Record<string, unknown>,
 ): Promise<string> => {
-  const templatePath = path.join(
-    process.cwd(),
-    "apps",
-    "auth-service",
-    "src",
-    "utils",
-    "email-templates",
-    `${templateName}.ejs`,
-  );
+  const templatesDir =
+    process.env.EMAIL_TEMPLATES_DIR ||
+    path.join(process.cwd(), "apps", "auth-service", "src", "utils", "email-templates");
 
-  return ejs.renderFile(templatePath, data);
+  return ejs.renderFile(path.join(templatesDir, `${templateName}.ejs`), data);
 };
 
 // send an email using nodemailer
@@ -42,20 +36,20 @@ export const sendEmail = async (
   to: string,
   subject: string,
   templateName: string,
-  data: Record<string, any>,
-) => {
+  data: Record<string, unknown>,
+): Promise<boolean> => {
   try {
     const html = await renderEmailTemplate(templateName, data);
 
     await transporter.sendMail({
-      from: `<${process.env.SMTP_USER}`,
+      from: process.env.SMTP_FROM || `"Ebuy" <${process.env.SMTP_USER}>`,
       to,
       subject,
       html,
     });
     return true;
   } catch (error) {
-    console.log("Error sending email", error);
+    console.error(`Failed to send "${templateName}" email:`, error);
     return false;
   }
 };

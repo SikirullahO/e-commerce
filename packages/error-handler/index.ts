@@ -1,13 +1,13 @@
 export class AppError extends Error {
   public readonly statusCode: number;
   public readonly isOperational: boolean;
-  public readonly details?: any;
+  public readonly details?: unknown;
 
   constructor(
     message: string,
     statusCode: number,
     isOperational = true,
-    details?: any
+    details?: unknown
   ) {
     super(message);
     this.statusCode = statusCode;
@@ -26,14 +26,14 @@ export class NotFoundError extends AppError {
 
 // validation Error (use for Joi/zod/react-hook-form validation errors)
 export class ValidationError extends AppError {
-  constructor(message = "Invalid request data", details?: any) {
+  constructor(message = "Invalid request data", details?: unknown) {
     super(message, 400, true, details);
   }
 }
 
 // Authentication error
 export class AuthError extends AppError {
-  constructor(message = "Unthorizes") {
+  constructor(message = "Unauthorized") {
     super(message, 401);
   }
 }
@@ -45,9 +45,9 @@ export class ForbiddenError extends AppError {
   }
 }
 
-// Database Error (For MongoDB/Postgres Errors)
+// Database Error
 export class DatabaseError extends AppError {
-  constructor(message = "Database error", details?: any) {
+  constructor(message = "Database error", details?: unknown) {
     super(message, 500, true, details);
   }
 }
@@ -56,5 +56,12 @@ export class DatabaseError extends AppError {
 export class RateLimitError extends AppError {
   constructor(message = "Too many requests, please try again later") {
     super(message, 429);
+  }
+}
+
+// Upstream service error (email provider, payment gateway, etc.)
+export class ServiceUnavailableError extends AppError {
+  constructor(message = "Service temporarily unavailable, please try again") {
+    super(message, 503);
   }
 }

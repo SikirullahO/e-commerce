@@ -13,21 +13,21 @@ import {
   restoreProduct,
   uploadProductImage,
 } from "../controllers/product.controller";
-import isAuthenticated from "@packages/middleware/isAuthenticated";
+import { isSellerAuthenticated } from "@packages/middleware/isAuthenticated";
 
 const router: Router = express.Router();
 
 router.get("/get-categories", getCategories);
-router.post("/create-discount-code", isAuthenticated, createDiscountCodes);
-router.get("/get-discount-codes", isAuthenticated, getDiscountCodes);
-router.delete("/delete-discount-code/:id", isAuthenticated, deleteDiscountCode);
-router.post("/upload-product-image", isAuthenticated, uploadProductImage);
-router.delete("/delete-product-image", isAuthenticated, deleteDiscountCode);
-router.post("/create-product", isAuthenticated, createProduct);
-router.get("/get-shop-products", isAuthenticated, getShopProducts);
-router.delete("/delete-product/:productId", isAuthenticated, deleteProduct);
-router.put("/update-product/:productId", isAuthenticated, restoreProduct);
-router.get("/get-stripe-account", isAuthenticated, getStripeAccount);
+router.post("/create-discount-code", isSellerAuthenticated, createDiscountCodes);
+router.get("/get-discount-codes", isSellerAuthenticated, getDiscountCodes);
+router.delete("/delete-discount-code/:id", isSellerAuthenticated, deleteDiscountCode);
+router.post("/upload-product-image", isSellerAuthenticated, uploadProductImage);
+router.delete("/delete-product-image", isSellerAuthenticated, deleteDiscountCode);
+router.post("/create-product", isSellerAuthenticated, createProduct);
+router.get("/get-shop-products", isSellerAuthenticated, getShopProducts);
+router.delete("/delete-product/:productId", isSellerAuthenticated, deleteProduct);
+router.put("/update-product/:productId", isSellerAuthenticated, restoreProduct);
+router.get("/get-stripe-account", isSellerAuthenticated, getStripeAccount);
 router.get("/get-all-products", getAllProducts);
 router.get("/get-product/:slug", getProductDetails);
 export default router;
