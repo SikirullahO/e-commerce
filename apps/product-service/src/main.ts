@@ -1,3 +1,5 @@
+// Load .env before any module reads process.env at import time.
+import "dotenv/config";
 import express from "express";
 import "./jobs/product-cron.job";
 import cors from "cors";

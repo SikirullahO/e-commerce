@@ -1,3 +1,5 @@
+// Load .env before any module reads process.env at import time.
+import "dotenv/config";
 import { kafka, parseUserEvent, USER_EVENTS_TOPIC } from "@packages/utils/kafka";
 import redis from "@packages/libs/redis";
 import { processUserEvent } from "./services/analytics.service";
