@@ -12,10 +12,25 @@ import {
   validateRegistrationData,
   verifyOtp,
 } from "../utils/auth.helper";
-import { prisma } from "@packages/libs/prisma";
+import {
+  createSeller,
+  createUser,
+  EmailTakenError,
+  findSellerByEmail,
+  findSellerCredentialsByEmail,
+  findSellerWithShopById,
+  findUserByEmail,
+  findUserById,
+  findUserCredentialsByEmail,
+  setSellerStripeAccountIfUnset,
+  updateSellerPassword,
+  updateUserPassword,
+} from "@packages/db/repositories/accounts";
+import { createShop as insertShop, ShopAlreadyExistsError } from "@packages/db/repositories/shops";
+import { isUuid } from "@packages/utils/ids";
 import {
   AuthError,
-  ForbiddenError,
+  ConflictError,
   ValidationError,
 } from "@packages/error-handler";
 import type { Role } from "@packages/middleware/types";
@@ -34,6 +49,10 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
 
 const BCRYPT_ROUNDS = 10;
 const INVALID_CREDENTIALS = "Invalid email or password!";
+// Compared against when no account matches, so a login for an unknown email
+// takes as long as one with a wrong password and does not reveal which
+// emails are registered.
+const TIMING_SAFE_DUMMY_HASH = bcrypt.hashSync("timing-safe-placeholder", BCRYPT_ROUNDS);
 const PASSWORD_RESET_OTP_SENT =
   "If an account exists for this email, an OTP has been sent.";
 
@@ -67,9 +86,8 @@ export const userRegistration = async (
     const email = validateEmail(req.body.email);
     const name = String(req.body.name).trim();
 
-    const existingUser = await prisma.users.findUnique({ where: { email } });
-    if (existingUser) {
-      throw new ValidationError("User already exists with this email!");
+    if (await findUserByEmail(email)) {
+      throw new ConflictError("User already exists with this email!");
     }
 
     await checkOtpRestrictions(email);
@@ -99,17 +117,22 @@ export const verifyUser = async (
     const email = validateEmail(req.body.email);
     validatePassword(password);
 
-    const existingUser = await prisma.users.findUnique({ where: { email } });
-    if (existingUser) {
-      throw new ValidationError("User already exists with this email!");
+    if (await findUserByEmail(email)) {
+      throw new ConflictError("User already exists with this email!");
     }
 
     await verifyOtp(email, otp, "user-registration");
-    const hashedPassword = await bcrypt.hash(password, BCRYPT_ROUNDS);
+    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
-    await prisma.users.create({
-      data: { name: name.trim(), email, password: hashedPassword },
-    });
+    try {
+      await createUser({ name: name.trim(), email, passwordHash });
+    } catch (error) {
+      // Another verification for the same email won the race.
+      if (error instanceof EmailTakenError) {
+        throw new ConflictError("User already exists with this email!");
+      }
+      throw error;
+    }
 
     res.status(201).json({
       success: true,
@@ -132,16 +155,15 @@ const authenticateWithPassword = async (
 
   const account =
     role === "user"
-      ? await prisma.users.findUnique({ where: { email } })
-      : await prisma.sellers.findUnique({ where: { email } });
+      ? await findUserCredentialsByEmail(email)
+      : await findSellerCredentialsByEmail(email);
 
-  // Accounts created through social login have no password.
-  if (!account || !account.password) {
-    throw new AuthError(INVALID_CREDENTIALS);
-  }
-
-  const isMatch = await bcrypt.compare(password, account.password);
-  if (!isMatch) {
+  // Accounts created through social login have no password hash.
+  const isMatch = await bcrypt.compare(
+    password,
+    account?.passwordHash ?? TIMING_SAFE_DUMMY_HASH,
+  );
+  if (!account || !account.passwordHash || !isMatch) {
     throw new AuthError(INVALID_CREDENTIALS);
   }
 
@@ -188,20 +210,14 @@ const refreshSession = (role: Role) =>
         throw new AuthError("Unauthorized! Invalid or expired refresh token.");
       }
 
-      if (typeof decoded.id !== "string" || decoded.role !== role) {
+      if (!isUuid(decoded.id) || decoded.role !== role) {
         throw new AuthError("Unauthorized! Invalid refresh token.");
       }
 
       const account =
         role === "user"
-          ? await prisma.users.findUnique({
-              where: { id: decoded.id },
-              select: { id: true },
-            })
-          : await prisma.sellers.findUnique({
-              where: { id: decoded.id },
-              select: { id: true },
-            });
+          ? await findUserById(decoded.id)
+          : await findSellerWithShopById(decoded.id);
 
       if (!account) {
         clearAuthCookies(res, role);
@@ -282,28 +298,25 @@ const resetPassword =
 
       const account =
         role === "user"
-          ? await prisma.users.findUnique({ where: { email } })
-          : await prisma.sellers.findUnique({ where: { email } });
+          ? await findUserCredentialsByEmail(email)
+          : await findSellerCredentialsByEmail(email);
       if (!account) throw new ValidationError("Account not found.");
 
-      if (account.password && (await bcrypt.compare(newPassword, account.password))) {
+      if (
+        account.passwordHash &&
+        (await bcrypt.compare(newPassword, account.passwordHash))
+      ) {
         throw new ValidationError(
           "New password can not be the same as the old password!",
         );
       }
 
-      const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
-      if (role === "user") {
-        await prisma.users.update({
-          where: { email },
-          data: { password: hashedPassword },
-        });
-      } else {
-        await prisma.sellers.update({
-          where: { email },
-          data: { password: hashedPassword },
-        });
-      }
+      const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+      const updated =
+        role === "user"
+          ? await updateUserPassword(email, passwordHash)
+          : await updateSellerPassword(email, passwordHash);
+      if (!updated) throw new ValidationError("Account not found.");
 
       res
         .status(200)
@@ -331,11 +344,8 @@ export const registerSeller = async (
     const email = validateEmail(req.body.email);
     const name = String(req.body.name).trim();
 
-    const existingSeller = await prisma.sellers.findUnique({
-      where: { email },
-    });
-    if (existingSeller) {
-      throw new ValidationError("Seller already exists with this email!");
+    if (await findSellerByEmail(email)) {
+      throw new ConflictError("Seller already exists with this email!");
     }
 
     await checkOtpRestrictions(email);
@@ -373,25 +383,28 @@ export const verifySeller = async (
     const email = validateEmail(req.body.email);
     validatePassword(password);
 
-    const existingSeller = await prisma.sellers.findUnique({
-      where: { email },
-    });
-    if (existingSeller) {
-      throw new ValidationError("Seller already exists with this email!");
+    if (await findSellerByEmail(email)) {
+      throw new ConflictError("Seller already exists with this email!");
     }
 
     await verifyOtp(email, otp, "seller-registration");
-    const hashedPassword = await bcrypt.hash(password, BCRYPT_ROUNDS);
-    const seller = await prisma.sellers.create({
-      data: {
+    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+    let seller;
+    try {
+      seller = await createSeller({
         name: name.trim(),
         email,
-        password: hashedPassword,
+        passwordHash,
         country: country.trim(),
-        phone_number: phone_number.trim(),
-      },
-      omit: { password: true },
-    });
+        phoneNumber: phone_number.trim(),
+      });
+    } catch (error) {
+      // Another verification for the same email won the race.
+      if (error instanceof EmailTakenError) {
+        throw new ConflictError("Seller already exists with this email!");
+      }
+      throw error;
+    }
 
     startSession(res, seller.id, "seller");
 
@@ -419,7 +432,7 @@ export const createShop = async (
     if (!seller) throw new AuthError();
 
     if (seller.shop) {
-      throw new ForbiddenError("You already have a shop.");
+      throw new ConflictError("You already have a shop.");
     }
 
     const { name, bio, address, opening_hours, website, category } = req.body;
@@ -434,17 +447,24 @@ export const createShop = async (
       throw new ValidationError("All required fields must be filled!");
     }
 
-    const shop = await prisma.shops.create({
-      data: {
+    let shop;
+    try {
+      shop = await insertShop({
+        sellerId: seller.id,
         name: name.trim(),
         bio: bio.trim(),
         address: address.trim(),
-        opening_hours: opening_hours.trim(),
+        openingHours: opening_hours.trim(),
         website: optionalString(website),
         category: category.trim(),
-        sellerId: seller.id,
-      },
-    });
+      });
+    } catch (error) {
+      // A concurrent request created the shop first.
+      if (error instanceof ShopAlreadyExistsError) {
+        throw new ConflictError("You already have a shop.");
+      }
+      throw error;
+    }
 
     res.status(201).json({ success: true, shop });
   } catch (error) {
@@ -473,12 +493,9 @@ export const createStripeConnectLink = async (
           transfers: { requested: true },
         },
       });
-      accountId = account.id;
-
-      await prisma.sellers.update({
-        where: { id: seller.id },
-        data: { stripeId: accountId },
-      });
+      // If a concurrent request already stored an account, use that one.
+      accountId = await setSellerStripeAccountIfUnset(seller.id, account.id);
+      if (!accountId) throw new AuthError("Account not found.");
     }
 
     const accountLink = await stripe.accountLinks.create({
