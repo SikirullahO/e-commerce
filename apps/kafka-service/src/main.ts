@@ -1,55 +1,78 @@
-import { kafka } from "@packages/utils/kafka";
-import { updateUserAnalytics } from "./services/analytics.service";
+import { kafka, parseUserEvent, USER_EVENTS_TOPIC } from "@packages/utils/kafka";
+import redis from "@packages/libs/redis";
+import { processUserEvent } from "./services/analytics.service";
 
-const consumer = kafka.consumer({ groupId: "user-events-group" });
+const PROCESSED_EVENT_TTL_SECONDS = 7 * 24 * 60 * 60;
 
-const eventQueue: any[] = [];
+const consumer = kafka.consumer({
+  groupId: process.env.KAFKA_ANALYTICS_GROUP_ID || "user-events-group",
+});
 
-const processQueue = async () => {
-  if (eventQueue.length === 0) return;
+const processedKey = (eventId: string) => `analytics_event:${eventId}`;
 
-  const events = [...eventQueue];
+/**
+ * Processes a message before its offset is committed (at-least-once).
+ * Redelivered events are skipped using a processed-event marker so counters
+ * are not applied twice.
+ */
+const handleMessage = async (value: Buffer | null) => {
+  if (!value) return;
 
-  eventQueue.length = 0;
+  let payload: unknown;
+  try {
+    payload = JSON.parse(value.toString());
+  } catch {
+    console.warn("Skipping malformed analytics message (invalid JSON).");
+    return;
+  }
 
-  for (const event of events) {
-    if (event.action === "shop_visit") {
-      // update shop analytics
-    }
+  const event = parseUserEvent(payload);
+  if (!event) {
+    console.warn("Skipping analytics message with an invalid shape.");
+    return;
+  }
 
-    const valiActions = [
-      "add_to_wishlist",
-      "add_to_cart",
-      "product_view",
-      "remove_from_cart",
-      "remove_from_wishlist",
-    ];
-    if (!event.action || !valiActions.includes(event.action)) {
-      continue;
-    }
-    try {
-      await updateUserAnalytics(event);
-    } catch (error) {
-      console.log("Error processing event:", error);
-    }
+  const claimed = await redis.set(
+    processedKey(event.eventId),
+    "1",
+    "EX",
+    PROCESSED_EVENT_TTL_SECONDS,
+    "NX",
+  );
+  if (claimed !== "OK") return;
+
+  try {
+    await processUserEvent(event);
+  } catch (error) {
+    // Release the marker so the redelivered message is processed again.
+    await redis.del(processedKey(event.eventId));
+    throw error;
   }
 };
 
-setInterval(processQueue, 3000);
-
-// kafka consumer for user events
 export const consumeKafkaMessages = async () => {
-  // connect to the kafka broker
   await consumer.connect();
-  await consumer.subscribe({ topic: "user-events", fromBeginning: false });
+  await consumer.subscribe({ topic: USER_EVENTS_TOPIC, fromBeginning: false });
 
   await consumer.run({
     eachMessage: async ({ message }) => {
-      if (!message.value) return;
-      const event = JSON.parse(message.value.toString());
-      eventQueue.push(event);
+      await handleMessage(message.value);
     },
   });
 };
 
-consumeKafkaMessages().catch(console.error);
+const shutdown = async (signal: string) => {
+  console.log(`${signal} received, disconnecting analytics consumer...`);
+  await consumer.disconnect().catch((error: unknown) => {
+    console.error("Error while disconnecting consumer:", error);
+  });
+  process.exit(0);
+};
+
+process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+
+consumeKafkaMessages().catch((error: unknown) => {
+  console.error("Analytics consumer failed to start:", error);
+  process.exit(1);
+});

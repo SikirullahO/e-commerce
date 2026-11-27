@@ -1,144 +1,126 @@
 import { prisma } from "@packages/libs/prisma";
+import type { UserEvent } from "@packages/utils/kafka";
 
-export const updateUserAnalytics = async (event: any) => {
-  try {
-    const existingData = await prisma.userAnalytics.findUnique({
-      where: {
-        userId: event.userId,
-      },
-      select: { actions: true },
-    });
+export const MAX_TRACKED_ACTIONS = 100;
 
-    let updatedActions: any = existingData?.actions || [];
-
-    const actionExists = updatedActions.some(
-      (entry: any) =>
-        entry.productId === event.productId && entry.action === event.action,
-    );
-    // Always store `product_view` for recommendations
-
-    if (event.action === "product_view") {
-      updatedActions.push({
-        productId: event?.productId,
-        shopId: event.shopId,
-        action: event.action,
-        timestamp: new Date(),
-      });
-    } else if (
-      ["add_to_cart", "add_to_wishlist"].includes(event.actions) &&
-      !actionExists
-    ) {
-      updatedActions.push({
-        productId: event?.productId,
-        shopId: event.shopId,
-        action: event?.action,
-        timestamp: new Date(),
-      });
-    }
-    // Remove `add_to_cart` when `remove_from_cart is triggered`
-    else if (event.action === "remove_from_cart") {
-      updatedActions = updatedActions.filter(
-        (entry: any) =>
-          !(
-            entry.productId === event.productId &&
-            entry.action === "add_to_cart"
-          ),
-      );
-    }
-
-    // Remove `add_to_wishlist` when `remove_from_wishlist is triggered`
-    else if (event.action === "remove_from_wishlist") {
-      updatedActions = updatedActions.filter(
-        (entry: any) =>
-          !(
-            entry.productId === event.productId &&
-            entry.action === "add_to_wishlist"
-          ),
-      );
-    }
-
-    // keep only the last 100 actions (prevent storage overload)
-    if (updatedActions.length > 100) {
-      updatedActions.shift();
-    }
-
-    const extraFields: Record<string, any> = {};
-
-    if (event.country) {
-      extraFields.country = event.country;
-    }
-
-    if (event.city) {
-      extraFields.city = event.city;
-    }
-
-    if (event.device) {
-      extraFields.device = event.device;
-    }
-
-    // update or create user analytics
-
-    await prisma.userAnalytics.upsert({
-      where: { userId: event.userId },
-      update: {
-        lastVisited: new Date(),
-        actions: updatedActions,
-        ...extraFields,
-      },
-
-      create: {
-        userId: event?.userId,
-        lastVisited: new Date(),
-        actions: updatedActions,
-        ...extraFields,
-      },
-    });
-
-    // Also update product analytics
-    await updateProductAnalytics(event);
-  } catch (error) {}
+type StoredAction = {
+  action: string;
+  productId: string | null;
+  shopId: string | null;
+  timestamp: Date;
 };
 
-export const updateProductAnalytics = async (event: any) => {
-  try {
-    if (!event.productId) return;
+/** Applies one event to a user's recent-action history. Pure for testability. */
+export const applyEventToActions = (
+  actions: StoredAction[],
+  event: UserEvent,
+): StoredAction[] => {
+  const productId = event.productId ?? null;
+  const entry: StoredAction = {
+    action: event.action,
+    productId,
+    shopId: event.shopId ?? null,
+    timestamp: new Date(event.occurredAt),
+  };
 
-    // Define update fields dynamically
-    const updateFields: any = {};
-
-    if (event.action === "product_view") updateFields.views = { increment: 1 };
-    if (event.action === "add_to_cart")
-      updateFields.cartAdds = { increment: 1 };
-
-    if (event.action === "remove_from_cart")
-      updateFields.cartAdds = { decrement: 1 };
-
-    if (event.action === "add_to_wishlist")
-      updateFields.wishListAdds = { increment: 1 };
-
-    if (event.action === "remove_from_wishlist")
-      updateFields.wishListAdds = { decrement: 1 };
-
-    if (event.action === "purchase") updateFields.purchases = { increment: 1 };
-
-    //  Update or Create Product Analytics asynchronously
-    await prisma.productAnalytics.upsert({
-      where: { productId: event.productId },
-      update: {
-        lastViewAt: new Date(),
-        ...updateFields, // Apply the correct increment field
-      },
-      create: {
-        productId: event.productId,
-        shopId: event.shopId || null,
-        views: event.action === "product_view" ? 1 : 0,
-        cartAdds: event.action === "add_to_cart" ? 1 : 0,
-        wishListAdds: event.action === "add_to_wishlist" ? 1 : 0,
-        purchases: event.action === "purchase" ? 1 : 0,
-        lastViewAt: new Date(),
-      },
-    });
-  } catch (error) {
-    console.log("Error updating product analytics:", error);
+  let next = actions;
+  switch (event.action) {
+    case "product_view":
+    case "purchase":
+      next = [...actions, entry];
+      break;
+    case "add_to_cart":
+    case "add_to_wishlist": {
+      const exists = actions.some(
+        (item) => item.productId === productId && item.action === event.action,
+      );
+      next = exists ? actions : [...actions, entry];
+      break;
+    }
+    case "remove_from_cart":
+      next = actions.filter(
+        (item) => !(item.productId === productId && item.action === "add_to_cart"),
+      );
+      break;
+    case "remove_from_wishlist":
+      next = actions.filter(
+        (item) =>
+          !(item.productId === productId && item.action === "add_to_wishlist"),
+      );
+      break;
   }
+
+  return next.slice(-MAX_TRACKED_ACTIONS);
+};
+
+export const updateUserAnalytics = async (event: UserEvent) => {
+  const existing = await prisma.userAnalytics.findUnique({
+    where: { userId: event.userId },
+    select: { actions: true },
+  });
+
+  const actions = applyEventToActions(existing?.actions ?? [], event);
+  const profile = {
+    ...(event.country && { country: event.country }),
+    ...(event.city && { city: event.city }),
+    ...(event.device && { device: event.device }),
+  };
+
+  await prisma.userAnalytics.upsert({
+    where: { userId: event.userId },
+    update: { lastVisited: new Date(), actions, ...profile },
+    create: {
+      userId: event.userId,
+      lastVisited: new Date(),
+      actions,
+      ...profile,
+    },
+  });
+};
+
+const COUNTER_FIELD = {
+  product_view: "views",
+  add_to_cart: "cartAdds",
+  remove_from_cart: "cartAdds",
+  add_to_wishlist: "wishListAdds",
+  remove_from_wishlist: "wishListAdds",
+  purchase: "purchases",
+} as const;
+
+export const updateProductAnalytics = async (event: UserEvent) => {
+  if (!event.productId) return;
+
+  const field = COUNTER_FIELD[event.action];
+  const isDecrement =
+    event.action === "remove_from_cart" || event.action === "remove_from_wishlist";
+  const now = new Date();
+
+  // Ensure the row exists without touching counters.
+  await prisma.productAnalytics.upsert({
+    where: { productId: event.productId },
+    update: {},
+    create: { productId: event.productId, shopId: event.shopId ?? null },
+  });
+
+  if (isDecrement) {
+    // Never let a counter drop below zero.
+    await prisma.productAnalytics.updateMany({
+      where: { productId: event.productId, [field]: { gt: 0 } },
+      data: { [field]: { decrement: 1 } },
+    });
+    return;
+  }
+
+  await prisma.productAnalytics.update({
+    where: { productId: event.productId },
+    data: {
+      [field]: { increment: 1 },
+      ...(event.action === "product_view" && { lastViewAt: now }),
+    },
+  });
+};
+
+export const processUserEvent = async (event: UserEvent) => {
+  await updateUserAnalytics(event);
+  await updateProductAnalytics(event);
 };

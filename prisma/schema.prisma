@@ -144,3 +144,35 @@ model products {
   
 } 
 
+
+type userAction {
+  action    String
+  productId String?  @db.ObjectId
+  shopId    String?  @db.ObjectId
+  timestamp DateTime
+}
+
+model userAnalytics {
+  id          String       @id @default(auto()) @map("_id") @db.ObjectId
+  userId      String       @unique @db.ObjectId
+  country     String?
+  city        String?
+  device      String?
+  lastVisited DateTime
+  actions     userAction[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model productAnalytics {
+  id           String    @id @default(auto()) @map("_id") @db.ObjectId
+  productId    String    @unique @db.ObjectId
+  shopId       String?   @db.ObjectId
+  views        Int       @default(0)
+  cartAdds     Int       @default(0)
+  wishListAdds Int       @default(0)
+  purchases    Int       @default(0)
+  lastViewAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}

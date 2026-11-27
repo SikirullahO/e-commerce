@@ -14,7 +14,11 @@ import {
   restoreProduct,
   uploadProductImage,
 } from "../controllers/product.controller";
-import { isSellerAuthenticated } from "@packages/middleware/isAuthenticated";
+import { trackUserEvent } from "../controllers/tracking.controller";
+import {
+  isSellerAuthenticated,
+  isUserAuthenticated,
+} from "@packages/middleware/isAuthenticated";
 
 const router: Router = express.Router();
 
@@ -31,4 +35,5 @@ router.put("/restore-product/:productId", isSellerAuthenticated, restoreProduct)
 router.get("/get-stripe-account", isSellerAuthenticated, getStripeAccount);
 router.get("/get-all-products", getAllProducts);
 router.get("/get-product/:slug", getProductDetails);
+router.post("/track-event", isUserAuthenticated, trackUserEvent);
 export default router;
