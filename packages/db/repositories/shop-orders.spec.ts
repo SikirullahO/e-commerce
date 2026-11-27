@@ -1,0 +1,148 @@
+import { closePool, resetTables } from "../test/helpers";
+import { createSeller, createUser } from "./accounts";
+import { createShop } from "./shops";
+import { createProduct } from "./products";
+import { addToCart } from "./cart";
+import { createUserAddress } from "./addresses";
+import { advanceShopOrder, findShopOrder, listShopOrders, placeOrder } from "./orders";
+import { confirmPayment, startPayment } from "./payments";
+
+beforeEach(resetTables);
+afterAll(closePool);
+
+let n = 0;
+
+const setup = async () => {
+  const shops = [];
+  for (let i = 0; i < 2; i++) {
+    n += 1;
+    const seller = await createSeller({
+      name: "S",
+      email: `s${n}@example.com`,
+      passwordHash: "h",
+      phoneNumber: "1",
+      country: "NG",
+    });
+    shops.push(
+      await createShop({
+        sellerId: seller.id,
+        name: `Shop ${n}`,
+        bio: "b",
+        category: "c",
+        address: "a",
+        openingHours: "o",
+      }),
+    );
+  }
+  const products = [];
+  for (const shop of shops) {
+    n += 1;
+    products.push(
+      await createProduct({
+        shopId: shop.id,
+        title: "Item",
+        slug: `item-${n}`,
+        category: "c",
+        subCategory: "s",
+        shortDescription: "d",
+        detailedDescription: "",
+        tags: ["t"],
+        colors: [],
+        sizes: [],
+        customSpecifications: [],
+        customProperties: [],
+        currency: "NGN",
+        regularPriceMinor: 100000,
+        salePriceMinor: 100000,
+        stock: 10,
+        cashOnDelivery: true,
+        status: "Active",
+        images: [],
+        discountCodeIds: [],
+      }),
+    );
+  }
+  const buyer = await createUser({ name: "B", email: `b${n}@example.com`, passwordHash: null });
+  const address = await createUserAddress(buyer.id, {
+    label: "Home",
+    fullName: "Bola",
+    phoneNumber: "08012345678",
+    line1: "1 Road",
+    city: "Ikeja",
+    state: "Lagos",
+    country: "NG",
+    isDefault: true,
+  });
+
+  const order = async (paymentMethod: "online" | "cash_on_delivery") => {
+    for (const product of products) await addToCart(buyer.id, product.id, 1);
+    return (
+      await placeOrder({
+        userId: buyer.id,
+        idempotencyKey: `k-${Math.random()}`,
+        paymentMethod,
+        address: address!,
+        shippingPerShopMinor: 0,
+        commissionBps: 1000,
+        reservationMinutes: 30,
+      })
+    ).order;
+  };
+  return { shops, buyer, order };
+};
+
+describe("seller shop orders", () => {
+  it("hides unpaid online orders and their address until payment", async () => {
+    const { shops, buyer, order } = await setup();
+    const unpaid = await order("online");
+
+    expect(await listShopOrders(shops[0].id, { limit: 10, offset: 0 })).toEqual([]);
+    const pending = unpaid.shopOrders.find((s) => s.shopId === shops[0].id)!;
+    expect((await findShopOrder(pending.id, shops[0].id))?.shippingAddress).toBeNull();
+
+    await startPayment(unpaid.id, buyer.id, "ref-1");
+    await confirmPayment("ref-1", {
+      status: "success",
+      amountMinor: unpaid.totalMinor,
+      currency: "NGN",
+      payload: {},
+    });
+
+    const [visible] = await listShopOrders(shops[0].id, { limit: 10, offset: 0 });
+    expect(visible).toMatchObject({ status: "processing", orderNumber: unpaid.orderNumber });
+    expect(visible.shippingAddress).toMatchObject({ fullName: "Bola", city: "Ikeja" });
+    expect(visible.items).toHaveLength(1);
+  });
+
+  it("only shows each shop its own part of an order", async () => {
+    const { shops, order } = await setup();
+    const placed = await order("cash_on_delivery");
+    const [mine] = await listShopOrders(shops[0].id, { limit: 10, offset: 0 });
+    const theirs = placed.shopOrders.find((s) => s.shopId === shops[1].id)!;
+
+    expect(mine.shopId).toBe(shops[0].id);
+    expect(await findShopOrder(theirs.id, shops[0].id)).toBeNull();
+    expect(await advanceShopOrder(theirs.id, shops[0].id, "shipped")).toBe("not_found");
+  });
+
+  it("moves through fulfilment one step at a time", async () => {
+    const { shops, order } = await setup();
+    const placed = await order("cash_on_delivery");
+    const mine = placed.shopOrders.find((s) => s.shopId === shops[0].id)!;
+
+    expect(await advanceShopOrder(mine.id, shops[0].id, "delivered")).toBe("invalid_transition");
+    expect(await advanceShopOrder(mine.id, shops[0].id, "processing")).toBe("invalid_transition");
+
+    const results = await Promise.all([
+      advanceShopOrder(mine.id, shops[0].id, "shipped"),
+      advanceShopOrder(mine.id, shops[0].id, "shipped"),
+    ]);
+    expect(results.sort()).toEqual(["invalid_transition", "updated"]);
+
+    expect(await advanceShopOrder(mine.id, shops[0].id, "delivered")).toBe("updated");
+    expect((await findShopOrder(mine.id, shops[0].id))?.status).toBe("delivered");
+    expect(
+      await listShopOrders(shops[0].id, { status: "delivered", limit: 10, offset: 0 }),
+    ).toHaveLength(1);
+  });
+});

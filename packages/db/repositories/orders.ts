@@ -384,3 +384,108 @@ export const cancelUserOrder = (orderId: string, userId: string) =>
     await releaseStock(client, [orderId]);
     return "cancelled";
   });
+
+// ---------------------------------------------------------------- sellers
+
+export interface SellerShopOrder extends ShopOrder {
+  orderNumber: string;
+  paymentMethod: PaymentMethod;
+  currency: string;
+  /** Only present once the order is paid or confirmed (cash on delivery). */
+  shippingAddress: ShippingAddressSnapshot | null;
+}
+
+const SELLER_SHOP_ORDER_SELECT = `
+  SELECT ${SHOP_ORDER_JSON} AS "shopOrder",
+         o.order_number AS "orderNumber", o.payment_method AS "paymentMethod",
+         o.currency,
+         CASE WHEN o.status IN ('paid', 'confirmed') THEN o.shipping_address END
+           AS "shippingAddress"
+  FROM shop_orders so
+  JOIN shops sh ON sh.id = so.shop_id
+  JOIN orders o ON o.id = so.order_id`;
+
+interface SellerShopOrderRow {
+  shopOrder: Omit<ShopOrder, "createdAt"> & { createdAt: string };
+  orderNumber: string;
+  paymentMethod: PaymentMethod;
+  currency: string;
+  shippingAddress: ShippingAddressSnapshot | null;
+}
+
+const toSellerShopOrder = (row: SellerShopOrderRow): SellerShopOrder => ({
+  ...row.shopOrder,
+  createdAt: new Date(row.shopOrder.createdAt),
+  orderNumber: row.orderNumber,
+  paymentMethod: row.paymentMethod,
+  currency: row.currency,
+  shippingAddress: row.shippingAddress,
+});
+
+/** A shop's orders, newest first. Unpaid online orders are excluded. */
+export const listShopOrders = async (
+  shopId: string,
+  options: { status?: ShopOrderStatus; limit: number; offset: number },
+  db?: Queryable,
+) => {
+  const rows = await query<SellerShopOrderRow>(
+    `${SELLER_SHOP_ORDER_SELECT}
+     WHERE so.shop_id = $1 AND so.status <> 'awaiting_payment'
+       AND ($2::text IS NULL OR so.status = $2)
+     ORDER BY so.created_at DESC, so.id
+     LIMIT $3 OFFSET $4`,
+    [shopId, options.status ?? null, options.limit, options.offset],
+    db,
+  );
+  return rows.map(toSellerShopOrder);
+};
+
+export const findShopOrder = async (shopOrderId: string, shopId: string, db?: Queryable) => {
+  const row = await queryOne<SellerShopOrderRow>(
+    `${SELLER_SHOP_ORDER_SELECT} WHERE so.id = $1 AND so.shop_id = $2`,
+    [shopOrderId, shopId],
+    db,
+  );
+  return row ? toSellerShopOrder(row) : null;
+};
+
+/** Fulfilment steps a seller may take, from each status. */
+const NEXT_STATUS: Partial<Record<ShopOrderStatus, ShopOrderStatus>> = {
+  processing: "shipped",
+  shipped: "delivered",
+};
+
+export type FulfilmentResult = "updated" | "not_found" | "invalid_transition";
+
+/**
+ * Moves a shop order one fulfilment step forward (processing -> shipped ->
+ * delivered). The transition is checked in the UPDATE itself, so concurrent
+ * requests cannot skip or repeat a step.
+ */
+export const advanceShopOrder = async (
+  shopOrderId: string,
+  shopId: string,
+  to: ShopOrderStatus,
+  db?: Queryable,
+): Promise<FulfilmentResult> => {
+  const from = (Object.keys(NEXT_STATUS) as ShopOrderStatus[]).find(
+    (status) => NEXT_STATUS[status] === to,
+  );
+  if (!from) return "invalid_transition";
+
+  const updated = await queryOne<{ id: string }>(
+    `UPDATE shop_orders SET status = $3
+     WHERE id = $1 AND shop_id = $2 AND status = $4
+     RETURNING id`,
+    [shopOrderId, shopId, to, from],
+    db,
+  );
+  if (updated) return "updated";
+
+  const exists = await queryOne<{ id: string }>(
+    "SELECT id FROM shop_orders WHERE id = $1 AND shop_id = $2",
+    [shopOrderId, shopId],
+    db,
+  );
+  return exists ? "invalid_transition" : "not_found";
+};
