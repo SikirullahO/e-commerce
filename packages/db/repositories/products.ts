@@ -1,0 +1,420 @@
+import { PoolClient } from "pg";
+import { isPgError, PG_ERROR, query, queryOne, Queryable, withTransaction } from "../index";
+
+export type ProductStatus = "Active" | "Pending" | "Draft";
+
+export interface ProductImage {
+  id: string;
+  fileId: string;
+  url: string;
+  position: number;
+}
+
+export interface ProductShopSummary {
+  id: string;
+  name: string;
+  address: string;
+  rating: number;
+  avatarUrl: string | null;
+}
+
+export interface ProductSpecification {
+  name: string;
+  value: string;
+}
+
+export interface ProductProperty {
+  label: string;
+  values: string[];
+}
+
+export interface Product {
+  id: string;
+  shopId: string;
+  title: string;
+  slug: string;
+  category: string;
+  subCategory: string;
+  shortDescription: string;
+  detailedDescription: string;
+  videoUrl: string | null;
+  brand: string | null;
+  warranty: string | null;
+  tags: string[];
+  colors: string[];
+  sizes: string[];
+  customSpecifications: ProductSpecification[];
+  customProperties: ProductProperty[];
+  currency: string;
+  regularPriceMinor: number;
+  salePriceMinor: number;
+  stock: number;
+  cashOnDelivery: boolean;
+  status: ProductStatus;
+  startingDate: Date | null;
+  endingDate: Date | null;
+  rating: number;
+  totalSales: number;
+  deletedAt: Date | null;
+  purgeAfter: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  images: ProductImage[];
+  discountCodeIds: string[];
+}
+
+export interface ProductWithShop extends Product {
+  shop: ProductShopSummary;
+}
+
+export interface CreateProductInput {
+  shopId: string;
+  title: string;
+  slug: string;
+  category: string;
+  subCategory: string;
+  shortDescription: string;
+  detailedDescription: string;
+  videoUrl?: string;
+  brand?: string;
+  warranty?: string;
+  tags: string[];
+  colors: string[];
+  sizes: string[];
+  customSpecifications: ProductSpecification[];
+  customProperties: ProductProperty[];
+  currency: string;
+  regularPriceMinor: number;
+  salePriceMinor: number;
+  stock: number;
+  cashOnDelivery: boolean;
+  status: "Active" | "Draft";
+  images: { fileId: string; url: string }[];
+  discountCodeIds: string[];
+}
+
+export class SlugTakenError extends Error {
+  constructor() {
+    super("Slug already exists");
+  }
+}
+
+export class ImageAlreadyUsedError extends Error {
+  constructor() {
+    super("An image is already attached to another product");
+  }
+}
+
+/** A product row plus its images and attached discount codes, in one query. */
+const PRODUCT_SELECT = `
+  SELECT
+    p.id, p.shop_id AS "shopId", p.title, p.slug, p.category,
+    p.sub_category AS "subCategory", p.short_description AS "shortDescription",
+    p.detailed_description AS "detailedDescription", p.video_url AS "videoUrl",
+    p.brand, p.warranty, p.tags, p.colors, p.sizes,
+    p.custom_specifications AS "customSpecifications",
+    p.custom_properties AS "customProperties",
+    p.currency, p.regular_price_minor AS "regularPriceMinor",
+    p.sale_price_minor AS "salePriceMinor", p.stock,
+    p.cash_on_delivery AS "cashOnDelivery", p.status,
+    p.starting_date AS "startingDate", p.ending_date AS "endingDate",
+    p.rating::float8 AS rating, p.total_sales AS "totalSales",
+    p.deleted_at AS "deletedAt", p.purge_after AS "purgeAfter",
+    p.created_at AS "createdAt", p.updated_at AS "updatedAt",
+    COALESCE((
+      SELECT json_agg(json_build_object(
+               'id', i.id, 'fileId', i.file_id, 'url', i.url, 'position', i.position)
+             ORDER BY i.position, i.created_at)
+      FROM product_images i WHERE i.product_id = p.id
+    ), '[]'::json) AS images,
+    ARRAY(
+      SELECT pdc.discount_code_id FROM product_discount_codes pdc
+      WHERE pdc.product_id = p.id
+    ) AS "discountCodeIds"`;
+
+const SHOP_SUMMARY = `
+    json_build_object(
+      'id', s.id, 'name', s.name, 'address', s.address,
+      'rating', s.rating::float8, 'avatarUrl', s.avatar_url
+    ) AS shop`;
+
+/** Live = visible to buyers. */
+const LIVE = `p.deleted_at IS NULL AND p.status = 'Active'`;
+
+// ------------------------------------------------------------------ write
+
+const insertProduct = async (client: PoolClient, input: CreateProductInput) => {
+  const row = await queryOne<{ id: string }>(
+    `INSERT INTO products (
+       shop_id, title, slug, category, sub_category, short_description,
+       detailed_description, video_url, brand, warranty, tags, colors, sizes,
+       custom_specifications, custom_properties, currency, regular_price_minor,
+       sale_price_minor, stock, cash_on_delivery, status)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+             $14::jsonb, $15::jsonb, $16, $17, $18, $19, $20, $21)
+     RETURNING id`,
+    [
+      input.shopId,
+      input.title,
+      input.slug,
+      input.category,
+      input.subCategory,
+      input.shortDescription,
+      input.detailedDescription,
+      input.videoUrl ?? null,
+      input.brand ?? null,
+      input.warranty ?? null,
+      input.tags,
+      input.colors,
+      input.sizes,
+      JSON.stringify(input.customSpecifications),
+      JSON.stringify(input.customProperties),
+      input.currency,
+      input.regularPriceMinor,
+      input.salePriceMinor,
+      input.stock,
+      input.cashOnDelivery,
+      input.status,
+    ],
+    client,
+  );
+  return row!.id;
+};
+
+/**
+ * Creates a product with its images and discount codes atomically. Discount
+ * codes must already have been checked to belong to the shop's seller.
+ */
+export const createProduct = async (input: CreateProductInput): Promise<Product> => {
+  try {
+    return await withTransaction(async (client) => {
+      const productId = await insertProduct(client, input);
+
+      if (input.images.length > 0) {
+        await client.query(
+          `INSERT INTO product_images (product_id, file_id, url, position)
+           SELECT $1, image.file_id, image.url, image.position - 1
+           FROM unnest($2::text[], $3::text[]) WITH ORDINALITY
+                AS image(file_id, url, position)`,
+          [productId, input.images.map((i) => i.fileId), input.images.map((i) => i.url)],
+        );
+      }
+
+      if (input.discountCodeIds.length > 0) {
+        await client.query(
+          `INSERT INTO product_discount_codes (product_id, discount_code_id)
+           SELECT $1, unnest($2::uuid[])`,
+          [productId, input.discountCodeIds],
+        );
+      }
+
+      const product = await queryOne<Product>(
+        `${PRODUCT_SELECT} FROM products p WHERE p.id = $1`,
+        [productId],
+        client,
+      );
+      return product!;
+    });
+  } catch (error) {
+    if (isPgError(error, PG_ERROR.UNIQUE_VIOLATION, "products_slug_key")) {
+      throw new SlugTakenError();
+    }
+    if (isPgError(error, PG_ERROR.UNIQUE_VIOLATION, "product_images_file_id_key")) {
+      throw new ImageAlreadyUsedError();
+    }
+    throw error;
+  }
+};
+
+export type SoftDeleteResult =
+  | { status: "deleted"; purgeAfter: Date }
+  | { status: "already_deleted" }
+  | { status: "not_found" };
+
+/** Soft-deletes a product of the given shop. Other shops' products are "not_found". */
+export const softDeleteShopProduct = async (
+  productId: string,
+  shopId: string,
+  purgeAfter: Date,
+  db?: Queryable,
+): Promise<SoftDeleteResult> => {
+  const updated = await queryOne<{ purgeAfter: Date }>(
+    `UPDATE products SET deleted_at = now(), purge_after = $3
+     WHERE id = $1 AND shop_id = $2 AND deleted_at IS NULL
+     RETURNING purge_after AS "purgeAfter"`,
+    [productId, shopId, purgeAfter],
+    db,
+  );
+  if (updated) return { status: "deleted", purgeAfter: updated.purgeAfter };
+
+  const existing = await queryOne<{ id: string }>(
+    "SELECT id FROM products WHERE id = $1 AND shop_id = $2",
+    [productId, shopId],
+    db,
+  );
+  return existing ? { status: "already_deleted" } : { status: "not_found" };
+};
+
+export type RestoreResult = "restored" | "not_deleted" | "not_found";
+
+/** Restores a soft-deleted product of the given shop before it is purged. */
+export const restoreShopProduct = async (
+  productId: string,
+  shopId: string,
+  db?: Queryable,
+): Promise<RestoreResult> => {
+  const restored = await queryOne<{ id: string }>(
+    `UPDATE products SET deleted_at = NULL, purge_after = NULL
+     WHERE id = $1 AND shop_id = $2 AND deleted_at IS NOT NULL
+     RETURNING id`,
+    [productId, shopId],
+    db,
+  );
+  if (restored) return "restored";
+
+  const existing = await queryOne<{ id: string }>(
+    "SELECT id FROM products WHERE id = $1 AND shop_id = $2",
+    [productId, shopId],
+    db,
+  );
+  return existing ? "not_deleted" : "not_found";
+};
+
+/**
+ * Permanently deletes up to `limit` products whose restore window has
+ * passed, returning the ImageKit file ids of their images so the caller can
+ * delete the stored files. SKIP LOCKED lets several workers run safely.
+ */
+export const purgeExpiredProducts = async (
+  limit: number,
+  db?: Queryable,
+): Promise<{ productId: string; imageFileIds: string[] }[]> =>
+  query<{ productId: string; imageFileIds: string[] }>(
+    `WITH expired AS (
+       SELECT id FROM products
+       WHERE deleted_at IS NOT NULL AND purge_after < now()
+       ORDER BY purge_after
+       LIMIT $1
+       FOR UPDATE SKIP LOCKED
+     ),
+     files AS (
+       SELECT e.id AS product_id,
+              ARRAY(SELECT file_id FROM product_images WHERE product_id = e.id) AS file_ids
+       FROM expired e
+     ),
+     removed AS (
+       DELETE FROM products p USING expired e WHERE p.id = e.id RETURNING p.id
+     )
+     SELECT f.product_id AS "productId", f.file_ids AS "imageFileIds"
+     FROM files f JOIN removed r ON r.id = f.product_id`,
+    [limit],
+    db,
+  );
+
+// ------------------------------------------------------------------- read
+
+/** A shop's own products (including drafts and soft-deleted), newest first. */
+export const listShopProducts = (shopId: string, db?: Queryable) =>
+  query<Product>(
+    `${PRODUCT_SELECT} FROM products p WHERE p.shop_id = $1 ORDER BY p.created_at DESC`,
+    [shopId],
+    db,
+  );
+
+export type LiveProductOrder = "latest" | "top_sales";
+
+const ORDER_BY: Record<LiveProductOrder, string> = {
+  latest: "p.created_at DESC, p.id",
+  top_sales: "p.total_sales DESC, p.created_at DESC, p.id",
+};
+
+/** Products visible to buyers, with images and shop, in a single query. */
+export const listLiveProducts = (
+  options: { order: LiveProductOrder; limit: number; offset: number },
+  db?: Queryable,
+) =>
+  query<ProductWithShop>(
+    `${PRODUCT_SELECT}, ${SHOP_SUMMARY}
+     FROM products p JOIN shops s ON s.id = p.shop_id
+     WHERE ${LIVE}
+     ORDER BY ${ORDER_BY[options.order]}
+     LIMIT $1 OFFSET $2`,
+    [options.limit, options.offset],
+    db,
+  );
+
+export const countLiveProducts = async (db?: Queryable): Promise<number> => {
+  const row = await queryOne<{ count: number }>(
+    `SELECT count(*)::int AS count FROM products p WHERE ${LIVE}`,
+    [],
+    db,
+  );
+  return row?.count ?? 0;
+};
+
+export const findLiveProductBySlug = (slug: string, db?: Queryable) =>
+  queryOne<ProductWithShop>(
+    `${PRODUCT_SELECT}, ${SHOP_SUMMARY}
+     FROM products p JOIN shops s ON s.id = p.shop_id
+     WHERE p.slug = $1 AND ${LIVE}`,
+    [slug],
+    db,
+  );
+
+/** Minimal product reference used by analytics; includes soft-deleted products. */
+export const findProductShopId = async (productId: string, db?: Queryable) => {
+  const row = await queryOne<{ shopId: string }>(
+    `SELECT shop_id AS "shopId" FROM products WHERE id = $1 AND deleted_at IS NULL`,
+    [productId],
+    db,
+  );
+  return row?.shopId ?? null;
+};
+
+export interface ProductSearchResult {
+  id: string;
+  title: string;
+  slug: string;
+  currency: string;
+  salePriceMinor: number;
+}
+
+const escapeLike = (term: string) => term.replace(/[\\%_]/g, (char) => `\\${char}`);
+
+/** Case-insensitive title match or exact tag match among live products. */
+export const searchLiveProducts = (term: string, limit: number, db?: Queryable) =>
+  query<ProductSearchResult>(
+    `SELECT p.id, p.title, p.slug, p.currency, p.sale_price_minor AS "salePriceMinor"
+     FROM products p
+     WHERE ${LIVE} AND (p.title ILIKE $1 OR $2 = ANY (p.tags))
+     ORDER BY p.total_sales DESC, p.title
+     LIMIT $3`,
+    [`%${escapeLike(term)}%`, term.toLowerCase(), limit],
+    db,
+  );
+
+/** Which shop's product, if any, an uploaded image is attached to. */
+export const findImageAttachment = (fileId: string, db?: Queryable) =>
+  queryOne<{ imageId: string; shopId: string }>(
+    `SELECT i.id AS "imageId", p.shop_id AS "shopId"
+     FROM product_images i JOIN products p ON p.id = i.product_id
+     WHERE i.file_id = $1`,
+    [fileId],
+    db,
+  );
+
+/** Removes an image record if it belongs to one of the shop's products. */
+export const deleteShopProductImage = async (
+  fileId: string,
+  shopId: string,
+  db?: Queryable,
+): Promise<boolean> => {
+  const row = await queryOne<{ id: string }>(
+    `DELETE FROM product_images i USING products p
+     WHERE i.product_id = p.id AND i.file_id = $1 AND p.shop_id = $2
+     RETURNING i.id`,
+    [fileId, shopId],
+    db,
+  );
+  return row !== null;
+};
