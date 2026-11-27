@@ -2,7 +2,7 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import { errorMiddleware } from "@packages/error-handler/error-middleware";
+import { errorMiddleware, notFoundHandler } from "@packages/error-handler/error-middleware";
 import cookieParser from "cookie-parser";
 import router from "./routes/auth.router";
 import swaggerUi from "swagger-ui-express";
@@ -37,6 +37,7 @@ app.get("/docs-json", (req, res) => {
 // Routes
 app.use("/api", router);
 
+app.use(notFoundHandler);
 app.use(errorMiddleware);
 
 const port = process.env.PORT || 6001;

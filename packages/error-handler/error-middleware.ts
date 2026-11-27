@@ -25,3 +25,11 @@ export const errorMiddleware = (
     message: "Something went wrong, please try again!",
   });
 };
+
+/** JSON 404 for unknown routes, instead of Express's default HTML page. */
+export const notFoundHandler = (req: Request, res: Response) => {
+  res.status(404).json({
+    status: "error",
+    message: `Route not found: ${req.method} ${req.path}`,
+  });
+};

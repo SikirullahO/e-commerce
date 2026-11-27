@@ -3,7 +3,7 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
-import { errorMiddleware } from "@packages/error-handler/error-middleware";
+import { errorMiddleware, notFoundHandler } from "@packages/error-handler/error-middleware";
 import { orderConfig } from "./config";
 import "./jobs/reservation-expiry.job";
 import cartRouter from "./routes/cart.routes";
@@ -38,6 +38,7 @@ app.use("/api", orderRouter);
 app.use("/api", paymentRouter);
 app.use("/api", sellerOrderRouter);
 
+app.use(notFoundHandler);
 app.use(errorMiddleware);
 
 const port = process.env.PORT || 6003;
