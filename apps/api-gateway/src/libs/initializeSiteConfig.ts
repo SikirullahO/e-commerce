@@ -1,4 +1,3 @@
-import "dotenv/config";
 import { prisma } from "@packages/libs/prisma";
 
 const initializeSiteConfig = async () => {

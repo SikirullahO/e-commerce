@@ -1,10 +1,7 @@
 import nodemailer from "nodemailer";
-import dotenv from "dotenv";
 import ejs from "ejs";
 import path from "path";
 import type SMTPTransport from "nodemailer/lib/smtp-transport";
-
-dotenv.config();
 
 const smtpConfig: SMTPTransport.Options = {
   host: process.env.SMTP_HOST,
