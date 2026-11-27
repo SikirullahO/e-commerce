@@ -1,14 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "out-tsc/@e-commerce/auth-service-e2e",
+    "module": "commonjs",
+    "moduleResolution": "node10",
     "esModuleInterop": true,
-    "noUnusedLocals": false,
-    "noImplicitAny": false
+    "types": ["jest", "node"]
   },
-  "include": [
-    "jest.config.ts",
-    "src/**/*.ts"
-  ],
-  "references": []
+  "include": ["src/**/*.ts"]
 }
