@@ -129,6 +129,19 @@ export const fetchAddresses = async () =>
 export const createAddress = async (input: AddressInput) =>
   (await axiosInstance.post<{ address: Address }>("/api/addresses", input)).data.address;
 
+export const updateAddress = async (addressId: string, input: AddressInput) =>
+  (await axiosInstance.put<{ address: Address }>(`/api/addresses/${addressId}`, input)).data
+    .address;
+
+export const deleteAddress = async (addressId: string) => {
+  await axiosInstance.delete(`/api/addresses/${addressId}`);
+};
+
+/** Ends the buyer session; the server clears its cookies. */
+export const logout = async () => {
+  await axiosInstance.post("/api/logout-user");
+};
+
 // -------------------------------------------------------------- orders
 
 export const placeOrder = async (
