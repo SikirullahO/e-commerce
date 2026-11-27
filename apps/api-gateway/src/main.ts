@@ -19,11 +19,12 @@ const corsOrigins = (
 const authServiceUrl = process.env.AUTH_SERVICE_URL || "http://localhost:6001";
 const productServiceUrl =
   process.env.PRODUCT_SERVICE_URL || "http://localhost:6002";
+const orderServiceUrl = process.env.ORDER_SERVICE_URL || "http://localhost:6003";
 
 app.use(
   cors({
     origin: corsOrigins,
-    allowedHeaders: ["Authorization", "Content-Type"],
+    allowedHeaders: ["Authorization", "Content-Type", "Idempotency-Key"],
     credentials: true,
   }),
 );
@@ -73,6 +74,7 @@ const proxyTo = (serviceName: string, target: string) =>
   });
 
 app.use("/product", proxyTo("product-service", productServiceUrl));
+app.use("/order", proxyTo("order-service", orderServiceUrl));
 app.use("/", proxyTo("auth-service", authServiceUrl));
 
 const port = process.env.PORT || 8081;
