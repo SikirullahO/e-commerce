@@ -1,11 +1,17 @@
 import crypto from "crypto";
 import { NextFunction, Request, Response } from "express";
-import { AuthError, NotFoundError, ValidationError } from "@packages/error-handler";
+import {
+  AuthError,
+  NotFoundError,
+  ServiceUnavailableError,
+  ValidationError,
+} from "@packages/error-handler";
 import { findProductShopId } from "@packages/db/repositories/products";
 import { isUuid } from "@packages/utils/ids";
 import {
   CLIENT_USER_EVENT_ACTIONS,
   getProducer,
+  isKafkaConfigured,
   optionalText,
   USER_EVENTS_TOPIC,
   UserEvent,
@@ -27,6 +33,9 @@ export const trackUserEvent = async (
 ) => {
   try {
     if (!req.user) throw new AuthError();
+    if (!isKafkaConfigured) {
+      throw new ServiceUnavailableError("Analytics is not configured.");
+    }
 
     const { action, productId } = req.body;
     if (!isClientAction(action)) {

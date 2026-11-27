@@ -1,9 +1,19 @@
 // Load .env before any module reads process.env at import time.
 import "dotenv/config";
-import { kafka, parseUserEvent, USER_EVENTS_TOPIC } from "@packages/utils/kafka";
+import {
+  getKafka,
+  isKafkaConfigured,
+  parseUserEvent,
+  USER_EVENTS_TOPIC,
+} from "@packages/utils/kafka";
 import { processUserEvent } from "./services/analytics.service";
 
-const consumer = kafka.consumer({
+if (!isKafkaConfigured) {
+  console.warn("Analytics consumer is off: set KAFKA_BROKERS to enable it.");
+  process.exit(0);
+}
+
+const consumer = getKafka().consumer({
   groupId: process.env.KAFKA_ANALYTICS_GROUP_ID || "user-events-group",
 });
 
