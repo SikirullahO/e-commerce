@@ -477,6 +477,43 @@ export const getAllProducts = async (
   }
 };
 
+const MAX_SEARCH_RESULTS = 10;
+const MAX_SEARCH_QUERY_LENGTH = 100;
+
+// search products by title or tag
+export const searchProducts = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const query =
+      typeof req.query.q === "string"
+        ? req.query.q.trim().slice(0, MAX_SEARCH_QUERY_LENGTH)
+        : "";
+    if (!query) {
+      return res.status(200).json({ success: true, products: [] });
+    }
+
+    const products = await prisma.products.findMany({
+      where: {
+        ...publicProductFilter,
+        OR: [
+          { title: { contains: query, mode: "insensitive" } },
+          { tags: { has: query.toLowerCase() } },
+        ],
+      },
+      select: { id: true, title: true, slug: true, sale_price: true },
+      take: MAX_SEARCH_RESULTS,
+      orderBy: { totalSales: "desc" },
+    });
+
+    return res.status(200).json({ success: true, products });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 // get product details
 export const getProductDetails = async (
   req: Request,

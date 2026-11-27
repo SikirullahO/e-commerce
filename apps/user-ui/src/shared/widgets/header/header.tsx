@@ -8,7 +8,6 @@ import HeaderBottom from "./header-bottom";
 import useUser from "apps/user-ui/src/hooks/useUser";
 import axiosInstance from "apps/user-ui/src/utils/axiosInstance";
 import { useStore } from "apps/user-ui/src/store";
-import Image from "next/image";
 
 const Header = () => {
   const { user, isLoading } = useUser();
@@ -40,14 +39,7 @@ const Header = () => {
       <div className="w-[80%] py-5 m-auto md:flex items-center justify-between">
         <div>
           <Link href={"/"}>
-            {/* <span className="text-3xl font-[500]">Eshop</span> */}
-            <Image
-              src={""}
-              alt=""
-              width={300}
-              height={100}
-              className="h-[70px] ml-[-50px] mb-[-30px] object-cover"
-            />
+            <span className="text-3xl font-[600] tracking-tight">Ebuy</span>
           </Link>
         </div>
 

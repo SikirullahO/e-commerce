@@ -12,6 +12,7 @@ import {
   getShopProducts,
   getStripeAccount,
   restoreProduct,
+  searchProducts,
   uploadProductImage,
 } from "../controllers/product.controller";
 import { trackUserEvent } from "../controllers/tracking.controller";
@@ -35,5 +36,6 @@ router.put("/restore-product/:productId", isSellerAuthenticated, restoreProduct)
 router.get("/get-stripe-account", isSellerAuthenticated, getStripeAccount);
 router.get("/get-all-products", getAllProducts);
 router.get("/get-product/:slug", getProductDetails);
+router.get("/search-products", searchProducts);
 router.post("/track-event", isUserAuthenticated, trackUserEvent);
 export default router;
