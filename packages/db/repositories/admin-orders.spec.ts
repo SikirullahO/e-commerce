@@ -1,0 +1,170 @@
+import { closePool, resetTables } from "../test/helpers";
+import { query } from "../index";
+import { createSeller, createUser } from "./accounts";
+import { createShop } from "./shops";
+import { createProduct } from "./products";
+import { addToCart } from "./cart";
+import { createUserAddress } from "./addresses";
+import { expireUnpaidOrders, placeOrder } from "./orders";
+import { confirmPayment, startPayment } from "./payments";
+import {
+  getPlatformStats,
+  listAllOrders,
+  listRefundQueue,
+  markPaymentRefunded,
+} from "./admin-orders";
+
+beforeEach(async () => {
+  await resetTables();
+  await query("TRUNCATE admins CASCADE");
+});
+afterAll(closePool);
+
+let n = 0;
+
+const setup = async () => {
+  n += 1;
+  const seller = await createSeller({
+    name: "S",
+    email: `s${n}@example.com`,
+    passwordHash: "h",
+    phoneNumber: "1",
+    country: "NG",
+  });
+  const shop = await createShop({
+    sellerId: seller.id,
+    name: "Shop",
+    bio: "b",
+    category: "c",
+    address: "a",
+    openingHours: "o",
+  });
+  const product = await createProduct({
+    shopId: shop.id,
+    title: "Item",
+    slug: `item-${n}`,
+    category: "c",
+    subCategory: "s",
+    shortDescription: "d",
+    detailedDescription: "",
+    tags: ["t"],
+    colors: [],
+    sizes: [],
+    customSpecifications: [],
+    customProperties: [],
+    currency: "NGN",
+    regularPriceMinor: 100000,
+    salePriceMinor: 100000,
+    stock: 10,
+    cashOnDelivery: true,
+    status: "Active",
+    images: [],
+    discountCodeIds: [],
+  });
+  const buyer = await createUser({ name: "Bola", email: `b${n}@example.com`, passwordHash: null });
+  const address = await createUserAddress(buyer.id, {
+    label: "Home",
+    fullName: "Bola",
+    phoneNumber: "08012345678",
+    line1: "1 Road",
+    city: "Ikeja",
+    state: "Lagos",
+    country: "NG",
+    isDefault: true,
+  });
+  const order = async (paymentMethod: "online" | "cash_on_delivery" = "online") => {
+    await addToCart(buyer.id, product.id, 1);
+    return (
+      await placeOrder({
+        userId: buyer.id,
+        idempotencyKey: `k-${Math.random()}`,
+        paymentMethod,
+        address: address!,
+        shippingPerShopMinor: 0,
+        commissionBps: 0,
+        reservationMinutes: 30,
+      })
+    ).order;
+  };
+  const [admin] = await query<{ id: string }>(
+    "INSERT INTO admins (name, email, password_hash) VALUES ('A', $1, 'h') RETURNING id",
+    [`admin${n}@example.com`],
+  );
+  return { buyer, order, adminId: admin.id };
+};
+
+describe("admin orders", () => {
+  it("lists every order, optionally by status", async () => {
+    const { order } = await setup();
+    await order("online");
+    await order("cash_on_delivery");
+
+    expect(await listAllOrders({ limit: 10, offset: 0 })).toHaveLength(2);
+    const confirmed = await listAllOrders({ status: "confirmed", limit: 10, offset: 0 });
+    expect(confirmed).toHaveLength(1);
+    expect(confirmed[0]).toMatchObject({ buyerName: "Bola", shopCount: 1, totalMinor: 100000 });
+  });
+
+  it("queues late payments for refund and records the refund once", async () => {
+    const { buyer, order, adminId } = await setup();
+    const placed = await order("online");
+    await startPayment(placed.id, buyer.id, "ref-late");
+    await query("UPDATE orders SET reserved_until = now() - interval '1 minute' WHERE id = $1", [
+      placed.id,
+    ]);
+    await expireUnpaidOrders(10);
+    await confirmPayment("ref-late", {
+      status: "success",
+      amountMinor: placed.totalMinor,
+      currency: "NGN",
+      payload: {},
+    });
+
+    const [item] = await listRefundQueue();
+    expect(item).toMatchObject({
+      reference: "ref-late",
+      amountMinor: placed.totalMinor,
+      orderStatus: "expired",
+      reason: "order_not_payable",
+    });
+
+    expect(await markPaymentRefunded(item.paymentId, adminId, "Paystack refund RF-1")).toBe(
+      "refunded",
+    );
+    expect(await markPaymentRefunded(item.paymentId, adminId, "again")).toBe("already_refunded");
+    expect(await listRefundQueue()).toEqual([]);
+  });
+
+  it("will not mark a payment that is not owed as refunded", async () => {
+    const { buyer, order, adminId } = await setup();
+    const placed = await order("online");
+    await startPayment(placed.id, buyer.id, "ref-ok");
+    await confirmPayment("ref-ok", {
+      status: "success",
+      amountMinor: placed.totalMinor,
+      currency: "NGN",
+      payload: {},
+    });
+    const [payment] = await query<{ id: string }>("SELECT id FROM payments WHERE reference = 'ref-ok'");
+    expect(await markPaymentRefunded(payment.id, adminId, "x")).toBe("not_found");
+  });
+
+  it("reports platform totals from paid and confirmed orders only", async () => {
+    const { buyer, order } = await setup();
+    await order("cash_on_delivery");
+    const paid = await order("online");
+    await order("online"); // left unpaid
+    await startPayment(paid.id, buyer.id, "ref-paid");
+    await confirmPayment("ref-paid", {
+      status: "success",
+      amountMinor: paid.totalMinor,
+      currency: "NGN",
+      payload: {},
+    });
+
+    const stats = await getPlatformStats();
+    expect(stats.ordersByStatus).toEqual({ confirmed: 1, paid: 1, pending_payment: 1 });
+    expect(stats.salesLast30Days).toEqual([{ currency: "NGN", totalMinor: 200000, orders: 2 }]);
+    expect(stats).toMatchObject({ buyers: 1, sellers: 1, liveProducts: 1, refundsOwed: 0 });
+  });
+});
