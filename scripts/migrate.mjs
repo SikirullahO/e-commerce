@@ -28,7 +28,10 @@ if (!connectionString) {
   process.exit(1);
 }
 
-const checksum = (sql) => createHash("sha256").update(sql).digest("hex");
+// Normalise line endings so a checkout with CRLF endings (Git on Windows)
+// produces the same checksum as LF.
+const checksum = (sql) =>
+  createHash("sha256").update(sql.replace(/\r\n/g, "\n")).digest("hex");
 
 const loadMigrations = async () => {
   const files = (await readdir(migrationsDir))
