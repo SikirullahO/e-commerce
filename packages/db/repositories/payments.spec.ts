@@ -166,6 +166,27 @@ describe("confirmPayment", () => {
     expect((await findUserOrder(order.id, user.id))?.status).toBe("pending_payment");
   });
 
+  it("leaves a payment that is still in progress untouched", async () => {
+    const { user, order } = await unpaidOrder();
+    await startPayment(order.id, user.id, "ref-1");
+    for (const status of ["ongoing", "pending", "processing", "queued"]) {
+      expect(
+        await confirmPayment("ref-1", { status, amountMinor: 0, currency: "NGN", payload: {} }),
+      ).toBe("pending");
+    }
+    expect((await findPaymentByReference("ref-1"))?.status).toBe("initialized");
+
+    // The payment can still succeed afterwards.
+    expect(
+      await confirmPayment("ref-1", {
+        status: "success",
+        amountMinor: order.totalMinor,
+        currency: "NGN",
+        payload: {},
+      }),
+    ).toBe("paid");
+  });
+
   it("flags a refund when money arrives after the order expired", async () => {
     const { user, order } = await unpaidOrder();
     await startPayment(order.id, user.id, "ref-1");

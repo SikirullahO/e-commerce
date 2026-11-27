@@ -25,6 +25,10 @@ const MESSAGES: Record<string, { title: string; body: string }> = {
     title: "Payment successful",
     body: "This payment was already confirmed.",
   },
+  pending: {
+    title: "Payment processing",
+    body: "Your bank is still confirming this payment. Your order will update once it is confirmed.",
+  },
   not_successful: {
     title: "Payment not completed",
     body: "Your card was not charged. You can try again from your order.",

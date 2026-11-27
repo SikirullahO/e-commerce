@@ -110,11 +110,18 @@ export interface ProviderVerification {
 
 export type ConfirmResult =
   | "paid"
+  | "pending"
   | "already_processed"
   | "not_successful"
   | "amount_mismatch"
   | "refund_required"
   | "unknown_reference";
+
+/**
+ * Provider statuses for a transaction that has not finished yet. They are not
+ * failures: the buyer may still be paying or the bank is still processing.
+ */
+const IN_PROGRESS_STATUSES = new Set(["ongoing", "pending", "processing", "queued"]);
 
 /**
  * Applies a provider-verified payment result. This is the only way an order
@@ -137,6 +144,7 @@ export const confirmPayment = (reference: string, verification: ProviderVerifica
     );
     if (!payment) return "unknown_reference";
     if (payment.status === "succeeded") return "already_processed";
+    if (IN_PROGRESS_STATUSES.has(verification.status)) return "pending";
 
     const order = await queryOne<{ status: string; totalMinor: number; currency: string }>(
       `SELECT status, total_minor AS "totalMinor", currency FROM orders
