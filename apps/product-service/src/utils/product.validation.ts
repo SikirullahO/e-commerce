@@ -1,4 +1,5 @@
 import { ValidationError } from "@packages/error-handler";
+import { sanitizeRichText } from "./sanitize";
 
 export const MAX_PRODUCT_IMAGES = 8;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -201,7 +202,7 @@ export const parseProductInput = (body: Record<string, unknown>): ProductInput =
     title: String(body.title).trim(),
     slug,
     short_description: String(body.short_description).trim(),
-    detailed_description: optionalString(body.detailed_description) ?? "",
+    detailed_description: sanitizeRichText(optionalString(body.detailed_description) ?? ""),
     warranty: optionalString(body.warranty),
     tags,
     cashOnDelivery,

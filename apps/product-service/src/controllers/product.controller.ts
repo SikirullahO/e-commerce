@@ -17,6 +17,7 @@ import {
   parsePagination,
   parseProductInput,
 } from "../utils/product.validation";
+import { sanitizeRichText } from "../utils/sanitize";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: "2026-02-25.clover",
@@ -493,7 +494,13 @@ export const getProductDetails = async (
       throw new NotFoundError("Product not found!");
     }
 
-    res.status(200).json({ success: true, product });
+    res.status(200).json({
+      success: true,
+      product: {
+        ...product,
+        detailed_description: sanitizeRichText(product.detailed_description),
+      },
+    });
   } catch (error) {
     return next(error);
   }
