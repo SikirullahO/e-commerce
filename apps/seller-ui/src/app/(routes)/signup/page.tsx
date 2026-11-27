@@ -17,7 +17,6 @@ const Signup = () => {
   const [canResend, setCanResend] = useState(true);
   const [timer, setTimer] = useState(60);
   const [otp, setOtp] = useState(["", "", "", ""]);
-  const [sellerId, setSellerId] = useState("");
   const [sellerData, setSellerData] = useState<FormData | null>(null);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -63,11 +62,11 @@ const Signup = () => {
       const response = await axios.post(
         `${process.env.NEXT_PUBLIC_SERVER_URI}/api/verify-seller`,
         { ...sellerData, otp: otp.join("") },
+        { withCredentials: true },
       );
       return response.data;
     },
-    onSuccess: (data) => {
-      setSellerId(data?.seller?.id);
+    onSuccess: () => {
       setActiveStep(2);
     },
   });
@@ -107,7 +106,8 @@ const Signup = () => {
     try {
       const response = await axios.post(
         `${process.env.NEXT_PUBLIC_SERVER_URI}/api/create-stripe-link`,
-        { sellerId },
+        {},
+        { withCredentials: true },
       );
 
       if (response.data.url) {
@@ -325,7 +325,7 @@ const Signup = () => {
           </>
         )}
         {activeStep == 2 && (
-          <CreateShop sellerId={sellerId} setActiveStep={setActiveStep} />
+          <CreateShop setActiveStep={setActiveStep} />
         )}
         {activeStep == 3 && (
           <div className="text-center">

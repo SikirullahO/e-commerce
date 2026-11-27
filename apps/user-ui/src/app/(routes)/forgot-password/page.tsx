@@ -16,6 +16,7 @@ type FormData = {
 const ForgotPassword = () => {
   const [otp, setOtp] = useState(["", "", "", ""]);
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [resetToken, setResetToken] = useState<string | null>(null);
   const [step, setStep] = useState<"email" | "otp" | "reset">("email");
   const [serverError, setServerError] = useState<string | null>(null);
   const [canResend, setCanResend] = useState(true);
@@ -74,7 +75,8 @@ const ForgotPassword = () => {
       );
       return response.data;
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
+      setResetToken(data?.resetToken ?? null);
       setStep("reset");
       setServerError(null);
     },
@@ -87,14 +89,15 @@ const ForgotPassword = () => {
 
   const resetPasswordMutation = useMutation({
     mutationFn: async ({ password }: { password: string }) => {
-      if (!password) return;
+      if (!password || !userEmail || !resetToken) return;
       const response = await axios.post(
         `${process.env.NEXT_PUBLIC_SERVER_URI}/api/reset-password-user`,
-        { email: userEmail, newPassword: password }
+        { email: userEmail, newPassword: password, resetToken }
       );
       return response.data;
     },
     onSuccess: () => {
+      setResetToken(null);
       setStep("email");
       toast.success(
         "Password reset successfully! Please login with your new password."
@@ -105,7 +108,7 @@ const ForgotPassword = () => {
     onError: (error: AxiosError) => {
       const errorMessage = (error.response?.data as { message?: string })
         ?.message;
-      setServerError(errorMessage || "Failed ro reset password. Try again!");
+      setServerError(errorMessage || "Failed to reset password. Try again!");
     },
   });
 
