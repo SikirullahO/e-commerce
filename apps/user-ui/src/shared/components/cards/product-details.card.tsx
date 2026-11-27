@@ -9,6 +9,8 @@ import useUser from "apps/user-ui/src/hooks/useUser";
 import useLocationTracking from "apps/user-ui/src/hooks/useLocationTracking";
 import useDeviceTracking from "apps/user-ui/src/hooks/useDeviceTracking";
 import { useStore } from "apps/user-ui/src/store";
+import useCart from "apps/user-ui/src/hooks/useCart";
+import { formatMoney } from "apps/user-ui/src/utils/money";
 
 const ProductDetailsCard = ({
   data,
@@ -27,11 +29,11 @@ const ProductDetailsCard = ({
   const deviceInfo = useDeviceTracking();
   const addToWishlist = useStore((state: any) => state.addToWishlist);
   const removeFromWishlist = useStore((state: any) => state.removeFromWishlist);
-  const addToCart = useStore((state: any) => state.addToCart);
   const wishlist = useStore((state: any) => state.wishlist);
   const isWishlisted = wishlist.some((item: any) => item.id === data.id);
-  const cart = useStore((state: any) => state.cart);
-  const isInCart = cart.some((item: any) => item.id === data.id);
+  const cart = useCart();
+  const isInCart = cart.contains(data.id);
+  const outOfStock = (data?.stock ?? 0) <= 0;
 
   const estimatedDelivery = new Date();
   estimatedDelivery.setDate(estimatedDelivery.getDate() + 5);
@@ -179,17 +181,19 @@ const ProductDetailsCard = ({
                 {/* Price Section */}
                 <div className="mt-5 flex items-center gap-4">
                   <h3 className="text-2xl font-semibold text-gray-900">
-                    ${data?.sale_price}
+                    {formatMoney(data?.sale_price, data?.currency)}
                   </h3>
                   {data?.regular_price && (
                     <h3 className="text-lg text-red-600 line-through">
-                      ${data?.regular_price}
+                      {formatMoney(data?.regular_price, data?.currency)}
                     </h3>
                   )}
                 </div>
                 <div className="mt-5 flex items-center gap-5">
                   <div className="flex items-center rounded-md">
                     <button
+                      type="button"
+                      aria-label="Decrease quantity"
                       className="px-3 cursor-pointer py-1 bg-gray-300 hover:bg-gray-400   text-black font-semibold rounded-l-md"
                       onClick={() =>
                         setQuantity((prev) => Math.max(1, prev - 1))
@@ -199,60 +203,70 @@ const ProductDetailsCard = ({
                     </button>
                     <span className="px-4 bg-gray-100 py-1">{quantity}</span>
                     <button
-                      className="px-3 py-1 cursor-pointer bg-gray-300 hover:bg-gray-400   text-black font-semibold rounded-r-md"
-                      onClick={() => setQuantity((prev) => prev + 1)}
+                      type="button"
+                      aria-label="Increase quantity"
+                      disabled={quantity >= (data?.stock ?? 0)}
+                      className="px-3 py-1 cursor-pointer bg-gray-300 hover:bg-gray-400   text-black font-semibold rounded-r-md disabled:opacity-50"
+                      onClick={() =>
+                        setQuantity((prev) =>
+                          Math.min(prev + 1, data?.stock ?? prev),
+                        )
+                      }
                     >
                       +
                     </button>
                   </div>
                   <button
-                    disabled={isInCart}
-                    onClick={() =>
-                      addToCart(
-                        {
-                          ...data,
-                          quantity,
-                          selectedOptions: {
-                            color: isSelected,
-                            size: isSizeSelected,
-                          },
-                        },
-                        user,
-                        location,
-                        deviceInfo,
-                      )
-                    }
-                    className={`flex items-center gap-2 px-4 py-2 bg-[#ff5722] hover:bg-[#e64a19] text-white font-medium rounded-lg transition ${isInCart ? "cursor-not-allowed" : "cursor-pointer"}`}
+                    type="button"
+                    disabled={isInCart || outOfStock || cart.isUpdating}
+                    onClick={() => {
+                      cart
+                        .add(data, quantity, {
+                          color: isSelected,
+                          size: isSizeSelected,
+                        })
+                        .catch((error: unknown) => {
+                          console.error("Could not add to cart:", error);
+                        });
+                    }}
+                    className="flex items-center gap-2 px-4 py-2 bg-[#ff5722] hover:bg-[#e64a19] text-white font-medium rounded-lg transition disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    <CartIcon /> Add to Cart
+                    <CartIcon /> {isInCart ? "In Cart" : "Add to Cart"}
                   </button>
-                  <button className="opacity-[.7] cursor-pointer hover:opacity-100 hover:scale-110 transition">
+                  <button
+                    type="button"
+                    aria-label={
+                      isWishlisted ? "Remove from wishlist" : "Add to wishlist"
+                    }
+                    aria-pressed={isWishlisted}
+                    className="opacity-[.7] cursor-pointer hover:opacity-100 hover:scale-110 transition"
+                    onClick={() =>
+                      isWishlisted
+                        ? removeFromWishlist(
+                            data.id,
+                            user,
+                            location,
+                            deviceInfo,
+                          )
+                        : addToWishlist(
+                            {
+                              ...data,
+                              quantity,
+                              selectedOptions: {
+                                color: isSelected,
+                                size: isSizeSelected,
+                              },
+                            },
+                            user,
+                            location,
+                            deviceInfo,
+                          )
+                    }
+                  >
                     <Heart
                       size={30}
                       fill={isWishlisted ? "red" : "transparent"}
                       color={isWishlisted ? "transparent" : "black"}
-                      onClick={() =>
-                        isWishlisted
-                          ? removeFromWishlist(
-                              data.id,
-                              user,
-                              location,
-                              deviceInfo,
-                            )
-                          : addToWishlist(
-                              {
-                                ...data,
-                                quantity,
-                                selectedOptions: {
-                                  color: isSelected,
-                                  size: isSizeSelected,
-                                },
-                              },
-                              user,
-                              location,
-                              deviceInfo,
-                            )
-                      }
                     />
                   </button>
                 </div>

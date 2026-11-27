@@ -9,6 +9,8 @@ import { useStore } from "apps/user-ui/src/store";
 import useUser from "apps/user-ui/src/hooks/useUser";
 import useLocationTracking from "apps/user-ui/src/hooks/useLocationTracking";
 import useDeviceTracking from "apps/user-ui/src/hooks/useDeviceTracking";
+import useCart from "apps/user-ui/src/hooks/useCart";
+import { formatMoney } from "apps/user-ui/src/utils/money";
 
 const ProductCard = ({
   product,
@@ -24,11 +26,11 @@ const ProductCard = ({
   const deviceInfo = useDeviceTracking();
   const addToWishlist = useStore((state: any) => state.addToWishlist);
   const removeFromWishlist = useStore((state: any) => state.removeFromWishlist);
-  const addToCart = useStore((state: any) => state.addToCart);
   const wishlist = useStore((state: any) => state.wishlist);
   const isWishlisted = wishlist.some((item: any) => item.id === product.id);
-  const cart = useStore((state: any) => state.cart);
-  const isInCart = cart.some((item: any) => item.id === product.id);
+  const cart = useCart();
+  const isInCart = cart.contains(product.id);
+  const outOfStock = (product?.stock ?? 0) <= 0;
 
   useEffect(() => {
     if (isEvent && product?.ending_date) {
@@ -105,12 +107,14 @@ const ProductCard = ({
       <div className="mt-3 flex justify-between items-center px-2">
         <div className="flex items-center gap-2">
           <span className="text-lg font-bold text-gray-900">
-            ${product?.sale_price}
+            {formatMoney(product?.sale_price, product?.currency)}
           </span>
 
-          <span className="text-sm line-through text-gray-400">
-            ${product?.regular_price}
-          </span>
+          {product?.regular_price > product?.sale_price && (
+            <span className="text-sm line-through text-gray-400">
+              {formatMoney(product?.regular_price, product?.currency)}
+            </span>
+          )}
         </div>
         <span className="text-green-500 text-sm font-medium">
           {(product.totalSales ?? 0).toLocaleString()} sold
@@ -126,41 +130,44 @@ const ProductCard = ({
       )}
 
       <div className="absolute z-10 flex flex-col gap-3 right-3 top-10">
-        <div className="bg-white rounded-full p-[6px] shadow-md">
+        <button
+          type="button"
+          aria-label={isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
+          aria-pressed={isWishlisted}
+          className="bg-white rounded-full p-[6px] shadow-md hover:scale-110 transition"
+          onClick={() =>
+            isWishlisted
+              ? removeFromWishlist(product.id, user, location, deviceInfo)
+              : addToWishlist(product, user, location, deviceInfo)
+          }
+        >
           <Heart
-            className="cursor-pointer hover:scale-110 transition"
             size={22}
             fill={isWishlisted ? "red" : "transparent"}
             stroke={isWishlisted ? "red" : "#4b5563"}
-            onClick={() =>
-              isWishlisted
-                ? removeFromWishlist(product.id, user, location, deviceInfo)
-                : addToWishlist(
-                    { ...product, quantity: 1 },
-                    user,
-                    location,
-                    deviceInfo,
-                  )
-            }
           />
-        </div>
-        <div className="bg-white rounded-full p-[6px] shadow-md">
-          <Eye
-            className="cursor-pointer text-[#4b5563] hover:scale-110 transition"
-            size={22}
-            onClick={() => setOpen(!open)}
-          />
-        </div>
-        <div className="bg-white rounded-full p-[6px] shadow-md">
-          <ShoppingBag
-            size={22}
-            onClick={() =>
-              !isInCart &&
-              addToCart({ ...product, quantity: 1 }, user, location, deviceInfo)
-            }
-            className="cursor-pointer text-[#4b5563] hover:scale-110 transition"
-          />
-        </div>
+        </button>
+        <button
+          type="button"
+          aria-label="Quick view"
+          className="bg-white rounded-full p-[6px] shadow-md text-[#4b5563] hover:scale-110 transition"
+          onClick={() => setOpen(!open)}
+        >
+          <Eye size={22} />
+        </button>
+        <button
+          type="button"
+          aria-label={isInCart ? "In your cart" : "Add to cart"}
+          disabled={isInCart || outOfStock || cart.isUpdating}
+          className="bg-white rounded-full p-[6px] shadow-md text-[#4b5563] hover:scale-110 transition disabled:opacity-50 disabled:hover:scale-100"
+          onClick={() => {
+            cart.add(product, 1).catch((error: unknown) => {
+              console.error("Could not add to cart:", error);
+            });
+          }}
+        >
+          <ShoppingBag size={22} />
+        </button>
       </div>
 
       {open && <ProductDetailsCard data={product} setOpen={setOpen} />}
