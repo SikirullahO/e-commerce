@@ -1,21 +1,16 @@
 // Load .env before any module reads process.env at import time.
 import "dotenv/config";
 import { kafka, parseUserEvent, USER_EVENTS_TOPIC } from "@packages/utils/kafka";
-import redis from "@packages/libs/redis";
 import { processUserEvent } from "./services/analytics.service";
-
-const PROCESSED_EVENT_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 const consumer = kafka.consumer({
   groupId: process.env.KAFKA_ANALYTICS_GROUP_ID || "user-events-group",
 });
 
-const processedKey = (eventId: string) => `analytics_event:${eventId}`;
-
 /**
- * Processes a message before its offset is committed (at-least-once).
- * Redelivered events are skipped using a processed-event marker so counters
- * are not applied twice.
+ * Processes a message before its offset is committed (at-least-once
+ * delivery). The database records each event id in the same transaction as
+ * its updates, so redelivered events are applied exactly once.
  */
 const handleMessage = async (value: Buffer | null) => {
   if (!value) return;
@@ -34,22 +29,7 @@ const handleMessage = async (value: Buffer | null) => {
     return;
   }
 
-  const claimed = await redis.set(
-    processedKey(event.eventId),
-    "1",
-    "EX",
-    PROCESSED_EVENT_TTL_SECONDS,
-    "NX",
-  );
-  if (claimed !== "OK") return;
-
-  try {
-    await processUserEvent(event);
-  } catch (error) {
-    // Release the marker so the redelivered message is processed again.
-    await redis.del(processedKey(event.eventId));
-    throw error;
-  }
+  await processUserEvent(event);
 };
 
 export const consumeKafkaMessages = async () => {
