@@ -1,0 +1,118 @@
+import { isPgError, PG_ERROR, query, queryOne, Queryable } from "../index";
+
+export type DiscountType = "percentage" | "flat";
+
+export interface DiscountCode {
+  id: string;
+  sellerId: string;
+  publicName: string;
+  code: string;
+  discountType: DiscountType;
+  /** Set for percentage codes, e.g. 12.5 for 12.5%. */
+  percentOff: number | null;
+  /** Set for flat codes, in minor units of `currency`. */
+  amountOffMinor: number | null;
+  currency: string | null;
+  startsAt: Date | null;
+  endsAt: Date | null;
+  createdAt: Date;
+}
+
+export type CreateDiscountCodeInput =
+  | {
+      sellerId: string;
+      publicName: string;
+      code: string;
+      discountType: "percentage";
+      percentOff: number;
+    }
+  | {
+      sellerId: string;
+      publicName: string;
+      code: string;
+      discountType: "flat";
+      amountOffMinor: number;
+      currency: string;
+    };
+
+export class DiscountCodeTakenError extends Error {
+  constructor() {
+    super("This discount code is already in use");
+  }
+}
+
+const COLUMNS = `
+  id, seller_id AS "sellerId", public_name AS "publicName", code,
+  discount_type AS "discountType", percent_off::float8 AS "percentOff",
+  amount_off_minor AS "amountOffMinor", currency,
+  starts_at AS "startsAt", ends_at AS "endsAt", created_at AS "createdAt"`;
+
+export const createDiscountCode = async (
+  input: CreateDiscountCodeInput,
+  db?: Queryable,
+): Promise<DiscountCode> => {
+  const isPercentage = input.discountType === "percentage";
+  try {
+    const row = await queryOne<DiscountCode>(
+      `INSERT INTO discount_codes
+         (seller_id, public_name, code, discount_type, percent_off, amount_off_minor, currency)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING ${COLUMNS}`,
+      [
+        input.sellerId,
+        input.publicName,
+        input.code,
+        input.discountType,
+        isPercentage ? input.percentOff : null,
+        isPercentage ? null : input.amountOffMinor,
+        isPercentage ? null : input.currency,
+      ],
+      db,
+    );
+    return row!;
+  } catch (error) {
+    if (isPgError(error, PG_ERROR.UNIQUE_VIOLATION, "discount_codes_code_key")) {
+      throw new DiscountCodeTakenError();
+    }
+    throw error;
+  }
+};
+
+export const listDiscountCodesForSeller = (sellerId: string, db?: Queryable) =>
+  query<DiscountCode>(
+    `SELECT ${COLUMNS} FROM discount_codes WHERE seller_id = $1 ORDER BY created_at DESC`,
+    [sellerId],
+    db,
+  );
+
+/**
+ * Deletes a code only if it belongs to the seller. Returns false when it does
+ * not exist or belongs to someone else, so callers cannot tell the two apart.
+ */
+export const deleteSellerDiscountCode = async (
+  id: string,
+  sellerId: string,
+  db?: Queryable,
+): Promise<boolean> => {
+  const row = await queryOne<{ id: string }>(
+    "DELETE FROM discount_codes WHERE id = $1 AND seller_id = $2 RETURNING id",
+    [id, sellerId],
+    db,
+  );
+  return row !== null;
+};
+
+/** Returns the subset of `ids` that belong to the seller. */
+export const filterSellerDiscountCodeIds = async (
+  sellerId: string,
+  ids: readonly string[],
+  db?: Queryable,
+): Promise<string[]> => {
+  if (ids.length === 0) return [];
+  const rows = await query<{ id: string }>(
+    "SELECT id FROM discount_codes WHERE seller_id = $1 AND id = ANY($2::uuid[])",
+    [sellerId, ids],
+    db,
+  );
+  return rows.map((row) => row.id);
+};
