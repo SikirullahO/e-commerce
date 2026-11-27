@@ -1,29 +1,64 @@
-// get product categories
-
 import {
   AuthError,
+  ForbiddenError,
   NotFoundError,
   ValidationError,
 } from "@packages/error-handler";
 import imagekit from "@packages/libs/imagekit";
 import { prisma } from "@packages/libs/prisma";
+import redis from "@packages/libs/redis";
+import type { AuthenticatedSeller } from "@packages/middleware/types";
 import { Request, Response, NextFunction } from "express";
 import { Prisma } from "generated/prisma/client";
 import Stripe from "stripe";
+import {
+  parseDiscountCodeInput,
+  parseImageDataUrl,
+  parsePagination,
+  parseProductInput,
+} from "../utils/product.validation";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: "2026-02-25.clover",
 });
 
+const PRODUCT_DELETION_GRACE_MS = 24 * 60 * 60 * 1000;
+const UNATTACHED_UPLOAD_TTL_SECONDS = 24 * 60 * 60;
+
+/** Products visible to buyers. */
+const publicProductFilter: Prisma.productsWhereInput = {
+  isDeleted: false,
+  status: "Active",
+};
+
+const requireSeller = (req: Request): AuthenticatedSeller => {
+  if (!req.seller) throw new AuthError();
+  return req.seller;
+};
+
+const requireShopId = (req: Request): string => {
+  const seller = requireSeller(req);
+  if (!seller.shop) {
+    throw new ForbiddenError("Please create your shop first.");
+  }
+  return seller.shop.id;
+};
+
+const uploadOwnerKey = (fileId: string) => `product_upload:${fileId}`;
+
+const isObjectId = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-f0-9]{24}$/i.test(value);
+
+// get product categories
 export const getCategories = async (
-  req: Request,
+  _req: Request,
   res: Response,
   next: NextFunction,
 ) => {
   try {
     const config = await prisma.site_config.findFirst();
     if (!config) {
-      return res.status(404).json({ message: "Categories not found" });
+      throw new NotFoundError("Categories not found");
     }
 
     return res.status(200).json({
@@ -37,77 +72,62 @@ export const getCategories = async (
 
 // Create discount codes
 export const createDiscountCodes = async (
-  req: any,
+  req: Request,
   res: Response,
   next: NextFunction,
 ) => {
-  const { public_name, discountType, discountValue, discountCode } = req.body;
-
-  const isDiscountCodeExist = await prisma.discount_codes.findUnique({
-    where: {
-      discountCode,
-    },
-  });
-
-  if (isDiscountCodeExist) {
-    return next(
-      new ValidationError(
-        "Discount code already available please use a different code!",
-      ),
-    );
-  }
-
-  const discount_code = await prisma.discount_codes.create({
-    data: {
-      public_name,
-      discountType,
-      discountValue: parseFloat(discountValue),
-      discountCode,
-      sellerId: req.seller.id,
-    },
-  });
-
-  res.status(201).json({
-    success: true,
-    discount_code,
-  });
   try {
+    const seller = requireSeller(req);
+    const input = parseDiscountCodeInput(req.body);
+
+    const existing = await prisma.discount_codes.findUnique({
+      where: { discountCode: input.discountCode },
+    });
+    if (existing) {
+      throw new ValidationError(
+        "Discount code already available please use a different code!",
+      );
+    }
+
+    const discount_code = await prisma.discount_codes.create({
+      data: { ...input, sellerId: seller.id },
+    });
+
+    res.status(201).json({ success: true, discount_code });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
 // get discount codes
 export const getDiscountCodes = async (
-  req: any,
+  req: Request,
   res: Response,
   next: NextFunction,
 ) => {
   try {
+    const seller = requireSeller(req);
     const discount_codes = await prisma.discount_codes.findMany({
-      where: {
-        sellerId: req.seller.id,
-      },
+      where: { sellerId: seller.id },
+      orderBy: { createdAt: "desc" },
     });
 
-    res.status(201).json({
-      success: true,
-      discount_codes,
-    });
+    res.status(200).json({ success: true, discount_codes });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
-//
+// delete discount code
 export const deleteDiscountCode = async (
-  req: any,
+  req: Request,
   res: Response,
   next: NextFunction,
 ) => {
   try {
+    const seller = requireSeller(req);
     const { id } = req.params;
-    const sellerId = req.seller?.id;
+    if (!isObjectId(id)) throw new NotFoundError("Discount code not found!");
 
     const discountCode = await prisma.discount_codes.findUnique({
       where: { id },
@@ -115,308 +135,277 @@ export const deleteDiscountCode = async (
     });
 
     if (!discountCode) {
-      return next(new NotFoundError("Discount code not found!"));
+      throw new NotFoundError("Discount code not found!");
     }
-
-    if (discountCode.sellerId !== sellerId) {
-      return next(new ValidationError("Unauthorized access!"));
+    if (discountCode.sellerId !== seller.id) {
+      throw new ForbiddenError("You can only delete your own discount codes.");
     }
 
     await prisma.discount_codes.delete({ where: { id } });
 
     return res
       .status(200)
-      .json({ message: "Discount code successfully deleted" });
+      .json({ success: true, message: "Discount code successfully deleted" });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
+// upload product image
 export const uploadProductImage = async (
-  req: any,
+  req: Request,
   res: Response,
   next: NextFunction,
 ) => {
   try {
-    const { fileName } = req.body;
+    const seller = requireSeller(req);
+    const { base64, extension } = parseImageDataUrl(req.body.fileName);
+
     const response = await imagekit.upload({
-      file: fileName,
-      fileName: `product-${Date.now()}.jpg`,
+      file: base64,
+      fileName: `product-${Date.now()}.${extension}`,
       folder: "/products",
     });
+
+    // Remember who uploaded the file so only they can delete it before it
+    // is attached to a product.
+    await redis.set(
+      uploadOwnerKey(response.fileId),
+      seller.id,
+      "EX",
+      UNATTACHED_UPLOAD_TTL_SECONDS,
+    );
+
     res.status(201).json({
+      success: true,
       file_url: response.url,
       fileId: response.fileId,
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
 // delete product image
 export const deleteProductImage = async (
-  req: any,
+  req: Request,
   res: Response,
   next: NextFunction,
 ) => {
   try {
+    const seller = requireSeller(req);
     const { fileId } = req.body;
+    if (typeof fileId !== "string" || !fileId.trim()) {
+      throw new ValidationError("fileId is required.");
+    }
 
-    const response = await imagekit.deleteFile(fileId);
-
-    res.status(201).json({
-      success: true,
-      response,
+    const attached = await prisma.images.findFirst({
+      where: { file_id: fileId },
+      select: { id: true, products: { select: { shopId: true } } },
     });
+
+    if (attached) {
+      if (!attached.products || attached.products.shopId !== seller.shop?.id) {
+        throw new ForbiddenError("You can only delete your own images.");
+      }
+    } else {
+      const uploader = await redis.get(uploadOwnerKey(fileId));
+      if (uploader !== seller.id) {
+        throw new ForbiddenError("You can only delete your own images.");
+      }
+    }
+
+    await imagekit.deleteFile(fileId);
+    if (attached) {
+      await prisma.images.delete({ where: { id: attached.id } });
+    }
+    await redis.del(uploadOwnerKey(fileId));
+
+    res.status(200).json({ success: true });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
 // create product
 export const createProduct = async (
-  req: any,
+  req: Request,
   res: Response,
   next: NextFunction,
 ) => {
   try {
-    const {
-      title,
-      short_description,
-      detailed_description,
-      warranty,
-      custom_specifications,
-      slug,
-      tags,
-      cash_on_delivery,
-      brand,
-      video_url,
-      category,
-      colors = [],
-      sizes = [],
-      discountCodes,
-      stock,
-      sale_price,
-      regular_price,
-      subCategory,
-      customProperties = {},
-      images = [],
-    } = req.body;
+    const seller = requireSeller(req);
+    const shopId = requireShopId(req);
+    const input = parseProductInput(req.body);
 
-    if (
-      !title ||
-      !short_description ||
-      !slug ||
-      !category ||
-      !stock ||
-      !sale_price ||
-      !regular_price ||
-      !images ||
-      !tags ||
-      !subCategory ||
-      !stock
-    ) {
-      return next(new ValidationError("Missing required fields!"));
-    }
-
-    if (!req.seller.id) {
-      return next(new AuthError("Only sellers can create products!"));
-    }
-
-    const slugChecking = await prisma.products.findUnique({
-      where: {
-        slug,
-      },
+    const slugTaken = await prisma.products.findUnique({
+      where: { slug: input.slug },
+      select: { id: true },
     });
-
-    if (slugChecking) {
-      return next(
-        new ValidationError(
-          "Slug already exists! Please use a different slug.",
-        ),
+    if (slugTaken) {
+      throw new ValidationError(
+        "Slug already exists! Please use a different slug.",
       );
+    }
+
+    const validCodeIds = input.discountCodeIds.filter(isObjectId);
+    const ownedCodes = validCodeIds.length
+      ? await prisma.discount_codes.findMany({
+          where: { id: { in: validCodeIds }, sellerId: seller.id },
+          select: { id: true },
+        })
+      : [];
+    if (ownedCodes.length !== input.discountCodeIds.length) {
+      throw new ValidationError("One or more discount codes are invalid.");
     }
 
     const newProduct = await prisma.products.create({
       data: {
-        title,
-        short_description,
-        detailed_description,
-        warranty,
-        slug,
-        shopId: req.seller?.shop?.id,
-        tags: Array.isArray(tags) ? tags : tags.split(","),
-        cashOnDelivery: cash_on_delivery,
-        brand,
-        video_url,
-        category,
-        subCategory,
-        colors: colors || [],
-        sizes: sizes || [],
-        discount_codes: discountCodes.map((codeId: string) => codeId),
-        stock: parseInt(stock),
-        sale_price: parseFloat(sale_price),
-        regular_price: parseFloat(regular_price),
+        title: input.title,
+        short_description: input.short_description,
+        detailed_description: input.detailed_description,
+        warranty: input.warranty,
+        slug: input.slug,
+        shopId,
+        tags: input.tags,
+        cashOnDelivery: input.cashOnDelivery,
+        brand: input.brand,
+        video_url: input.video_url,
+        category: input.category,
+        subCategory: input.subCategory,
+        colors: input.colors,
+        sizes: input.sizes,
+        discount_codes: ownedCodes.map((code) => code.id),
+        stock: input.stock,
+        sale_price: input.sale_price,
+        regular_price: input.regular_price,
         totalSales: 0,
-        custom_properties: customProperties || {},
-        custom_specifications: custom_specifications || {},
+        status: input.status,
+        custom_properties: input.custom_properties as unknown as Prisma.InputJsonValue,
+        custom_specifications:
+          input.custom_specifications as unknown as Prisma.InputJsonValue,
         images: {
-          create: images
-            .filter((img: any) => img && img.fileId && img.file_url)
-            .map((img: any) => ({
-              file_id: img.fileId,
-              url: img.file_url,
-            })),
+          create: input.images.map((img) => ({
+            file_id: img.fileId,
+            url: img.file_url,
+          })),
         },
       },
-      include: {
-        images: true,
-      },
+      include: { images: true },
     });
-    res.status(201).json({
-      success: true,
-      newProduct,
-    });
+
+    await Promise.all(
+      input.images.map((img) => redis.del(uploadOwnerKey(img.fileId))),
+    );
+
+    res.status(201).json({ success: true, newProduct });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
 // get logged in seller products
 export const getShopProducts = async (
-  req: any,
+  req: Request,
   res: Response,
   next: NextFunction,
 ) => {
   try {
+    const shopId = requireShopId(req);
     const products = await prisma.products.findMany({
-      where: {
-        shopId: req.seller?.shop?.id,
-      },
-      include: {
-        images: true,
-      },
+      where: { shopId },
+      include: { images: true },
+      orderBy: { createdAt: "desc" },
     });
-    res.status(201).json({
-      success: true,
-      products,
-    });
+    res.status(200).json({ success: true, products });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
-// delete product
+const findOwnedProduct = async (req: Request) => {
+  const shopId = requireShopId(req);
+  const { productId } = req.params;
+  if (!isObjectId(productId)) throw new NotFoundError("Product not found!");
+
+  const product = await prisma.products.findUnique({
+    where: { id: productId },
+    select: { id: true, shopId: true, isDeleted: true },
+  });
+
+  if (!product) {
+    throw new NotFoundError("Product not found!");
+  }
+  if (product.shopId !== shopId) {
+    throw new ForbiddenError("You can only manage your own products.");
+  }
+  return product;
+};
+
+// delete product (soft delete with a restore window)
 export const deleteProduct = async (
-  req: any,
+  req: Request,
   res: Response,
   next: NextFunction,
 ) => {
   try {
-    const { productId } = req.params;
-    const sellerId = req.seller?.shop?.id;
-
-    const product = await prisma.products.findUnique({
-      where: { id: productId },
-      select: { id: true, shopId: true, isDeleted: true },
-    });
-
-    if (!product) {
-      return next(new ValidationError("Product not found!"));
-    }
-    if (product.shopId !== sellerId) {
-      return next(new ValidationError("Unauthorized action!"));
-    }
-
+    const product = await findOwnedProduct(req);
     if (product.isDeleted) {
-      return next(new ValidationError("Product is already deleted!"));
+      throw new ValidationError("Product is already deleted!");
     }
 
     const deletedProduct = await prisma.products.update({
-      where: { id: productId },
+      where: { id: product.id },
       data: {
         isDeleted: true,
-        deletedAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // Set deletedAt to 24 hours later
+        deletedAt: new Date(Date.now() + PRODUCT_DELETION_GRACE_MS),
       },
     });
 
     return res.status(200).json({
+      success: true,
       message:
         "Product is scheduled for deletion in 24 hours. You can restore it within this period if you change your mind.",
       deletedProduct: deletedProduct.deletedAt,
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
 // restore deleted product
 export const restoreProduct = async (
-  req: any,
+  req: Request,
   res: Response,
   next: NextFunction,
 ) => {
   try {
-    const { productId } = req.params;
-    const sellerId = req.seller?.shop?.id;
-
-    const product = await prisma.products.findUnique({
-      where: { id: productId },
-      select: { id: true, shopId: true, isDeleted: true },
-    });
-
-    if (!product) {
-      return next(new ValidationError("Product not found!"));
-    }
-    if (product.shopId !== sellerId) {
-      return next(new ValidationError("Unauthorized action!"));
-    }
-
+    const product = await findOwnedProduct(req);
     if (!product.isDeleted) {
-      return res.status(400).json({
-        message: "Product is not in deleted state!",
-      });
+      throw new ValidationError("Product is not in deleted state!");
     }
 
     await prisma.products.update({
-      where: { id: productId },
-      data: {
-        isDeleted: false,
-        deletedAt: null,
-      },
+      where: { id: product.id },
+      data: { isDeleted: false, deletedAt: null },
     });
 
-    return res.status(200).json({
-      message: "Product restored successfully.",
-    });
+    return res
+      .status(200)
+      .json({ success: true, message: "Product restored successfully." });
   } catch (error) {
-    return res.status(500).json({
-      message: "An error occurred while restoring the product.",
-    });
+    return next(error);
   }
 };
 
 // get seller stripe information
 export const getStripeAccount = async (
-  req: any,
+  req: Request,
   res: Response,
   next: NextFunction,
 ) => {
   try {
-    if (!req.seller?.id) {
-      return next(
-        new AuthError("Only sellers can access Stripe account information!"),
-      );
-    }
-
-    const seller = await prisma.sellers.findUnique({
-      where: { id: req.seller.id },
-      select: { id: true, stripeId: true },
-    });
-
-    if (!seller) {
-      return next(new NotFoundError("Seller not found!"));
-    }
+    const seller = requireSeller(req);
 
     if (!seller.stripeId) {
       return res.status(200).json({
@@ -431,189 +420,44 @@ export const getStripeAccount = async (
     return res.status(200).json({
       success: true,
       connected: true,
-      stripeAccount,
       stripeId: seller.stripeId,
+      chargesEnabled: stripeAccount.charges_enabled,
+      payoutsEnabled: stripeAccount.payouts_enabled,
+      detailsSubmitted: stripeAccount.details_submitted,
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
-// get All products
-// export const getAllProducts = async (
-//   req: any,
-//   res: Response,
-//   next: NextFunction,
-// ) => {
-//   try {
-//     const page = parseInt(req.query.page as string) || 1;
-//     const limit = parseInt(req.query.limit as string) || 20;
-//     const skip = (page - 1) * limit;
-//     const type = req.query.type;
-
-//     const baseFilter = {
-//       OR: [
-//         {
-//           starting_date: null,
-//         },
-//         { ending_date: null },
-//       ],
-//     };
-
-//     const orderBy: Prisma.productsOrderByWithRelationInput =
-//       type === "latest"
-//         ? { createdAt: "desc" as Prisma.SortOrder }
-//         : { totalSales: "desc" as Prisma.SortOrder };
-
-//     const [products, total, top10Products] = await Promise.all([
-//       prisma.products.findMany({
-//         skip,
-//         take: limit,
-//         include: {
-//           images: true,
-//           Shop: true,
-//         },
-//         where: baseFilter,
-//         orderBy,
-//       }),
-
-//       prisma.products.count({ where: baseFilter }),
-//       prisma.products.findMany({
-//         take: 10,
-//         where: baseFilter,
-//         orderBy: {
-//           totalSales: "desc",
-//         },
-//       }),
-//     ]);
-
-//     res.status(200).json({
-//       products,
-//       top10By: type === "latest" ? "latest" : "topSales",
-//       top10Products,
-//       total,
-//       currentPage: page,
-//       totalpages: Math.ceil(total / limit),
-//     });
-//   } catch (error) {
-//     next(error);
-//   }
-// };
-
-// export const getAllProducts = async (
-//   req: any,
-//   res: Response,
-//   next: NextFunction,
-// ) => {
-//   try {
-//     const page = Math.max(parseInt(req.query.page as string) || 1, 1);
-//     const limit = Math.max(parseInt(req.query.limit as string) || 20, 1);
-//     const skip = (page - 1) * limit;
-//     const type = (req.query.type as string)?.toLowerCase();
-
-//     const now = new Date();
-
-//     const baseFilter = {
-//       AND: [
-//         {
-//           OR: [{ starting_date: null }, { starting_date: { lte: now } }],
-//         },
-//         {
-//           OR: [{ ending_date: null }, { ending_date: { gte: now } }],
-//         },
-//       ],
-//     };
-
-//     const orderBy =
-//       type === "latest"
-//         ? { createdAt: "desc" as Prisma.SortOrder }
-//         : { totalSales: "desc" as Prisma.SortOrder };
-
-//     const [products, total, top10Products] = await Promise.all([
-//       prisma.products.findMany({
-//         skip,
-//         take: limit,
-//         include: {
-//           images: true,
-//           Shop: true,
-//         },
-//         where: baseFilter,
-//         orderBy,
-//       }),
-//       prisma.products.count({ where: baseFilter }),
-//       prisma.products.findMany({
-//         take: 10,
-//         where: baseFilter,
-//         orderBy: { totalSales: "desc" },
-//         include: {
-//           images: true,
-//           Shop: true,
-//         },
-//       }),
-//     ]);
-
-//     res.set("Cache-Control", "no-store");
-
-//     res.status(200).json({
-//       products,
-//       top10By: type === "latest" ? "latest" : "topSales",
-//       top10Products,
-//       total,
-//       currentPage: page,
-//       totalPages: Math.ceil(total / limit),
-//     });
-//   } catch (error) {
-//     next(error);
-//   }
-// };
-
+// get all products
 export const getAllProducts = async (
-  req: any,
+  req: Request,
   res: Response,
   next: NextFunction,
 ) => {
   try {
-    const page = Math.max(parseInt(req.query.page as string) || 1, 1);
-    const limit = Math.max(parseInt(req.query.limit as string) || 20, 1);
-    const skip = (page - 1) * limit;
-    const type = (req.query.type as string)?.toLowerCase();
+    const { page, limit, skip } = parsePagination(req.query);
+    const type =
+      typeof req.query.type === "string" ? req.query.type.toLowerCase() : "";
 
-    const orderBy =
-      type === "latest"
-        ? { createdAt: "desc" as Prisma.SortOrder }
-        : { totalSales: "desc" as Prisma.SortOrder };
+    const orderBy: Prisma.productsOrderByWithRelationInput =
+      type === "latest" ? { createdAt: "desc" } : { totalSales: "desc" };
 
     const [products, total, top10Products] = await Promise.all([
       prisma.products.findMany({
         skip,
         take: limit,
-        include: {
-          images: true,
-          Shop: true,
-        },
-        where: {
-          isDeleted: false,
-          status: "Active",
-        },
+        include: { images: true, Shop: true },
+        where: publicProductFilter,
         orderBy,
       }),
-
-      prisma.products.count({
-        where: {
-          isDeleted: false,
-          status: "Active",
-        },
-      }),
-
+      prisma.products.count({ where: publicProductFilter }),
       prisma.products.findMany({
         take: 10,
-        where: {
-          isDeleted: false,
-          status: "Active",
-        },
-        orderBy: {
-          totalSales: "desc",
-        },
+        where: publicProductFilter,
+        orderBy: { totalSales: "desc" },
+        include: { images: true, Shop: true },
       }),
     ]);
 
@@ -628,29 +472,28 @@ export const getAllProducts = async (
       totalPages: Math.ceil(total / limit),
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
 // get product details
 export const getProductDetails = async (
-  req: any,
+  req: Request,
   res: Response,
   next: NextFunction,
 ) => {
   try {
-    const product = await prisma.products.findUnique({
-      where: { slug: req.params.slug! },
-      include: {
-        images: true,
-        Shop: true,
-      },
+    const { slug } = req.params;
+    const product = await prisma.products.findFirst({
+      where: { slug, ...publicProductFilter },
+      include: { images: true, Shop: true },
     });
 
-    res.status(201).json({
-      success: true,
-      product,
-    });
+    if (!product) {
+      throw new NotFoundError("Product not found!");
+    }
+
+    res.status(200).json({ success: true, product });
   } catch (error) {
     return next(error);
   }

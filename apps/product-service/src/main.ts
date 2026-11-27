@@ -12,13 +12,17 @@ const app = express();
 
 app.use(
   cors({
-    origin: ["http://localhost:3000"],
+    origin: (process.env.CORS_ORIGINS || "http://localhost:3000,http://localhost:3001")
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean),
     allowedHeaders: ["Authorization", "Content-Type"],
     credentials: true,
   }),
 );
 
-app.use(express.json());
+// Product images are uploaded as base64 data URLs (max 5 MB each).
+app.use(express.json({ limit: "10mb" }));
 app.use(cookieParser());
 
 app.get("/", (req, res) => {
@@ -39,7 +43,7 @@ const port = process.env.PORT || 6002;
 
 const server = app.listen(port, () => {
   console.log(`Product service is running at http://localhost:${port}/api `);
-  console.log(`Swagger Docs available at http://localhost:${port}/docs`);
+  console.log(`Swagger Docs available at http://localhost:${port}/api-docs`);
 });
 
 server.on("error", (err) => {

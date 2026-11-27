@@ -4,6 +4,7 @@ import {
   createProduct,
   deleteDiscountCode,
   deleteProduct,
+  deleteProductImage,
   getAllProducts,
   getCategories,
   getDiscountCodes,
@@ -22,11 +23,11 @@ router.post("/create-discount-code", isSellerAuthenticated, createDiscountCodes)
 router.get("/get-discount-codes", isSellerAuthenticated, getDiscountCodes);
 router.delete("/delete-discount-code/:id", isSellerAuthenticated, deleteDiscountCode);
 router.post("/upload-product-image", isSellerAuthenticated, uploadProductImage);
-router.delete("/delete-product-image", isSellerAuthenticated, deleteDiscountCode);
+router.delete("/delete-product-image", isSellerAuthenticated, deleteProductImage);
 router.post("/create-product", isSellerAuthenticated, createProduct);
 router.get("/get-shop-products", isSellerAuthenticated, getShopProducts);
 router.delete("/delete-product/:productId", isSellerAuthenticated, deleteProduct);
-router.put("/update-product/:productId", isSellerAuthenticated, restoreProduct);
+router.put("/restore-product/:productId", isSellerAuthenticated, restoreProduct);
 router.get("/get-stripe-account", isSellerAuthenticated, getStripeAccount);
 router.get("/get-all-products", getAllProducts);
 router.get("/get-product/:slug", getProductDetails);

@@ -35,7 +35,7 @@ const deleteProduct = async (productId: string) => {
 };
 
 const restoreProduct = async (productId: string) => {
-  await axiosInstance.put(`/product/api/update-product/${productId}`);
+  await axiosInstance.put(`/product/api/restore-product/${productId}`);
 };
 
 const ProductList = () => {
