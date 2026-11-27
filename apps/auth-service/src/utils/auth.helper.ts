@@ -6,7 +6,7 @@ import {
 } from "@packages/error-handler";
 import redis from "@packages/libs/redis";
 import { sendEmail } from "./sendMail";
-import { prisma } from "@packages/libs/prisma";
+import { findSellerByEmail, findUserByEmail } from "@packages/db/repositories/accounts";
 import type { Role } from "@packages/middleware/types";
 
 const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
@@ -188,9 +188,7 @@ export const verifyOtp = async (
 };
 
 const findAccountByEmail = (email: string, role: Role) =>
-  role === "user"
-    ? prisma.users.findUnique({ where: { email } })
-    : prisma.sellers.findUnique({ where: { email } });
+  role === "user" ? findUserByEmail(email) : findSellerByEmail(email);
 
 const hashToken = (token: string) =>
   crypto.createHash("sha256").update(token).digest("hex");

@@ -27,11 +27,9 @@ const sendEmail = jest.fn();
 jest.mock("./sendMail", () => ({ sendEmail: (...args: unknown[]) => sendEmail(...args) }));
 
 const findUser = jest.fn();
-jest.mock("@packages/libs/prisma", () => ({
-  prisma: {
-    users: { findUnique: (...args: unknown[]) => findUser(...args) },
-    sellers: { findUnique: jest.fn() },
-  },
+jest.mock("@packages/db/repositories/accounts", () => ({
+  findUserByEmail: (...args: unknown[]) => findUser(...args),
+  findSellerByEmail: jest.fn(),
 }));
 
 import {
