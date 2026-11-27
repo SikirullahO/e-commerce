@@ -1,0 +1,202 @@
+import { closePool, resetTables } from "../test/helpers";
+import { query } from "../index";
+import { createSeller, createUser } from "./accounts";
+import { createShop } from "./shops";
+import { createProduct } from "./products";
+import { addToCart } from "./cart";
+import { createUserAddress } from "./addresses";
+import { expireUnpaidOrders, findUserOrder, placeOrder } from "./orders";
+import { confirmPayment, findPaymentByReference, startPayment } from "./payments";
+
+beforeEach(resetTables);
+afterAll(closePool);
+
+let n = 0;
+
+const unpaidOrder = async (paymentMethod: "online" | "cash_on_delivery" = "online") => {
+  n += 1;
+  const seller = await createSeller({
+    name: "S",
+    email: `s${n}@example.com`,
+    passwordHash: "h",
+    phoneNumber: "1",
+    country: "NG",
+  });
+  const shop = await createShop({
+    sellerId: seller.id,
+    name: `Shop ${n}`,
+    bio: "b",
+    category: "c",
+    address: "a",
+    openingHours: "o",
+  });
+  const product = await createProduct({
+    shopId: shop.id,
+    title: "Item",
+    slug: `item-${n}`,
+    category: "c",
+    subCategory: "s",
+    shortDescription: "d",
+    detailedDescription: "",
+    tags: ["t"],
+    colors: [],
+    sizes: [],
+    customSpecifications: [],
+    customProperties: [],
+    currency: "NGN",
+    regularPriceMinor: 450010,
+    salePriceMinor: 450010,
+    stock: 5,
+    cashOnDelivery: true,
+    status: "Active",
+    images: [],
+    discountCodeIds: [],
+  });
+  const user = await createUser({ name: "B", email: `b${n}@example.com`, passwordHash: null });
+  const address = await createUserAddress(user.id, {
+    label: "Home",
+    fullName: "B",
+    phoneNumber: "08012345678",
+    line1: "1 Road",
+    city: "Ikeja",
+    state: "Lagos",
+    country: "NG",
+    isDefault: true,
+  });
+  await addToCart(user.id, product.id, 2);
+  const { order } = await placeOrder({
+    userId: user.id,
+    idempotencyKey: `k-${n}`,
+    paymentMethod,
+    address: address!,
+    shippingPerShopMinor: 150000,
+    commissionBps: 1000,
+    reservationMinutes: 30,
+  });
+  return { user, order };
+};
+
+const success = (amountMinor: number, currency = "NGN") => ({
+  status: "success",
+  amountMinor,
+  currency,
+  payload: { gateway_response: "Approved" },
+});
+
+describe("startPayment", () => {
+  it("charges the order total, not a client amount", async () => {
+    const { user, order } = await unpaidOrder();
+    const result = await startPayment(order.id, user.id, "ref-1");
+
+    expect(result.status).toBe("started");
+    if (result.status !== "started") return;
+    expect(result.payment).toMatchObject({
+      amountMinor: order.totalMinor,
+      currency: "NGN",
+      status: "initialized",
+    });
+    expect(result.buyerEmail).toBe(user.email);
+  });
+
+  it("refuses other buyers, cash on delivery and orders past their reservation", async () => {
+    const { order } = await unpaidOrder();
+    const other = await createUser({ name: "O", email: "o@example.com", passwordHash: null });
+    expect(await startPayment(order.id, other.id, "ref-x")).toEqual({ status: "not_found" });
+
+    const cod = await unpaidOrder("cash_on_delivery");
+    expect((await startPayment(cod.order.id, cod.user.id, "ref-c")).status).toBe("not_payable");
+
+    const late = await unpaidOrder();
+    await query("UPDATE orders SET reserved_until = now() - interval '1 second' WHERE id = $1", [
+      late.order.id,
+    ]);
+    expect((await startPayment(late.order.id, late.user.id, "ref-l")).status).toBe("not_payable");
+  });
+});
+
+describe("confirmPayment", () => {
+  it("marks the order paid when the verified amount matches", async () => {
+    const { user, order } = await unpaidOrder();
+    await startPayment(order.id, user.id, "ref-1");
+
+    expect(await confirmPayment("ref-1", success(order.totalMinor))).toBe("paid");
+
+    const paid = await findUserOrder(order.id, user.id);
+    expect(paid?.status).toBe("paid");
+    expect(paid?.paidAt).toBeInstanceOf(Date);
+    expect(paid?.reservedUntil).toBeNull();
+    expect(paid?.shopOrders[0].status).toBe("processing");
+  });
+
+  it("applies the result once when the webhook and verify call race", async () => {
+    const { user, order } = await unpaidOrder();
+    await startPayment(order.id, user.id, "ref-1");
+
+    const results = await Promise.all([
+      confirmPayment("ref-1", success(order.totalMinor)),
+      confirmPayment("ref-1", success(order.totalMinor)),
+    ]);
+    expect(results.sort()).toEqual(["already_processed", "paid"]);
+  });
+
+  it("rejects a payment whose amount or currency differs from the order", async () => {
+    const { user, order } = await unpaidOrder();
+    await startPayment(order.id, user.id, "ref-low");
+    await startPayment(order.id, user.id, "ref-usd");
+
+    expect(await confirmPayment("ref-low", success(order.totalMinor - 1))).toBe("amount_mismatch");
+    expect(await confirmPayment("ref-usd", success(order.totalMinor, "USD"))).toBe(
+      "amount_mismatch",
+    );
+    expect((await findUserOrder(order.id, user.id))?.status).toBe("pending_payment");
+    expect(await findPaymentByReference("ref-low")).toMatchObject({
+      status: "failed",
+      failureReason: "amount_mismatch",
+      requiresRefund: true,
+    });
+  });
+
+  it("records failed and abandoned attempts without touching the order", async () => {
+    const { user, order } = await unpaidOrder();
+    await startPayment(order.id, user.id, "ref-1");
+    expect(
+      await confirmPayment("ref-1", { status: "abandoned", amountMinor: 0, currency: "NGN", payload: {} }),
+    ).toBe("not_successful");
+    expect((await findPaymentByReference("ref-1"))?.status).toBe("abandoned");
+    expect((await findUserOrder(order.id, user.id))?.status).toBe("pending_payment");
+  });
+
+  it("flags a refund when money arrives after the order expired", async () => {
+    const { user, order } = await unpaidOrder();
+    await startPayment(order.id, user.id, "ref-1");
+    await query("UPDATE orders SET reserved_until = now() - interval '1 minute' WHERE id = $1", [
+      order.id,
+    ]);
+    await expireUnpaidOrders(10);
+
+    expect(await confirmPayment("ref-1", success(order.totalMinor))).toBe("refund_required");
+    expect((await findUserOrder(order.id, user.id))?.status).toBe("expired");
+    expect(await findPaymentByReference("ref-1")).toMatchObject({
+      requiresRefund: true,
+      failureReason: "order_not_payable",
+    });
+  });
+
+  it("flags a refund for a second successful payment of the same order", async () => {
+    const { user, order } = await unpaidOrder();
+    await startPayment(order.id, user.id, "ref-1");
+    await startPayment(order.id, user.id, "ref-2");
+
+    expect(await confirmPayment("ref-1", success(order.totalMinor))).toBe("paid");
+    expect(await confirmPayment("ref-2", success(order.totalMinor))).toBe("refund_required");
+    expect(await findPaymentByReference("ref-2")).toMatchObject({
+      status: "failed",
+      failureReason: "duplicate_payment",
+      requiresRefund: true,
+    });
+  });
+
+  it("ignores unknown references", async () => {
+    expect(await confirmPayment("nope", success(100))).toBe("unknown_reference");
+  });
+});

@@ -1,0 +1,227 @@
+import { queryOne, Queryable, withTransaction } from "../index";
+
+export type PaymentStatus = "initialized" | "succeeded" | "failed" | "abandoned";
+
+export interface Payment {
+  id: string;
+  orderId: string;
+  provider: "paystack";
+  reference: string;
+  amountMinor: number;
+  currency: string;
+  status: PaymentStatus;
+  authorizationUrl: string | null;
+  failureReason: string | null;
+  requiresRefund: boolean;
+  verifiedAt: Date | null;
+  createdAt: Date;
+}
+
+const COLUMNS = `
+  id, order_id AS "orderId", provider, reference, amount_minor AS "amountMinor",
+  currency, status, authorization_url AS "authorizationUrl",
+  failure_reason AS "failureReason", requires_refund AS "requiresRefund",
+  verified_at AS "verifiedAt", created_at AS "createdAt"`;
+
+export type StartPaymentResult =
+  | { status: "started"; payment: Payment; buyerEmail: string; orderNumber: string }
+  | { status: "not_found" }
+  | { status: "not_payable"; reason: string };
+
+/**
+ * Records a new payment attempt for one of the buyer's unpaid online
+ * orders. The amount always comes from the order, never from the client.
+ */
+export const startPayment = (orderId: string, userId: string, reference: string) =>
+  withTransaction(async (client): Promise<StartPaymentResult> => {
+    const order = await queryOne<{
+      status: string;
+      paymentMethod: string;
+      totalMinor: number;
+      currency: string;
+      reservedUntil: Date | null;
+      orderNumber: string;
+      email: string;
+    }>(
+      `SELECT o.status, o.payment_method AS "paymentMethod", o.total_minor AS "totalMinor",
+              o.currency, o.reserved_until AS "reservedUntil",
+              o.order_number AS "orderNumber", u.email
+       FROM orders o JOIN users u ON u.id = o.user_id
+       WHERE o.id = $1 AND o.user_id = $2
+       FOR UPDATE OF o`,
+      [orderId, userId],
+      client,
+    );
+    if (!order) return { status: "not_found" };
+    if (order.paymentMethod !== "online") {
+      return { status: "not_payable", reason: "This order is paid on delivery." };
+    }
+    if (order.status !== "pending_payment") {
+      return { status: "not_payable", reason: `This order is ${order.status.replace("_", " ")}.` };
+    }
+    if (!order.reservedUntil || order.reservedUntil <= new Date()) {
+      return { status: "not_payable", reason: "The time to pay for this order has passed." };
+    }
+
+    const payment = await queryOne<Payment>(
+      `INSERT INTO payments (order_id, provider, reference, amount_minor, currency, status)
+       VALUES ($1, 'paystack', $2, $3, $4, 'initialized')
+       RETURNING ${COLUMNS}`,
+      [orderId, reference, order.totalMinor, order.currency],
+      client,
+    );
+    return {
+      status: "started",
+      payment: payment!,
+      buyerEmail: order.email,
+      orderNumber: order.orderNumber,
+    };
+  });
+
+export const setPaymentAuthorizationUrl = async (
+  reference: string,
+  url: string,
+  db?: Queryable,
+) => {
+  await queryOne(
+    "UPDATE payments SET authorization_url = $2 WHERE reference = $1 RETURNING id",
+    [reference, url],
+    db,
+  );
+};
+
+/** Marks an attempt that never reached the provider as failed. */
+export const markPaymentFailed = async (reference: string, reason: string, db?: Queryable) => {
+  await queryOne(
+    `UPDATE payments SET status = 'failed', failure_reason = $2
+     WHERE reference = $1 AND status = 'initialized' RETURNING id`,
+    [reference, reason],
+    db,
+  );
+};
+
+export interface ProviderVerification {
+  /** Provider status, e.g. "success", "failed", "abandoned". */
+  status: string;
+  amountMinor: number;
+  currency: string;
+  payload: unknown;
+}
+
+export type ConfirmResult =
+  | "paid"
+  | "already_processed"
+  | "not_successful"
+  | "amount_mismatch"
+  | "refund_required"
+  | "unknown_reference";
+
+/**
+ * Applies a provider-verified payment result. This is the only way an order
+ * becomes paid. It is idempotent (webhooks and the verify call may both
+ * arrive) and checks that the amount and currency match the order.
+ */
+export const confirmPayment = (reference: string, verification: ProviderVerification) =>
+  withTransaction(async (client): Promise<ConfirmResult> => {
+    const payment = await queryOne<{
+      id: string;
+      orderId: string;
+      status: PaymentStatus;
+      amountMinor: number;
+      currency: string;
+    }>(
+      `SELECT id, order_id AS "orderId", status, amount_minor AS "amountMinor", currency
+       FROM payments WHERE reference = $1 FOR UPDATE`,
+      [reference],
+      client,
+    );
+    if (!payment) return "unknown_reference";
+    if (payment.status === "succeeded") return "already_processed";
+
+    const order = await queryOne<{ status: string; totalMinor: number; currency: string }>(
+      `SELECT status, total_minor AS "totalMinor", currency FROM orders
+       WHERE id = $1 FOR UPDATE`,
+      [payment.orderId],
+      client,
+    );
+    const payload = JSON.stringify(verification.payload ?? null);
+
+    if (verification.status !== "success") {
+      await client.query(
+        `UPDATE payments SET status = $2, provider_payload = $3::jsonb, verified_at = now()
+         WHERE id = $1`,
+        [payment.id, verification.status === "abandoned" ? "abandoned" : "failed", payload],
+      );
+      return "not_successful";
+    }
+
+    const amountMatches =
+      verification.amountMinor === payment.amountMinor &&
+      verification.currency.toUpperCase() === payment.currency &&
+      payment.amountMinor === order!.totalMinor &&
+      payment.currency === order!.currency;
+    if (!amountMatches) {
+      await client.query(
+        `UPDATE payments SET status = 'failed', provider_payload = $2::jsonb, verified_at = now(),
+           failure_reason = 'amount_mismatch', requires_refund = true
+         WHERE id = $1`,
+        [payment.id, payload],
+      );
+      return "amount_mismatch";
+    }
+
+    const otherSuccess = await queryOne<{ id: string }>(
+      "SELECT id FROM payments WHERE order_id = $1 AND status = 'succeeded'",
+      [payment.orderId],
+      client,
+    );
+
+    if (otherSuccess) {
+      // The order was already paid by another attempt. Only one payment per
+      // order can be "succeeded", so record this one as failed and owed back.
+      await client.query(
+        `UPDATE payments SET status = 'failed', provider_payload = $2::jsonb, verified_at = now(),
+           failure_reason = 'duplicate_payment', requires_refund = true
+         WHERE id = $1`,
+        [payment.id, payload],
+      );
+      return "refund_required";
+    }
+
+    if (order!.status !== "pending_payment") {
+      // Money arrived after the order expired or was cancelled; its stock has
+      // been released, so the order is not revived. The buyer is refunded.
+      await client.query(
+        `UPDATE payments SET status = 'succeeded', provider_payload = $2::jsonb, verified_at = now(),
+           failure_reason = 'order_not_payable', requires_refund = true
+         WHERE id = $1`,
+        [payment.id, payload],
+      );
+      return "refund_required";
+    }
+
+    await client.query(
+      `UPDATE payments SET status = 'succeeded', provider_payload = $2::jsonb, verified_at = now()
+       WHERE id = $1`,
+      [payment.id, payload],
+    );
+    await client.query(
+      `UPDATE orders SET status = 'paid', paid_at = now(), reserved_until = NULL
+       WHERE id = $1`,
+      [payment.orderId],
+    );
+    await client.query(
+      "UPDATE shop_orders SET status = 'processing' WHERE order_id = $1 AND status = 'awaiting_payment'",
+      [payment.orderId],
+    );
+    return "paid";
+  });
+
+export const findPaymentByReference = (reference: string, db?: Queryable) =>
+  queryOne<Payment & { userId: string }>(
+    `SELECT payment.*, o.user_id AS "userId"
+     FROM (SELECT ${COLUMNS} FROM payments WHERE reference = $1) payment
+     JOIN orders o ON o.id = payment."orderId"`,
+    [reference],
+    db,
+  );
