@@ -20,7 +20,23 @@ export interface PlanLine {
   cashOnDelivery: boolean;
 }
 
+import { percentageOf } from "../../utils/money";
+
 export type PaymentMethod = "online" | "cash_on_delivery";
+
+/** A seller's discount code, resolved for checkout. */
+export interface PlanCoupon {
+  id: string;
+  code: string;
+  /** The shop of the seller who owns the code. */
+  shopId: string;
+  /** Products the seller attached the code to. */
+  productIds: string[];
+  discountType: "percentage" | "flat";
+  percentOff: number | null;
+  amountOffMinor: number | null;
+  currency: string | null;
+}
 
 export interface PlanOptions {
   paymentMethod: PaymentMethod;
@@ -28,6 +44,7 @@ export interface PlanOptions {
   shippingPerShopMinor: number;
   /** Platform commission in basis points (100 = 1%). */
   commissionBps: number;
+  coupon?: PlanCoupon | null;
 }
 
 export interface ShopOrderPlan {
@@ -39,6 +56,7 @@ export interface ShopOrderPlan {
   totalMinor: number;
   commissionMinor: number;
   sellerPayoutMinor: number;
+  discountCodeId: string | null;
 }
 
 export interface OrderPlan {
@@ -48,6 +66,8 @@ export interface OrderPlan {
   shippingMinor: number;
   discountMinor: number;
   totalMinor: number;
+  discountCodeId: string | null;
+  discountCode: string | null;
 }
 
 export type CheckoutProblem =
@@ -55,7 +75,9 @@ export type CheckoutProblem =
   | { code: "unavailable"; productId: string; title: string }
   | { code: "insufficient_stock"; productId: string; title: string; available: number }
   | { code: "mixed_currency" }
-  | { code: "cash_on_delivery_unavailable"; productId: string; title: string };
+  | { code: "cash_on_delivery_unavailable"; productId: string; title: string }
+  | { code: "invalid_coupon" }
+  | { code: "coupon_not_applicable" };
 
 export class CheckoutError extends Error {
   constructor(public readonly problems: CheckoutProblem[]) {
@@ -110,6 +132,23 @@ export const findCheckoutProblems = (
   return problems;
 };
 
+/**
+ * Discount on the coupon's eligible lines, in minor units: a percentage
+ * rounded half up, or a flat amount capped at the eligible subtotal.
+ */
+export const couponDiscountFor = (
+  coupon: PlanCoupon,
+  eligibleSubtotalMinor: number,
+  currency: string,
+): number => {
+  if (eligibleSubtotalMinor <= 0) return 0;
+  if (coupon.discountType === "percentage") {
+    return percentageOf(eligibleSubtotalMinor, coupon.percentOff ?? 0);
+  }
+  if (coupon.currency !== currency) return 0;
+  return Math.min(coupon.amountOffMinor ?? 0, eligibleSubtotalMinor);
+};
+
 /** Builds the order, one shop order per seller. Throws CheckoutError. */
 export const planOrder = (lines: PlanLine[], options: PlanOptions): OrderPlan => {
   const problems = findCheckoutProblems(lines, options.paymentMethod);
@@ -127,7 +166,16 @@ export const planOrder = (lines: PlanLine[], options: PlanOptions): OrderPlan =>
     }));
     const subtotalMinor = planned.reduce((sum, line) => sum + line.lineTotalMinor, 0);
     const shippingMinor = options.shippingPerShopMinor;
-    const discountMinor = 0;
+
+    const coupon = options.coupon?.shopId === shopId ? options.coupon : null;
+    const eligibleSubtotalMinor = coupon
+      ? planned
+          .filter((line) => coupon.productIds.includes(line.productId))
+          .reduce((sum, line) => sum + line.lineTotalMinor, 0)
+      : 0;
+    const discountMinor = coupon
+      ? couponDiscountFor(coupon, eligibleSubtotalMinor, planned[0].currency)
+      : 0;
     const totalMinor = subtotalMinor + shippingMinor - discountMinor;
     // Commission applies to the goods, not to shipping.
     const commissionMinor = commissionFor(subtotalMinor - discountMinor, options.commissionBps);
@@ -140,8 +188,14 @@ export const planOrder = (lines: PlanLine[], options: PlanOptions): OrderPlan =>
       totalMinor,
       commissionMinor,
       sellerPayoutMinor: totalMinor - commissionMinor,
+      discountCodeId: discountMinor > 0 && coupon ? coupon.id : null,
     };
   });
+
+  const couponUsed = shopOrders.some((shopOrder) => shopOrder.discountCodeId !== null);
+  if (options.coupon && !couponUsed) {
+    throw new CheckoutError([{ code: "coupon_not_applicable" }]);
+  }
 
   const sum = (pick: (s: ShopOrderPlan) => number) =>
     shopOrders.reduce((total, shopOrder) => total + pick(shopOrder), 0);
@@ -158,5 +212,7 @@ export const planOrder = (lines: PlanLine[], options: PlanOptions): OrderPlan =>
     shippingMinor: sum((s) => s.shippingMinor),
     discountMinor: sum((s) => s.discountMinor),
     totalMinor,
+    discountCodeId: couponUsed ? options.coupon!.id : null,
+    discountCode: couponUsed ? options.coupon!.code : null,
   };
 };

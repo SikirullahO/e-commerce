@@ -1,6 +1,8 @@
 import {
   CheckoutError,
   commissionFor,
+  couponDiscountFor,
+  PlanCoupon,
   findCheckoutProblems,
   PlanLine,
   planOrder,
@@ -90,5 +92,52 @@ describe("findCheckoutProblems", () => {
       findCheckoutProblems([line({ cashOnDelivery: false })], "cash_on_delivery"),
     ).toEqual([{ code: "cash_on_delivery_unavailable", productId: "p1", title: "Item" }]);
     expect(findCheckoutProblems([line({ cashOnDelivery: false })], "online")).toEqual([]);
+  });
+});
+
+describe("coupons", () => {
+  const coupon = (overrides: Partial<PlanCoupon> = {}): PlanCoupon => ({
+    id: "c1",
+    code: "SAVE",
+    shopId: "s1",
+    productIds: ["a"],
+    discountType: "percentage",
+    percentOff: 12.5,
+    amountOffMinor: null,
+    currency: null,
+    ...overrides,
+  });
+
+  it("rounds percentage discounts half up and caps flat ones", () => {
+    expect(couponDiscountFor(coupon(), 1999, "NGN")).toBe(250); // 249.875
+    const flat = coupon({ discountType: "flat", percentOff: null, amountOffMinor: 50000, currency: "NGN" });
+    expect(couponDiscountFor(flat, 30000, "NGN")).toBe(30000);
+    expect(couponDiscountFor(flat, 80000, "NGN")).toBe(50000);
+    expect(couponDiscountFor(flat, 80000, "USD")).toBe(0);
+  });
+
+  it("discounts only the seller's eligible items and charges commission after discount", () => {
+    const plan = planOrder(
+      [
+        line({ productId: "a", shopId: "s1", quantity: 2, unitPriceMinor: 10000 }),
+        line({ productId: "b", shopId: "s1", quantity: 1, unitPriceMinor: 5000 }),
+        line({ productId: "a2", shopId: "s2", quantity: 1, unitPriceMinor: 10000 }),
+      ],
+      { ...options, coupon: coupon({ percentOff: 10 }) },
+    );
+    const [s1, s2] = plan.shopOrders;
+    expect(s1.discountMinor).toBe(2000); // 10% of the two "a" items only
+    expect(s1.totalMinor).toBe(25000 + 150000 - 2000);
+    expect(s1.commissionMinor).toBe(commissionFor(25000 - 2000, 1000));
+    expect(s1.discountCodeId).toBe("c1");
+    expect(s2.discountMinor).toBe(0);
+    expect(plan.discountMinor).toBe(2000);
+    expect(plan.discountCode).toBe("SAVE");
+  });
+
+  it("rejects a coupon that matches nothing in the cart", () => {
+    expect(() =>
+      planOrder([line({ productId: "b" })], { ...options, coupon: coupon() }),
+    ).toThrow(CheckoutError);
   });
 });

@@ -51,6 +51,8 @@ const PROBLEM_MESSAGES: Record<CheckoutProblem["code"], string> = {
   insufficient_stock: "does not have enough stock.",
   mixed_currency: "Items priced in different currencies must be ordered separately.",
   cash_on_delivery_unavailable: "cannot be paid for on delivery.",
+  invalid_coupon: "This discount code is not valid or has expired.",
+  coupon_not_applicable: "This discount code does not apply to any item in your cart.",
 };
 
 /** Human-readable explanations for checkout problems. */
