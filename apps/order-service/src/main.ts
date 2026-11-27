@@ -8,6 +8,7 @@ import { orderConfig } from "./config";
 import "./jobs/reservation-expiry.job";
 import cartRouter from "./routes/cart.routes";
 import orderRouter from "./routes/order.routes";
+import paymentRouter, { webhookRouter } from "./routes/payment.routes";
 
 const app = express();
 
@@ -22,6 +23,8 @@ app.use(
   }),
 );
 
+// Webhooks need the raw request body, so they are mounted before JSON parsing.
+app.use("/api", webhookRouter);
 app.use(express.json({ limit: "100kb" }));
 app.use(cookieParser());
 
@@ -31,6 +34,7 @@ app.get("/", (_req, res) => {
 
 app.use("/api", cartRouter);
 app.use("/api", orderRouter);
+app.use("/api", paymentRouter);
 
 app.use(errorMiddleware);
 
