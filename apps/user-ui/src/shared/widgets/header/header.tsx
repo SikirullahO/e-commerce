@@ -97,7 +97,7 @@ const Header = () => {
                 >
                   <ProfileIcon />
                 </Link>
-                <Link href={"/profile"}>
+                <Link href={"/orders"} aria-label="My orders">
                   <span className="block font-medium">Hello,</span>
                   <span className="font-semibold">
                     {user?.name?.split(" ")[0]}
