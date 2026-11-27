@@ -65,6 +65,7 @@ export interface Order {
   shippingMinor: number;
   discountMinor: number;
   totalMinor: number;
+  discountCode: string | null;
   shippingAddress: ShippingAddressSnapshot;
   reservedUntil: Date | null;
   paidAt: Date | null;
@@ -113,6 +114,7 @@ const ORDER_SELECT = `
          o.payment_method AS "paymentMethod", o.currency,
          o.subtotal_minor AS "subtotalMinor", o.shipping_minor AS "shippingMinor",
          o.discount_minor AS "discountMinor", o.total_minor AS "totalMinor",
+         o.discount_code AS "discountCode",
          o.shipping_address AS "shippingAddress", o.reserved_until AS "reservedUntil",
          o.paid_at AS "paidAt", o.cancelled_at AS "cancelledAt", o.created_at AS "createdAt",
          COALESCE((

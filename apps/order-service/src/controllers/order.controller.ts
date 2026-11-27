@@ -12,7 +12,9 @@ import {
   findUserOrder,
   listUserOrders,
   placeOrder,
+  previewOrder,
 } from "@packages/db/repositories/orders";
+import { fromMinorUnits } from "@packages/utils/money";
 import { isUuid } from "@packages/utils/ids";
 import { orderConfig } from "../config";
 import { describeCheckoutProblems, toApiOrder } from "../utils/order-serializer";
@@ -33,6 +35,49 @@ const requireOrderId = (value: unknown): string => {
 const parsePaymentMethod = (value: unknown): PaymentMethod => {
   if (value === "online" || value === "cash_on_delivery") return value;
   throw new ValidationError("paymentMethod must be online or cash_on_delivery.");
+};
+
+const MAX_COUPON_LENGTH = 50;
+
+const parseCouponCode = (value: unknown): string | undefined => {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "string" || value.trim().length > MAX_COUPON_LENGTH) {
+    throw new ValidationError("Invalid discount code.");
+  }
+  return value.trim();
+};
+
+const checkoutConflict = (error: CheckoutError) =>
+  new ConflictError("Some items in your cart cannot be ordered.", {
+    problems: describeCheckoutProblems(error.problems),
+  });
+
+/** What the buyer would pay now, including shipping and any discount. */
+export const previewCheckout = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = requireUserId(req);
+    const plan = await previewOrder(userId, {
+      paymentMethod: parsePaymentMethod(req.body.paymentMethod ?? "online"),
+      couponCode: parseCouponCode(req.body.couponCode),
+      shippingPerShopMinor: orderConfig.shippingPerShopMinor,
+      commissionBps: orderConfig.commissionBps,
+    });
+    const money = (minor: number) => fromMinorUnits(minor, plan.currency);
+    return res.status(200).json({
+      success: true,
+      preview: {
+        currency: plan.currency,
+        subtotal: money(plan.subtotalMinor),
+        shipping: money(plan.shippingMinor),
+        discount: money(plan.discountMinor),
+        total: money(plan.totalMinor),
+        discountCode: plan.discountCode,
+      },
+    });
+  } catch (error) {
+    if (error instanceof CheckoutError) return next(checkoutConflict(error));
+    return next(error);
+  }
 };
 
 /**
@@ -66,19 +111,14 @@ export const checkout = async (req: Request, res: Response, next: NextFunction) 
       shippingPerShopMinor: orderConfig.shippingPerShopMinor,
       commissionBps: orderConfig.commissionBps,
       reservationMinutes: orderConfig.reservationMinutes,
+      couponCode: parseCouponCode(req.body.couponCode),
     });
 
     return res
       .status(replayed ? 200 : 201)
       .json({ success: true, replayed, order: toApiOrder(order) });
   } catch (error) {
-    if (error instanceof CheckoutError) {
-      return next(
-        new ConflictError("Some items in your cart cannot be ordered.", {
-          problems: describeCheckoutProblems(error.problems),
-        }),
-      );
-    }
+    if (error instanceof CheckoutError) return next(checkoutConflict(error));
     return next(error);
   }
 };

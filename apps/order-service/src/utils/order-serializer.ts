@@ -37,6 +37,7 @@ export const toApiOrder = (order: Order) => ({
   shipping: money(order.shippingMinor, order.currency),
   discount: money(order.discountMinor, order.currency),
   total: money(order.totalMinor, order.currency),
+  discountCode: order.discountCode,
   shippingAddress: order.shippingAddress,
   reservedUntil: order.reservedUntil,
   paidAt: order.paidAt,
