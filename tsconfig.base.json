@@ -1,7 +1,6 @@
 {
   "compilerOptions": {
     "noEmit": true,
-    "importHelpers": true,
     "isolatedModules": true,
     "baseUrl": ".",
     "lib": [
