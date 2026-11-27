@@ -108,7 +108,7 @@ const HeaderBottom = () => {
                         {data.subCategories?.[cat]?.map(
                           (sub: any, subIndex: number) => (
                             <Link
-                              href={`/products?category=${encodeURIComponent(cat.slug || cat)}}`}
+                              href={`/products?category=${encodeURIComponent(cat.slug || cat)}`}
                               key={subIndex}
                               className=" block w-full text-left px-4 py-2 hover:bg-gray-200"
                               onClick={() => {
