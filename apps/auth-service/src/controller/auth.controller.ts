@@ -33,7 +33,12 @@ import {
   ConflictError,
   ValidationError,
 } from "@packages/error-handler";
-import type { Role } from "@packages/middleware/types";
+import type { AccountRole, Role } from "@packages/middleware/types";
+import {
+  findActiveAdminById,
+  findActiveAdminCredentialsByEmail,
+  recordAdminLogin,
+} from "@packages/db/repositories/admins";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import {
@@ -156,7 +161,9 @@ const authenticateWithPassword = async (
   const account =
     role === "user"
       ? await findUserCredentialsByEmail(email)
-      : await findSellerCredentialsByEmail(email);
+      : role === "seller"
+        ? await findSellerCredentialsByEmail(email)
+        : await findActiveAdminCredentialsByEmail(email);
 
   // Accounts created through social login have no password hash.
   const isMatch = await bcrypt.compare(
@@ -217,7 +224,9 @@ const refreshSession = (role: Role) =>
       const account =
         role === "user"
           ? await findUserById(decoded.id)
-          : await findSellerWithShopById(decoded.id);
+          : role === "seller"
+            ? await findSellerWithShopById(decoded.id)
+            : await findActiveAdminById(decoded.id);
 
       if (!account) {
         clearAuthCookies(res, role);
@@ -255,7 +264,7 @@ export const getUser = (req: Request, res: Response) => {
 
 // forgot password (request OTP)
 const forgotPassword =
-  (role: Role) => async (req: Request, res: Response, next: NextFunction) => {
+  (role: AccountRole) => async (req: Request, res: Response, next: NextFunction) => {
     try {
       await requestPasswordReset(req.body.email, role);
       res.status(200).json({ success: true, message: PASSWORD_RESET_OTP_SENT });
@@ -266,7 +275,7 @@ const forgotPassword =
 
 // verify forgot password OTP, returning a single-use reset token
 const verifyForgotPassword =
-  (role: Role) => async (req: Request, res: Response, next: NextFunction) => {
+  (role: AccountRole) => async (req: Request, res: Response, next: NextFunction) => {
     try {
       const resetToken = await issuePasswordResetToken(
         req.body.email,
@@ -285,7 +294,7 @@ const verifyForgotPassword =
 
 // reset password using the token issued after OTP verification
 const resetPassword =
-  (role: Role) => async (req: Request, res: Response, next: NextFunction) => {
+  (role: AccountRole) => async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { newPassword, resetToken } = req.body;
       if (!isNonEmptyString(req.body.email) || !newPassword) {
@@ -534,4 +543,32 @@ export const loginSeller = async (
 // get logged in seller
 export const getSeller = (req: Request, res: Response) => {
   res.status(200).json({ success: true, seller: req.seller });
+};
+
+// ------------------------------------------------------------------ admins
+
+export const loginAdmin = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const admin = await authenticateWithPassword(req, "admin");
+    startSession(res, admin.id, "admin");
+    await recordAdminLogin(admin.id);
+    res.status(200).json({
+      success: true,
+      message: "Login successful!",
+      admin: { id: admin.id, email: admin.email, name: admin.name },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const refreshAdminToken = refreshSession("admin");
+
+export const logoutAdmin = (_req: Request, res: Response) => {
+  clearAuthCookies(res, "admin");
+  res.status(200).json({ success: true, message: "Logged out successfully." });
+};
+
+export const getAdmin = (req: Request, res: Response) => {
+  res.status(200).json({ success: true, admin: req.admin });
 };

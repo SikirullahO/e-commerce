@@ -1,6 +1,10 @@
 import express, { Router } from "express";
 import {
   createShop,
+  getAdmin,
+  loginAdmin,
+  logoutAdmin,
+  refreshAdminToken,
   createStripeConnectLink,
   getSeller,
   getUser,
@@ -28,6 +32,7 @@ import {
   removeAddress,
 } from "../controller/address.controller";
 import {
+  isAdminAuthenticated,
   isSellerAuthenticated,
   isUserAuthenticated,
 } from "@packages/middleware/isAuthenticated";
@@ -61,6 +66,12 @@ router.get("/logged-in-seller", isSellerAuthenticated, getSeller);
 router.post("/forgot-password-seller", sellerForgotPassword);
 router.post("/verify-forgot-password-seller", verifySellerForgotPassword);
 router.post("/reset-password-seller", resetSellerPassword);
+
+// platform admins (accounts are created with npm run admin:create)
+router.post("/login-admin", loginAdmin);
+router.post("/refresh-token-admin", refreshAdminToken);
+router.post("/logout-admin", logoutAdmin);
+router.get("/logged-in-admin", isAdminAuthenticated, getAdmin);
 
 // seller onboarding
 router.post("/create-shop", isSellerAuthenticated, createShop);
