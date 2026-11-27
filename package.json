@@ -3,8 +3,8 @@
   "version": "0.0.0",
   "license": "MIT",
   "scripts": {
-    "dev": "concurrently -k -n gateway,auth,product,kafka,user-ui,seller-ui \"npm run dev -w apps/api-gateway\" \"npm run dev -w apps/auth-service\" \"npm run dev -w apps/product-service\" \"npm run dev -w apps/kafka-service\" \"npm run dev -w apps/user-ui\" \"npm run dev -w apps/seller-ui\"",
-    "dev:services": "concurrently -k -n gateway,auth,product,kafka \"npm run dev -w apps/api-gateway\" \"npm run dev -w apps/auth-service\" \"npm run dev -w apps/product-service\" \"npm run dev -w apps/kafka-service\"",
+    "dev": "concurrently -k -n gateway,auth,product,order,kafka,user-ui,seller-ui \"npm run dev -w apps/api-gateway\" \"npm run dev -w apps/auth-service\" \"npm run dev -w apps/product-service\" \"npm run dev -w apps/order-service\" \"npm run dev -w apps/kafka-service\" \"npm run dev -w apps/user-ui\" \"npm run dev -w apps/seller-ui\"",
+    "dev:services": "concurrently -k -n gateway,auth,product,order,kafka \"npm run dev -w apps/api-gateway\" \"npm run dev -w apps/auth-service\" \"npm run dev -w apps/product-service\" \"npm run dev -w apps/order-service\" \"npm run dev -w apps/kafka-service\"",
     "dev:ui": "concurrently -k -n user-ui,seller-ui \"npm run dev -w apps/user-ui\" \"npm run dev -w apps/seller-ui\"",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
