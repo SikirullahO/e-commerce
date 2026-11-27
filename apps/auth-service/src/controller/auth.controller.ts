@@ -462,7 +462,7 @@ export const createStripeConnectLink = async (
     const seller = req.seller;
     if (!seller) throw new AuthError();
 
-    let accountId = seller.stripeId;
+    let accountId = seller.stripeAccountId;
     if (!accountId) {
       const account = await stripe.accounts.create({
         type: "express",

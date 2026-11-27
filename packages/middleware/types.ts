@@ -1,11 +1,9 @@
-import type { sellers, shops, users } from "../../generated/prisma/client";
+import type { SellerWithShop, User } from "../db/repositories/accounts";
 
 export type Role = "user" | "seller";
 
-export type AuthenticatedUser = Omit<users, "password">;
-export type AuthenticatedSeller = Omit<sellers, "password"> & {
-  shop: shops | null;
-};
+export type AuthenticatedUser = User;
+export type AuthenticatedSeller = SellerWithShop;
 
 declare global {
   namespace Express {

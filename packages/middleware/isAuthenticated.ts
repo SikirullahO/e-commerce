@@ -1,4 +1,5 @@
-import { prisma } from "@packages/libs/prisma";
+import { findSellerWithShopById, findUserById } from "@packages/db/repositories/accounts";
+import { isUuid } from "@packages/utils/ids";
 import { AuthError, ForbiddenError } from "@packages/error-handler";
 import { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
@@ -25,7 +26,7 @@ const verifyAccessToken = (token: string): AccessTokenPayload | null => {
     const decoded = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET as string);
     if (
       typeof decoded === "object" &&
-      typeof decoded.id === "string" &&
+      isUuid(decoded.id) &&
       (decoded.role === "user" || decoded.role === "seller")
     ) {
       return { id: decoded.id, role: decoded.role };
@@ -59,18 +60,11 @@ export const authenticate =
       }
 
       if (role === "user") {
-        const user = await prisma.users.findUnique({
-          where: { id: payload.id },
-          omit: { password: true },
-        });
+        const user = await findUserById(payload.id);
         if (!user) return next(new AuthError("Account not found."));
         req.user = user;
       } else {
-        const seller = await prisma.sellers.findUnique({
-          where: { id: payload.id },
-          omit: { password: true },
-          include: { shop: true },
-        });
+        const seller = await findSellerWithShopById(payload.id);
         if (!seller) return next(new AuthError("Account not found."));
         req.seller = seller;
       }

@@ -408,7 +408,7 @@ export const getStripeAccount = async (
   try {
     const seller = requireSeller(req);
 
-    if (!seller.stripeId) {
+    if (!seller.stripeAccountId) {
       return res.status(200).json({
         success: true,
         connected: false,
@@ -416,12 +416,12 @@ export const getStripeAccount = async (
       });
     }
 
-    const stripeAccount = await stripe.accounts.retrieve(seller.stripeId);
+    const stripeAccount = await stripe.accounts.retrieve(seller.stripeAccountId);
 
     return res.status(200).json({
       success: true,
       connected: true,
-      stripeId: seller.stripeId,
+      stripeId: seller.stripeAccountId,
       chargesEnabled: stripeAccount.charges_enabled,
       payoutsEnabled: stripeAccount.payouts_enabled,
       detailsSubmitted: stripeAccount.details_submitted,
