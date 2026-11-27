@@ -4,7 +4,10 @@ import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import { errorMiddleware } from "@packages/error-handler/error-middleware";
+import { orderConfig } from "./config";
+import "./jobs/reservation-expiry.job";
 import cartRouter from "./routes/cart.routes";
+import orderRouter from "./routes/order.routes";
 
 const app = express();
 
@@ -27,6 +30,7 @@ app.get("/", (_req, res) => {
 });
 
 app.use("/api", cartRouter);
+app.use("/api", orderRouter);
 
 app.use(errorMiddleware);
 
@@ -34,6 +38,9 @@ const port = process.env.PORT || 6003;
 
 const server = app.listen(port, () => {
   console.log(`Order service is running at http://localhost:${port}/api`);
+  console.log(
+    `Commission ${orderConfig.commissionBps / 100}%, shipping per shop ${orderConfig.shippingPerShopMinor} minor units, reservations ${orderConfig.reservationMinutes} min`,
+  );
 });
 
 server.on("error", (err) => {
