@@ -1,24 +1,17 @@
-//@ts-check
+// @ts-check
+const path = require("path");
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { composePlugins, withNx } = require("@nx/next");
-const { hostname } = require("os");
+const workspaceRoot = path.join(__dirname, "../..");
 
-/**
- * @type {import('@nx/next/plugins/with-nx').WithNxOptions}
- **/
+/** @type {import("next").NextConfig} */
 const nextConfig = {
-  // Use this to set Nx-specific options
-  // See: https://nx.dev/recipes/next/next-config-setup
-  nx: {},
+  // Imports resolve from the workspace root (tsconfig baseUrl), so let the
+  // bundler and output tracing see files outside this app's folder.
+  turbopack: { root: workspaceRoot },
+  outputFileTracingRoot: workspaceRoot,
   images: {
-    remotePatterns: [{ hostname: "ik.imagekit.io" }],
+    remotePatterns: [{ protocol: "https", hostname: "ik.imagekit.io" }],
   },
 };
 
-const plugins = [
-  // Add more Next.js plugins to this list if needed.
-  withNx,
-];
-
-module.exports = composePlugins(...plugins)(nextConfig);
+module.exports = nextConfig;
