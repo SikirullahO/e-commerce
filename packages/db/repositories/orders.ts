@@ -1,0 +1,386 @@
+import { PoolClient } from "pg";
+import { query, queryOne, Queryable, withTransaction } from "../index";
+import type { Address } from "./addresses";
+import { PaymentMethod, PlanLine, planOrder } from "./order-plan";
+
+export type OrderStatus = "pending_payment" | "confirmed" | "paid" | "cancelled" | "expired";
+export type ShopOrderStatus =
+  | "awaiting_payment"
+  | "processing"
+  | "shipped"
+  | "delivered"
+  | "cancelled";
+
+export interface OrderItem {
+  id: string;
+  productId: string | null;
+  title: string;
+  slug: string;
+  imageUrl: string | null;
+  selectedColor: string | null;
+  selectedSize: string | null;
+  unitPriceMinor: number;
+  quantity: number;
+  lineTotalMinor: number;
+}
+
+export interface ShopOrder {
+  id: string;
+  orderId: string;
+  shopId: string;
+  shopName: string;
+  status: ShopOrderStatus;
+  subtotalMinor: number;
+  shippingMinor: number;
+  discountMinor: number;
+  totalMinor: number;
+  commissionBps: number;
+  commissionMinor: number;
+  sellerPayoutMinor: number;
+  createdAt: Date;
+  items: OrderItem[];
+}
+
+export interface ShippingAddressSnapshot {
+  label: string;
+  fullName: string;
+  phoneNumber: string;
+  line1: string;
+  line2: string | null;
+  city: string;
+  state: string;
+  country: string;
+  postalCode: string | null;
+}
+
+export interface Order {
+  id: string;
+  orderNumber: string;
+  userId: string;
+  status: OrderStatus;
+  paymentMethod: PaymentMethod;
+  currency: string;
+  subtotalMinor: number;
+  shippingMinor: number;
+  discountMinor: number;
+  totalMinor: number;
+  shippingAddress: ShippingAddressSnapshot;
+  reservedUntil: Date | null;
+  paidAt: Date | null;
+  cancelledAt: Date | null;
+  createdAt: Date;
+  shopOrders: ShopOrder[];
+}
+
+export interface PlaceOrderInput {
+  userId: string;
+  idempotencyKey: string;
+  paymentMethod: PaymentMethod;
+  address: Address;
+  shippingPerShopMinor: number;
+  commissionBps: number;
+  /** How long stock stays reserved for an unpaid online order. */
+  reservationMinutes: number;
+}
+
+const ITEMS_JSON = `
+  COALESCE((
+    SELECT json_agg(json_build_object(
+      'id', oi.id, 'productId', oi.product_id, 'title', oi.title, 'slug', oi.slug,
+      'imageUrl', oi.image_url, 'selectedColor', oi.selected_color,
+      'selectedSize', oi.selected_size, 'unitPriceMinor', oi.unit_price_minor,
+      'quantity', oi.quantity, 'lineTotalMinor', oi.line_total_minor
+    ) ORDER BY oi.created_at, oi.id)
+    FROM order_items oi WHERE oi.shop_order_id = so.id
+  ), '[]'::json)`;
+
+const SHOP_ORDER_JSON = `
+  json_build_object(
+    'id', so.id, 'orderId', so.order_id, 'shopId', so.shop_id, 'shopName', sh.name,
+    'status', so.status, 'subtotalMinor', so.subtotal_minor,
+    'shippingMinor', so.shipping_minor, 'discountMinor', so.discount_minor,
+    'totalMinor', so.total_minor, 'commissionBps', so.commission_bps,
+    'commissionMinor', so.commission_minor,
+    'sellerPayoutMinor', so.seller_payout_minor, 'createdAt', so.created_at,
+    'items', ${ITEMS_JSON}
+  )`;
+
+/** An order with its shop orders and items, in one query. */
+const ORDER_SELECT = `
+  SELECT o.id, o.order_number AS "orderNumber", o.user_id AS "userId", o.status,
+         o.payment_method AS "paymentMethod", o.currency,
+         o.subtotal_minor AS "subtotalMinor", o.shipping_minor AS "shippingMinor",
+         o.discount_minor AS "discountMinor", o.total_minor AS "totalMinor",
+         o.shipping_address AS "shippingAddress", o.reserved_until AS "reservedUntil",
+         o.paid_at AS "paidAt", o.cancelled_at AS "cancelledAt", o.created_at AS "createdAt",
+         COALESCE((
+           SELECT json_agg(${SHOP_ORDER_JSON} ORDER BY sh.name, so.id)
+           FROM shop_orders so JOIN shops sh ON sh.id = so.shop_id
+           WHERE so.order_id = o.id
+         ), '[]'::json) AS "shopOrders"
+  FROM orders o`;
+
+interface OrderRow extends Omit<Order, "shopOrders"> {
+  shopOrders: (Omit<ShopOrder, "createdAt"> & { createdAt: string })[];
+}
+
+const toOrder = (row: OrderRow): Order => ({
+  ...row,
+  shopOrders: row.shopOrders.map((so) => ({ ...so, createdAt: new Date(so.createdAt) })),
+});
+
+const findOrderById = async (id: string, db: Queryable) => {
+  const row = await queryOne<OrderRow>(`${ORDER_SELECT} WHERE o.id = $1`, [id], db);
+  return row ? toOrder(row) : null;
+};
+
+export const findUserOrder = async (orderId: string, userId: string, db?: Queryable) => {
+  const row = await queryOne<OrderRow>(
+    `${ORDER_SELECT} WHERE o.id = $1 AND o.user_id = $2`,
+    [orderId, userId],
+    db,
+  );
+  return row ? toOrder(row) : null;
+};
+
+export const listUserOrders = async (
+  userId: string,
+  options: { limit: number; offset: number },
+  db?: Queryable,
+) => {
+  const rows = await query<OrderRow>(
+    `${ORDER_SELECT} WHERE o.user_id = $1 ORDER BY o.created_at DESC, o.id LIMIT $2 OFFSET $3`,
+    [userId, options.limit, options.offset],
+    db,
+  );
+  return rows.map(toOrder);
+};
+
+/** Cart lines with the product rows locked, in a fixed order to avoid deadlocks. */
+const lockCartProducts = async (client: PoolClient, userId: string) => {
+  await client.query(
+    `SELECT p.id FROM products p
+     WHERE p.id IN (SELECT product_id FROM cart_items WHERE user_id = $1)
+     ORDER BY p.id
+     FOR UPDATE OF p`,
+    [userId],
+  );
+  return query<PlanLine>(
+    `SELECT c.product_id AS "productId", p.shop_id AS "shopId", p.title, p.slug,
+            (SELECT i.url FROM product_images i WHERE i.product_id = p.id
+             ORDER BY i.position LIMIT 1) AS "imageUrl",
+            c.selected_color AS "selectedColor", c.selected_size AS "selectedSize",
+            c.quantity, p.sale_price_minor AS "unitPriceMinor", p.currency, p.stock,
+            (p.deleted_at IS NULL AND p.status = 'Active') AS available,
+            p.cash_on_delivery AS "cashOnDelivery"
+     FROM cart_items c JOIN products p ON p.id = c.product_id
+     WHERE c.user_id = $1
+     ORDER BY c.created_at, c.id`,
+    [userId],
+    client,
+  );
+};
+
+const snapshotAddress = (address: Address): ShippingAddressSnapshot => ({
+  label: address.label,
+  fullName: address.fullName,
+  phoneNumber: address.phoneNumber,
+  line1: address.line1,
+  line2: address.line2,
+  city: address.city,
+  state: address.state,
+  country: address.country,
+  postalCode: address.postalCode,
+});
+
+export interface PlaceOrderResult {
+  order: Order;
+  /** True when the idempotency key matched an order placed earlier. */
+  replayed: boolean;
+}
+
+/**
+ * Turns the buyer's cart into an order in one transaction: validates every
+ * line against locked product rows, reserves stock, freezes prices and the
+ * address, and empties the cart. Throws CheckoutError when the cart cannot
+ * be checked out. Repeating a request with the same idempotency key returns
+ * the order created the first time.
+ */
+export const placeOrder = (input: PlaceOrderInput): Promise<PlaceOrderResult> =>
+  withTransaction(async (client) => {
+    // One checkout at a time per buyer.
+    await client.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [input.userId]);
+
+    const existing = await queryOne<{ id: string }>(
+      "SELECT id FROM orders WHERE user_id = $1 AND idempotency_key = $2",
+      [input.userId, input.idempotencyKey],
+      client,
+    );
+    if (existing) {
+      return { order: (await findOrderById(existing.id, client))!, replayed: true };
+    }
+
+    const lines = await lockCartProducts(client, input.userId);
+    const plan = planOrder(lines, {
+      paymentMethod: input.paymentMethod,
+      shippingPerShopMinor: input.shippingPerShopMinor,
+      commissionBps: input.commissionBps,
+    });
+
+    const online = input.paymentMethod === "online";
+    const order = await queryOne<{ id: string }>(
+      `INSERT INTO orders (user_id, idempotency_key, status, payment_method, currency,
+         subtotal_minor, shipping_minor, discount_minor, total_minor, shipping_address,
+         reserved_until)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb,
+         CASE WHEN $11::boolean THEN now() + make_interval(mins => $12::int) END)
+       RETURNING id`,
+      [
+        input.userId,
+        input.idempotencyKey,
+        online ? "pending_payment" : "confirmed",
+        input.paymentMethod,
+        plan.currency,
+        plan.subtotalMinor,
+        plan.shippingMinor,
+        plan.discountMinor,
+        plan.totalMinor,
+        JSON.stringify(snapshotAddress(input.address)),
+        online,
+        input.reservationMinutes,
+      ],
+      client,
+    );
+    const orderId = order!.id;
+
+    for (const shopOrder of plan.shopOrders) {
+      const inserted = await queryOne<{ id: string }>(
+        `INSERT INTO shop_orders (order_id, shop_id, status, subtotal_minor, shipping_minor,
+           discount_minor, total_minor, commission_bps, commission_minor, seller_payout_minor)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         RETURNING id`,
+        [
+          orderId,
+          shopOrder.shopId,
+          online ? "awaiting_payment" : "processing",
+          shopOrder.subtotalMinor,
+          shopOrder.shippingMinor,
+          shopOrder.discountMinor,
+          shopOrder.totalMinor,
+          input.commissionBps,
+          shopOrder.commissionMinor,
+          shopOrder.sellerPayoutMinor,
+        ],
+        client,
+      );
+
+      await client.query(
+        `INSERT INTO order_items (shop_order_id, product_id, title, slug, image_url,
+           selected_color, selected_size, unit_price_minor, quantity, line_total_minor)
+         SELECT $1, * FROM unnest($2::uuid[], $3::text[], $4::text[], $5::text[],
+           $6::text[], $7::text[], $8::bigint[], $9::int[], $10::bigint[])`,
+        [
+          inserted!.id,
+          shopOrder.lines.map((l) => l.productId),
+          shopOrder.lines.map((l) => l.title),
+          shopOrder.lines.map((l) => l.slug),
+          shopOrder.lines.map((l) => l.imageUrl),
+          shopOrder.lines.map((l) => l.selectedColor),
+          shopOrder.lines.map((l) => l.selectedSize),
+          shopOrder.lines.map((l) => l.unitPriceMinor),
+          shopOrder.lines.map((l) => l.quantity),
+          shopOrder.lines.map((l) => l.lineTotalMinor),
+        ],
+      );
+    }
+
+    // Reserve stock. The rows are locked and were validated above; the CHECK
+    // (stock >= 0) is a final safeguard.
+    await client.query(
+      `UPDATE products p SET stock = p.stock - c.quantity
+       FROM (SELECT product_id, sum(quantity)::int AS quantity
+             FROM cart_items WHERE user_id = $1 GROUP BY product_id) c
+       WHERE p.id = c.product_id`,
+      [input.userId],
+    );
+    await client.query("DELETE FROM cart_items WHERE user_id = $1", [input.userId]);
+
+    return { order: (await findOrderById(orderId, client))!, replayed: false };
+  });
+
+/** Returns reserved stock for a set of orders' items. */
+const releaseStock = (client: PoolClient, orderIds: string[]) =>
+  client.query(
+    `UPDATE products p SET stock = p.stock + r.quantity
+     FROM (SELECT oi.product_id, sum(oi.quantity)::int AS quantity
+           FROM order_items oi JOIN shop_orders so ON so.id = oi.shop_order_id
+           WHERE so.order_id = ANY($1::uuid[]) AND oi.product_id IS NOT NULL
+           GROUP BY oi.product_id) r
+     WHERE p.id = r.product_id`,
+    [orderIds],
+  );
+
+/**
+ * Expires unpaid online orders whose reservation has passed and returns
+ * their stock. Rows are claimed with SKIP LOCKED so concurrent runs and a
+ * simultaneous payment cannot both act on the same order.
+ */
+export const expireUnpaidOrders = (limit: number) =>
+  withTransaction(async (client) => {
+    const expired = await query<{ id: string }>(
+      `UPDATE orders SET status = 'expired', cancelled_at = now(), reserved_until = NULL
+       WHERE id IN (
+         SELECT id FROM orders
+         WHERE status = 'pending_payment' AND reserved_until < now()
+         ORDER BY reserved_until
+         LIMIT $1
+         FOR UPDATE SKIP LOCKED
+       )
+       RETURNING id`,
+      [limit],
+      client,
+    );
+    const ids = expired.map((row) => row.id);
+    if (ids.length === 0) return [];
+
+    await client.query(
+      "UPDATE shop_orders SET status = 'cancelled' WHERE order_id = ANY($1::uuid[])",
+      [ids],
+    );
+    await releaseStock(client, ids);
+    return ids;
+  });
+
+export type CancelResult = "cancelled" | "not_found" | "not_cancellable";
+
+/** A buyer may cancel an order until it has been paid for or shipped. */
+export const cancelUserOrder = (orderId: string, userId: string) =>
+  withTransaction(async (client): Promise<CancelResult> => {
+    const order = await queryOne<{ status: OrderStatus }>(
+      "SELECT status FROM orders WHERE id = $1 AND user_id = $2 FOR UPDATE",
+      [orderId, userId],
+      client,
+    );
+    if (!order) return "not_found";
+    if (order.status !== "pending_payment" && order.status !== "confirmed") {
+      return "not_cancellable";
+    }
+    const shipped = await queryOne<{ id: string }>(
+      `SELECT id FROM shop_orders WHERE order_id = $1
+       AND status IN ('shipped', 'delivered') LIMIT 1`,
+      [orderId],
+      client,
+    );
+    if (shipped) return "not_cancellable";
+
+    await client.query(
+      `UPDATE orders SET status = 'cancelled', cancelled_at = now(), reserved_until = NULL
+       WHERE id = $1`,
+      [orderId],
+    );
+    await client.query("UPDATE shop_orders SET status = 'cancelled' WHERE order_id = $1", [
+      orderId,
+    ]);
+    await releaseStock(client, [orderId]);
+    return "cancelled";
+  });
