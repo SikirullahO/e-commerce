@@ -6,7 +6,6 @@ import proxy from "express-http-proxy";
 import morgan from "morgan";
 import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 import cookieParser from "cookie-parser";
-import initializeSiteConfig from "./libs/initializeSiteConfig";
 
 const app = express();
 
@@ -79,10 +78,5 @@ app.use("/", proxyTo("auth-service", authServiceUrl));
 const port = process.env.PORT || 8081;
 const server = app.listen(port, () => {
   console.log(`Listening at http://localhost:${port}/api`);
-  initializeSiteConfig()
-    .then(() => console.log("Site config initialized successfully!"))
-    .catch((error: unknown) => {
-      console.error("Failed to initialize site config:", error);
-    });
 });
 server.on("error", console.error);
