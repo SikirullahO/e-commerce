@@ -14,6 +14,7 @@ import {
   fetchAddresses,
   PaymentMethod,
   placeOrder,
+  previewCheckout,
   startPayment,
 } from "apps/user-ui/src/api/commerce";
 import useCart, { CART_QUERY_KEY } from "apps/user-ui/src/hooks/useCart";
@@ -38,6 +39,9 @@ const CheckoutPage = () => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("online");
   const [error, setError] = useState<string | null>(null);
   const [problems, setProblems] = useState<CheckoutProblem[]>([]);
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<string | undefined>();
+  const [couponError, setCouponError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!userLoading && !user) router.replace("/login");
@@ -67,11 +71,45 @@ const CheckoutPage = () => {
       setError(apiErrorMessage(err, "Could not save the address.")),
   });
 
+  // Server-computed totals (shipping, discount, total) for the current cart.
+  const cartSignature = cart.items
+    .map((item) => `${item.id}:${item.quantity}`)
+    .join(",");
+  const preview = useQuery({
+    queryKey: [
+      "checkout-preview",
+      paymentMethod,
+      appliedCoupon ?? "",
+      cartSignature,
+    ],
+    queryFn: () =>
+      previewCheckout({ paymentMethod, couponCode: appliedCoupon }),
+    enabled: Boolean(user) && cart.canCheckout,
+    retry: false,
+  });
+
+  const applyCoupon = useMutation({
+    mutationFn: (code: string) =>
+      previewCheckout({ paymentMethod, couponCode: code }),
+    onMutate: () => setCouponError(null),
+    onSuccess: (_preview, code) => setAppliedCoupon(code),
+    onError: (err) => {
+      const [problem] = checkoutProblems(err);
+      setCouponError(
+        problem?.message ?? apiErrorMessage(err, "This code cannot be used."),
+      );
+    },
+  });
+
   const checkout = useMutation({
     mutationFn: async () => {
       if (!selectedAddressId) throw new Error("Choose a shipping address.");
       const { order } = await placeOrder(
-        { addressId: selectedAddressId, paymentMethod },
+        {
+          addressId: selectedAddressId,
+          paymentMethod,
+          couponCode: appliedCoupon,
+        },
         idempotencyKey.current,
       );
       queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
@@ -249,18 +287,93 @@ const CheckoutPage = () => {
                   </li>
                 ))}
               </ul>
-              <div className="flex justify-between font-semibold border-t pt-3">
-                <span>Subtotal</span>
-                <span>
-                  {subtotal
-                    ? formatMoney(subtotal.amount, subtotal.currency)
+              <form
+                className="flex gap-2 mb-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (couponInput.trim())
+                    applyCoupon.mutate(couponInput.trim());
+                }}
+              >
+                <label htmlFor="coupon" className="sr-only">
+                  Discount code
+                </label>
+                <input
+                  id="coupon"
+                  value={couponInput}
+                  onChange={(event) => setCouponInput(event.target.value)}
+                  placeholder="Discount code"
+                  aria-invalid={Boolean(couponError)}
+                  aria-describedby={couponError ? "coupon-error" : undefined}
+                  className="flex-1 p-2 border border-gray-300 rounded"
+                />
+                <button
+                  type="submit"
+                  disabled={applyCoupon.isPending || !couponInput.trim()}
+                  className="px-4 bg-blue-600 text-white rounded disabled:opacity-60"
+                >
+                  {applyCoupon.isPending ? "Checking..." : "Apply"}
+                </button>
+              </form>
+              {couponError && (
+                <p
+                  id="coupon-error"
+                  role="alert"
+                  className="text-sm text-red-600 -mt-2 mb-3"
+                >
+                  {couponError}
+                </p>
+              )}
+              {appliedCoupon && (
+                <p className="text-sm text-green-700 -mt-2 mb-3">
+                  Code {appliedCoupon.toUpperCase()} applied.{" "}
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => {
+                      setAppliedCoupon(undefined);
+                      setCouponInput("");
+                    }}
+                  >
+                    Remove
+                  </button>
+                </p>
+              )}
+
+              <dl className="grid grid-cols-2 gap-y-1 border-t pt-3">
+                <dt>Subtotal</dt>
+                <dd className="text-right">
+                  {preview.data
+                    ? formatMoney(preview.data.subtotal, preview.data.currency)
+                    : subtotal
+                      ? formatMoney(subtotal.amount, subtotal.currency)
+                      : "—"}
+                </dd>
+                <dt>Shipping</dt>
+                <dd className="text-right">
+                  {preview.data
+                    ? formatMoney(preview.data.shipping, preview.data.currency)
                     : "—"}
-                </span>
-              </div>
-              <p className="text-sm text-gray-500 mt-1">
-                Shipping and the final total are confirmed when you place the
-                order.
-              </p>
+                </dd>
+                {preview.data && preview.data.discount > 0 && (
+                  <>
+                    <dt>Discount</dt>
+                    <dd className="text-right text-green-700">
+                      −
+                      {formatMoney(
+                        preview.data.discount,
+                        preview.data.currency,
+                      )}
+                    </dd>
+                  </>
+                )}
+                <dt className="font-semibold">Total</dt>
+                <dd className="text-right font-semibold">
+                  {preview.data
+                    ? formatMoney(preview.data.total, preview.data.currency)
+                    : "—"}
+                </dd>
+              </dl>
 
               {error && (
                 <div role="alert" className="mt-4 text-red-600 text-sm">
