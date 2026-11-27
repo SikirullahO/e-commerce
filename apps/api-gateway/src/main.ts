@@ -31,8 +31,13 @@ app.use(
 
 app.use(morgan("dev"));
 // Product images are uploaded as base64 data URLs (max 5 MB each).
-app.use(express.json({ limit: "10mb" }));
-app.use(express.urlencoded({ limit: "10mb", extended: true }));
+// Payment webhooks are signed over their exact bytes, so their bodies are
+// passed through untouched instead of being parsed and re-serialised.
+const isWebhook = (req: express.Request) => req.path.startsWith("/order/api/webhooks/");
+const jsonParser = express.json({ limit: "10mb" });
+const formParser = express.urlencoded({ limit: "10mb", extended: true });
+app.use((req, res, next) => (isWebhook(req) ? next() : jsonParser(req, res, next)));
+app.use((req, res, next) => (isWebhook(req) ? next() : formParser(req, res, next)));
 app.use(cookieParser());
 app.set("trust proxy", 1);
 
