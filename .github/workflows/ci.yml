@@ -17,12 +17,27 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: ebuy
+          POSTGRES_PASSWORD: ebuy
+          POSTGRES_DB: ebuy
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ebuy -d ebuy"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       # Placeholders so code generation and builds can run; no service is
       # contacted during CI.
       DATABASE_URL: mongodb://localhost:27017/ci
       NEXT_PUBLIC_SERVER_URI: http://localhost:8081
       NEXT_PUBLIC_USER_UI_LINK: http://localhost:3000
+      POSTGRES_TEST_URL: postgres://ebuy:ebuy@localhost:5432/ebuy_test
     steps:
       - uses: actions/checkout@v4
 
@@ -44,6 +59,9 @@ jobs:
 
       - name: Unit tests
         run: npm test
+
+      - name: Data layer integration tests
+        run: npm run test:db
 
       - name: Build
         run: npm run build
