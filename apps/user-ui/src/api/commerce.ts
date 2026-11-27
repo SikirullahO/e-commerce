@@ -89,6 +89,7 @@ export interface Order {
   shipping: number;
   discount: number;
   total: number;
+  discountCode: string | null;
   shippingAddress: Omit<Address, "id" | "isDefault">;
   reservedUntil: string | null;
   paidAt: string | null;
@@ -144,8 +145,24 @@ export const logout = async () => {
 
 // -------------------------------------------------------------- orders
 
+export interface CheckoutPreview {
+  currency: string;
+  subtotal: number;
+  shipping: number;
+  discount: number;
+  total: number;
+  discountCode: string | null;
+}
+
+export const previewCheckout = async (input: {
+  paymentMethod: PaymentMethod;
+  couponCode?: string;
+}) =>
+  (await axiosInstance.post<{ preview: CheckoutPreview }>("/order/api/checkout/preview", input))
+    .data.preview;
+
 export const placeOrder = async (
-  input: { addressId: string; paymentMethod: PaymentMethod },
+  input: { addressId: string; paymentMethod: PaymentMethod; couponCode?: string },
   idempotencyKey: string,
 ) =>
   (
