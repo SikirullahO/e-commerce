@@ -22,7 +22,7 @@ const ProductDetailsCard = ({
   const [quantity, setQuantity] = useState(1);
   const [isSizeSelected, setIsSizeSelected] = useState(data?.sizes?.[0] || "");
 
-  const user = useUser();
+  const { user } = useUser();
   const location = useLocationTracking();
   const deviceInfo = useDeviceTracking();
   const addToWishlist = useStore((state: any) => state.addToWishlist);

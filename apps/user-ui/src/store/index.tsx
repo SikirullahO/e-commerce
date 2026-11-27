@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { sendKafkaEvent } from "../actions/track-user";
+import { trackEvent, TrackedAction, TrackingLocation } from "../utils/trackEvent";
 
 type Product = {
   id: string;
@@ -11,33 +11,46 @@ type Product = {
   shopId: string;
 };
 
+type TrackingUser = { id?: string } | null | undefined;
+
 type Store = {
   cart: Product[];
   wishlist: Product[];
   addToCart: (
     product: Product,
-    user: any,
-    location: any,
-    deviceInfo: any,
+    user: TrackingUser,
+    location: TrackingLocation,
+    deviceInfo: string,
   ) => void;
   removeFromCart: (
     id: string,
-    user: any,
-    location: any,
-    deviceInfo: any,
+    user: TrackingUser,
+    location: TrackingLocation,
+    deviceInfo: string,
   ) => void;
   addToWishlist: (
     product: Product,
-    user: any,
-    location: any,
-    deviceInfo: any,
+    user: TrackingUser,
+    location: TrackingLocation,
+    deviceInfo: string,
   ) => void;
   removeFromWishlist: (
     id: string,
-    user: any,
-    location: any,
-    deviceInfo: any,
+    user: TrackingUser,
+    location: TrackingLocation,
+    deviceInfo: string,
   ) => void;
+};
+
+const track = (
+  action: TrackedAction,
+  productId: string,
+  user: TrackingUser,
+  location: TrackingLocation,
+  deviceInfo: string,
+) => {
+  if (!user?.id) return;
+  trackEvent({ action, productId, location, device: deviceInfo });
 };
 
 export const useStore = create<Store>()(
@@ -46,15 +59,9 @@ export const useStore = create<Store>()(
       cart: [],
       wishlist: [],
 
-      addToCart: (
-        product: Product,
-        user: any,
-        location: any,
-        deviceInfo: any,
-      ) => {
-        // Implementation for adding to cart
+      addToCart: (product, user, location, deviceInfo) => {
         set((state) => {
-          const existingProduct = state.cart?.find(
+          const existingProduct = state.cart.find(
             (item) => item.id === product.id,
           );
           if (existingProduct) {
@@ -65,106 +72,44 @@ export const useStore = create<Store>()(
                   : item,
               ),
             };
-          } else {
-            return { cart: [...state.cart, { ...product, quantity: 1 }] };
           }
+          return { cart: [...state.cart, { ...product, quantity: 1 }] };
         });
 
-        // send kafka event
-        if (user?.id && location && deviceInfo) {
-          sendKafkaEvent({
-            userId: user?.id,
-            productId: product?.id,
-            shopId: product?.shopId,
-            action: "add_to_cart",
-            country: location?.country || "Unknown",
-            city: location?.city || "Unknown",
-            device: deviceInfo || "Unknown Device",
-          });
-        }
+        track("add_to_cart", product.id, user, location, deviceInfo);
       },
-      removeFromCart: (
-        id: string,
-        user: any,
-        location: any,
-        deviceInfo: any,
-      ) => {
-        // Implementation for removing from cart
+
+      removeFromCart: (id, user, location, deviceInfo) => {
         const removedProduct = get().cart.find((item) => item.id === id);
+        set((state) => ({ cart: state.cart.filter((item) => item.id !== id) }));
+
         if (removedProduct) {
-          // Optionally, you can log the removed product details here for analytics
-          console.log("Removed from cart:", removedProduct);
-        }
-        set((state) => {
-          return { cart: state.cart?.filter((item) => item.id !== id) };
-        });
-
-        // send kafka event
-        if (user?.id && location && deviceInfo && removedProduct) {
-          sendKafkaEvent({
-            userId: user?.id,
-            productId: removedProduct?.id,
-            shopId: removedProduct?.shopId,
-            action: "remove_from_cart",
-            country: location?.country || "Unknown",
-            city: location?.city || "Unknown",
-            device: deviceInfo || "Unknown Device",
-          });
+          track("remove_from_cart", removedProduct.id, user, location, deviceInfo);
         }
       },
-      addToWishlist: (
-        product: Product,
-        user: any,
-        location: any,
-        deviceInfo: any,
-      ) => {
-        // Implementation for adding to wishlist
-        set((state) => {
-          if (state.wishlist.find((item) => item.id === product.id)) {
-            return state; // Product already in wishlist, no changes
-          }
-          return { wishlist: [...state.wishlist, product] };
-        });
 
-        if (user?.id && location && deviceInfo) {
-          sendKafkaEvent({
-            userId: user?.id,
-            productId: product?.id,
-            shopId: product?.shopId,
-            action: "add_to_wishlist",
-            country: location?.country || "Unknown",
-            city: location?.city || "Unknown",
-            device: deviceInfo || "Unknown Device",
-          });
-        }
+      addToWishlist: (product, user, location, deviceInfo) => {
+        const alreadyListed = get().wishlist.some((item) => item.id === product.id);
+        if (alreadyListed) return;
+
+        set((state) => ({ wishlist: [...state.wishlist, product] }));
+        track("add_to_wishlist", product.id, user, location, deviceInfo);
       },
-      removeFromWishlist: (
-        id: string,
-        user: any,
-        location: any,
-        deviceInfo: any,
-      ) => {
-        // Implementation for removing from wishlist
+
+      removeFromWishlist: (id, user, location, deviceInfo) => {
         const removedProduct = get().wishlist.find((item) => item.id === id);
+        set((state) => ({
+          wishlist: state.wishlist.filter((item) => item.id !== id),
+        }));
+
         if (removedProduct) {
-          // Optionally, you can log the removed product details here for analytics
-          console.log("Removed from wishlist:", removedProduct);
-        }
-
-        set((state) => {
-          return { wishlist: state.wishlist.filter((item) => item.id !== id) };
-        });
-
-        if (user?.id && location && deviceInfo && removedProduct) {
-          sendKafkaEvent({
-            userId: user?.id,
-            productId: removedProduct?.id,
-            shopId: removedProduct?.shopId,
-            action: "remove_from_wishlist",
-            country: location?.country || "Unknown",
-            city: location?.city || "Unknown",
-            device: deviceInfo || "Unknown Device",
-          });
+          track(
+            "remove_from_wishlist",
+            removedProduct.id,
+            user,
+            location,
+            deviceInfo,
+          );
         }
       },
     }),
