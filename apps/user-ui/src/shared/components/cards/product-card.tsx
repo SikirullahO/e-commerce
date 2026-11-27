@@ -32,10 +32,8 @@ const ProductCard = ({
 
   useEffect(() => {
     if (isEvent && product?.ending_date) {
-      const interval = setInterval(() => {
-        const endTime = new Date(product.ending_date).getTime();
-        const now = Date.now();
-        const diff = endTime - now;
+      const updateTimeLeft = () => {
+        const diff = new Date(product.ending_date).getTime() - Date.now();
 
         if (diff <= 0) {
           setTimeLeft("Expired");
@@ -45,9 +43,12 @@ const ProductCard = ({
 
         const days = Math.floor(diff / (1000 * 60 * 60 * 24));
         const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
-        const minutes = Math.floor((diff / (1000 * 60 * 60 * 24)) % 60);
+        const minutes = Math.floor((diff / (1000 * 60)) % 60);
         setTimeLeft(`${days}d ${hours}h ${minutes}m left with this price`);
-      }, 60000);
+      };
+
+      const interval = setInterval(updateTimeLeft, 60000);
+      updateTimeLeft();
 
       return () => clearInterval(interval);
     }

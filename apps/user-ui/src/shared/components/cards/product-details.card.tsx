@@ -50,7 +50,7 @@ const ProductDetailsCard = ({
           <div className="w-full md:w-1/2 h-full">
             <Image
               src={data?.images?.[activeImage]?.url}
-              alt={data?.images?.[activeImage].url}
+              alt={data?.title ?? "Product image"}
               width={400}
               height={400}
               className="w-full rounded-lg object-contain"
@@ -80,13 +80,19 @@ const ProductDetailsCard = ({
             <div className="border-b relative pb-3 border-gray-200 flex items-center justify-between">
               <div className="flex items-start gap-3">
                 {/* Shop Logo */}
-                <Image
-                  src={data?.Shop?.avatar}
-                  alt="Shop Logo"
-                  width={60}
-                  height={60}
-                  className="rounded-full w-[60px] h-[60px] object-cover"
-                />
+                {data?.Shop?.avatar?.url ? (
+                  <Image
+                    src={data.Shop.avatar.url}
+                    alt="Shop Logo"
+                    width={60}
+                    height={60}
+                    className="rounded-full w-[60px] h-[60px] object-cover"
+                  />
+                ) : (
+                  <div className="rounded-full w-[60px] h-[60px] bg-gray-200 flex items-center justify-center text-xl font-semibold text-gray-600">
+                    {data?.Shop?.name?.charAt(0)?.toUpperCase() ?? "?"}
+                  </div>
+                )}
                 <div>
                   <Link
                     href={`/shop/${data?.Shop?.id}`}
@@ -121,12 +127,7 @@ const ProductDetailsCard = ({
                 </div>
                 <h3 className="text-xl font-semibold mt-3">{data?.title}</h3>
                 <p className="mt-2 text-gray-700 whitespace-pre-wrap w-full">
-                  {data?.short_description}{" "}
-                  {/* {`Lorem ipsum dolor sit amet consectetur
-                     adipisicing elit. Nesciunt rerum dolore aspernatur similique
-                     expedita impedit ducimus quo suit in vitae. Explicabo cupiditate
-                     reprehenderit minus iste quaerat fugit dolorem sapiente! ..
-                    `} */}
+                  {data?.short_description}
                 </p>
                 {/* Brand */}
                 {data?.brand && (

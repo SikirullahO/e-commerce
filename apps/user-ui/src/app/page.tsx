@@ -23,7 +23,7 @@ const Page = () => {
     staleTime: 1000 * 60 * 2,
   });
 
-  const { data: latestProducts } = useQuery({
+  const { data: latestProducts, isLoading: latestLoading } = useQuery({
     queryKey: ["latest-products"],
     queryFn: async () => {
       const res = await axiosInstance.get(
@@ -55,6 +55,18 @@ const Page = () => {
         {!isLoading && !isError && (
           <div className="m-auto grid grid-cols-1 sm:grid-cols-3 md:grid-cols-4 2xl:grid-cols-5 gap-5">
             {products?.map((product: any) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
+          </div>
+        )}
+
+        <div className="my-8 block">
+          <SectionTitle title="Latest Products" />
+        </div>
+
+        {!latestLoading && latestProducts?.length > 0 && (
+          <div className="m-auto grid grid-cols-1 sm:grid-cols-3 md:grid-cols-4 2xl:grid-cols-5 gap-5">
+            {latestProducts.map((product: any) => (
               <ProductCard key={product.id} product={product} />
             ))}
           </div>

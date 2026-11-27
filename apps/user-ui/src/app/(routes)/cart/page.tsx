@@ -7,7 +7,6 @@ import { useStore } from "apps/user-ui/src/store";
 import { Loader2 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import React, { useState } from "react";
 
 const CartPage = () => {
@@ -15,14 +14,15 @@ const CartPage = () => {
 
   const location = useLocationTracking();
   const deviceInfo = useDeviceTracking();
-  const router = useRouter();
   const cart = useStore((state: any) => state.cart);
-  const [discountPercent, setDiscountPercent] = useState(0);
-  const [loading, setLoading] = useState(false);
+  // Coupons, addresses and checkout are applied server-side once the order
+  // service is in place; until then no discount is shown.
+  const discountPercent = 0;
+  const discountAmount = 0;
+  const discountedProductId = "";
+  const loading = false;
   const [selectedAddressId, setSelectedAddressId] = useState("");
-  const [discountAmount, setDiscountAmount] = useState(0);
   const [couponCode, setCouponCode] = useState("");
-  const [discountedProductId, setDiscountedProductId] = useState("");
 
   const removeFromCart = useStore((state: any) => state.removeFromCart);
 
@@ -48,8 +48,10 @@ const CartPage = () => {
     removeFromCart(id, user, location, deviceInfo);
   };
 
-  const subTotal = cart.reduce(
-    (total: number, item: any) => total + item.quantity * item.sale_price || 0,
+  const subTotal: number = cart.reduce(
+    (total: number, item: any) =>
+      total + (item.quantity ?? 1) * (Number(item.sale_price) || 0),
+    0,
   );
 
   return (
@@ -66,7 +68,7 @@ const CartPage = () => {
           <span className="text-[#55585b]">Cart</span>
         </div>
 
-        {CartPage.length === 0 ? (
+        {cart.length === 0 ? (
           <div className="text-center text-gray-600 text-lg">
             Your cart is empty! Start adding products.
           </div>
@@ -86,13 +88,17 @@ const CartPage = () => {
                 {cart?.map((item: any) => (
                   <tr key={item.id} className="border-b border-b-[#0000000e]">
                     <td className="flex items-center gap-4 p-4">
-                      <Image
-                        src={item?.images[0].url}
-                        alt={item.title}
-                        height={80}
-                        width={80}
-                        className="rounded"
-                      />
+                      {item?.images?.[0]?.url || item?.image ? (
+                        <Image
+                          src={item?.images?.[0]?.url || item?.image}
+                          alt={item.title}
+                          height={80}
+                          width={80}
+                          className="rounded"
+                        />
+                      ) : (
+                        <div className="w-[80px] h-[80px] rounded bg-gray-100" />
+                      )}
                       <div className="flex flex-col">
                         <span className="font-medium">{item.title}</span>
                         {item?.selectedOptions && (
@@ -224,7 +230,9 @@ const CartPage = () => {
                     value={selectedAddressId}
                     onChange={(e: any) => setSelectedAddressId(e.target.value)}
                   >
-                    <option value="123">Home - New York - USA</option>
+                    <option value="" disabled>
+                      No saved addresses yet
+                    </option>
                   </select>
                 </div>
                 <hr className="my-4 text-slate-200" />
