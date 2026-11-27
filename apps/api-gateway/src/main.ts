@@ -1,6 +1,6 @@
 // Load .env before any module reads process.env at import time.
 import "dotenv/config";
-import express from "express";
+import express, { Response } from "express";
 import cors from "cors";
 import proxy from "express-http-proxy";
 import morgan from "morgan";
@@ -56,8 +56,25 @@ app.get("/gateway-health", (_req, res) => {
   res.send({ message: "Welcome to api-gateway!" });
 });
 
-app.use("/product", proxy(productServiceUrl));
-app.use("/", proxy(authServiceUrl));
+// Respond with JSON (not an HTML stack trace) when an upstream service is
+// unreachable, and log the cause for operators.
+const proxyTo = (serviceName: string, target: string) =>
+  proxy(target, {
+    proxyErrorHandler: (error: NodeJS.ErrnoException, res: Response) => {
+      console.error(
+        `Proxy to ${serviceName} failed:`,
+        error.code ?? error.message,
+      );
+      if (res.headersSent) return;
+      res.status(502).json({
+        status: "error",
+        message: "Service temporarily unavailable, please try again shortly.",
+      });
+    },
+  });
+
+app.use("/product", proxyTo("product-service", productServiceUrl));
+app.use("/", proxyTo("auth-service", authServiceUrl));
 
 const port = process.env.PORT || 8081;
 const server = app.listen(port, () => {
