@@ -1,7 +1,7 @@
 import { closePool, resetTables } from "../test/helpers";
-import { createSeller, createUser } from "./accounts";
+import { createSeller, createUser, Shop } from "./accounts";
 import { createShop } from "./shops";
-import { createProduct } from "./products";
+import { createProduct, Product } from "./products";
 import { addToCart } from "./cart";
 import { createUserAddress } from "./addresses";
 import { advanceShopOrder, findShopOrder, listShopOrders, placeOrder } from "./orders";
@@ -13,7 +13,7 @@ afterAll(closePool);
 let n = 0;
 
 const setup = async () => {
-  const shops = [];
+  const shops: Shop[] = [];
   for (let i = 0; i < 2; i++) {
     n += 1;
     const seller = await createSeller({
@@ -34,7 +34,7 @@ const setup = async () => {
       }),
     );
   }
-  const products = [];
+  const products: Product[] = [];
   for (const shop of shops) {
     n += 1;
     products.push(
