@@ -39,7 +39,7 @@ if (!existsSync(entryPoint)) {
 /**
  * The output is CommonJS, where import.meta.url is undefined. The generated
  * Prisma client uses it to locate its query engine, so replace it with the
- * URL of the original source file (what webpack did previously).
+ * URL of the original source file.
  */
 const importMetaUrlPlugin = {
   name: "import-meta-url",
