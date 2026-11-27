@@ -10,11 +10,19 @@ import ColorSelector from "packages/components/color-selector";
 import CustomProperties from "packages/components/custom-properties";
 import CustomSpecifications from "packages/components/custom-specifications";
 import Input from "packages/components/input";
-import { RichTextEditor } from "packages/components/rich-text-editor";
-// import dynamic from "next/dynamic";
+import dynamic from "next/dynamic";
 import SizeSelector from "packages/components/size-selector";
 
 import React, { useMemo, useState } from "react";
+
+// Quill accesses `document` when imported, so it must only load in the browser.
+const RichTextEditor = dynamic(
+  () =>
+    import("packages/components/rich-text-editor").then(
+      (mod) => mod.RichTextEditor,
+    ),
+  { ssr: false },
+);
 import { Controller, useForm } from "react-hook-form";
 import toast from "react-hot-toast";
 
@@ -45,7 +53,6 @@ const Page = () => {
 
   const [openImageModal, setOpenImageModal] = useState(false);
   const [pictureUploadingLoader, setPictureUploadingLoader] = useState(false);
-  const [isChanged, setIsChanged] = useState(true);
   const [processing, setProcessing] = useState(false);
   const [activeEffect, setActiveEffect] = useState<string | null>(null);
   const [selectedImage, setSelectedImage] = useState("");
@@ -85,13 +92,19 @@ const Page = () => {
     return selectedCategory ? subCategoriesData[selectedCategory] || [] : [];
   }, [selectedCategory, subCategoriesData]);
 
-  const onSubmit = async (data: any) => {
+  const submitProduct = async (data: any, status: "Active" | "Draft") => {
     try {
       setLoading(true);
-      await axiosInstance.post("/product/api/create-product", data);
+      await axiosInstance.post("/product/api/create-product", {
+        ...data,
+        status,
+      });
+      if (status === "Draft") toast.success("Draft saved.");
       router.push("/dashboard/all-products");
     } catch (error: any) {
-      toast.error(error?.data?.message);
+      toast.error(
+        error?.response?.data?.message || "Failed to create product. Please try again.",
+      );
     } finally {
       setLoading(false);
     }
@@ -176,7 +189,8 @@ const Page = () => {
     }
   };
 
-  const handleSaveDraft = () => {};
+  const onSubmit = (data: any) => submitProduct(data, "Active");
+  const handleSaveDraft = handleSubmit((data) => submitProduct(data, "Draft"));
 
   return (
     <form
@@ -662,15 +676,14 @@ const Page = () => {
       )}
 
       <div className="mt-6 flex justify-end gap-3">
-        {isChanged && (
-          <button
-            type="button"
-            onClick={handleSaveDraft}
-            className="px-4 py-2 bg-gray-700 text-white rounded-md"
-          >
-            Save Draft
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={handleSaveDraft}
+          disabled={loading}
+          className="px-4 py-2 bg-gray-700 text-white rounded-md"
+        >
+          Save Draft
+        </button>
         <button
           type="submit"
           className="px-4 py-2 bg-blue-600 text-white rounded-md"

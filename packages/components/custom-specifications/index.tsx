@@ -16,7 +16,7 @@ const CustomSpecifications = ({ control, errors }: any) => {
       </label>
       <div className="flex flex-col gap-3">
         {fields?.map((item, index) => (
-          <div key={index} className="flex gap-2 items-center">
+          <div key={item.id} className="flex gap-2 items-center">
             <Controller
               name={`custom_specifications.${index}.name`}
               control={control}
@@ -31,7 +31,7 @@ const CustomSpecifications = ({ control, errors }: any) => {
             />
 
             <Controller
-              name={`custom_specifications.${index}.name`}
+              name={`custom_specifications.${index}.value`}
               control={control}
               rules={{ required: "Value is required" }}
               render={({ field }) => (
@@ -53,6 +53,7 @@ const CustomSpecifications = ({ control, errors }: any) => {
         ))}
 
         <button
+          type="button"
           className="flex items-center gap-2 text-blue-500 hover:text-blue-600"
           onClick={() => append({ name: "", value: "" })}
         >
