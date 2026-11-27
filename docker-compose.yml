@@ -12,8 +12,9 @@ services:
       POSTGRES_PASSWORD: ebuy
       POSTGRES_DB: ebuy
     ports:
-      # 5433 on the host avoids clashing with a locally installed PostgreSQL.
-      - "5433:5432"
+      # Non-default host ports avoid clashing with locally installed
+      # PostgreSQL/Redis servers and other projects' containers.
+      - "55432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -25,7 +26,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "56379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
