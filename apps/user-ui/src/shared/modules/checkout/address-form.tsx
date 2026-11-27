@@ -8,6 +8,8 @@ type Props = {
   onSubmit: (input: AddressInput) => void;
   onCancel?: () => void;
   isSaving: boolean;
+  /** Existing values when editing an address. */
+  initialValues?: AddressInput;
 };
 
 const FIELDS: {
@@ -55,13 +57,22 @@ const FIELDS: {
 ];
 
 /** Form for adding a shipping address. */
-const AddressForm = ({ onSubmit, onCancel, isSaving }: Props) => {
+const AddressForm = ({
+  onSubmit,
+  onCancel,
+  isSaving,
+  initialValues,
+}: Props) => {
   const {
     register,
     handleSubmit,
     formState: { errors },
   } = useForm<AddressInput>({
-    defaultValues: { label: "Home", country: "NG", isDefault: false },
+    defaultValues: initialValues ?? {
+      label: "Home",
+      country: "NG",
+      isDefault: false,
+    },
   });
 
   return (
