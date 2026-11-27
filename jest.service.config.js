@@ -27,7 +27,6 @@ module.exports = (serviceDir, displayName) => ({
   },
   moduleNameMapper: {
     "^@packages/(.*)$": path.join(repoRoot, "packages/$1"),
-    "^generated/(.*)$": path.join(repoRoot, "generated/$1"),
   },
   // htmlparser2 (used by sanitize-html) is published as ESM only.
   transformIgnorePatterns: [

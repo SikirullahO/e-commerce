@@ -9,7 +9,7 @@
   },
   "include": [
     "src/**/*.ts",
-    "../../generated/**/*.ts"
+    "../../packages/**/*.ts"
   ],
   "exclude": [
     "dist"

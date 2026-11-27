@@ -9,7 +9,6 @@
   "include": [
     "src/**/*.ts",
     "../../packages/**/*.ts",
-    "../../generated/**/*.ts",
     "src/**/*.spec.ts"
   ],
   "exclude": [

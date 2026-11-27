@@ -9,13 +9,12 @@
  *                                                     restart the service
  *
  * npm dependencies stay external (installed in node_modules); workspace code
- * imported through @packages/* and the generated Prisma client is bundled.
+ * imported through @packages/* is bundled.
  */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -36,28 +35,6 @@ if (!existsSync(entryPoint)) {
   process.exit(1);
 }
 
-/**
- * The output is CommonJS, where import.meta.url is undefined. The generated
- * Prisma client uses it to locate its query engine, so replace it with the
- * URL of the original source file.
- */
-const importMetaUrlPlugin = {
-  name: "import-meta-url",
-  setup(build) {
-    build.onLoad({ filter: /\.ts$/ }, async (args) => {
-      const source = await readFile(args.path, "utf8");
-      if (!source.includes("import.meta.url")) return undefined;
-      return {
-        contents: source.replaceAll(
-          "import.meta.url",
-          JSON.stringify(pathToFileURL(args.path).href),
-        ),
-        loader: "ts",
-      };
-    });
-  },
-};
-
 /** @type {import("esbuild").BuildOptions} */
 const options = {
   entryPoints: [entryPoint],
@@ -70,7 +47,6 @@ const options = {
   sourcemap: true,
   tsconfig: path.join(serviceDir, "tsconfig.app.json"),
   logLevel: "info",
-  plugins: [importMetaUrlPlugin],
 };
 
 if (!watch) {
@@ -104,7 +80,6 @@ const restartService = () => {
 const ctx = await esbuild.context({
   ...options,
   plugins: [
-    ...options.plugins,
     {
       name: "restart-on-rebuild",
       setup(build) {
