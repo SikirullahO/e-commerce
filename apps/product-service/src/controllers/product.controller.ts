@@ -39,7 +39,7 @@ import {
   parsePagination,
   parseProductInput,
 } from "../utils/product.validation";
-import { sanitizeRichText } from "../utils/sanitize";
+import { sanitizeRichText } from "@packages/utils/sanitize";
 import {
   toApiDiscountCode,
   toApiProduct,

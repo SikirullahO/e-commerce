@@ -7,7 +7,7 @@ import {
   isSupportedCurrency,
   toMinorUnits,
 } from "@packages/utils/money";
-import { sanitizeRichText } from "./sanitize";
+import { sanitizeRichText } from "@packages/utils/sanitize";
 
 export const MAX_PRODUCT_IMAGES = 8;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
