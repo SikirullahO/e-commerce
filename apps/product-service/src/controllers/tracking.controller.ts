@@ -1,7 +1,8 @@
 import crypto from "crypto";
 import { NextFunction, Request, Response } from "express";
 import { AuthError, NotFoundError, ValidationError } from "@packages/error-handler";
-import { prisma } from "@packages/libs/prisma";
+import { findProductShopId } from "@packages/db/repositories/products";
+import { isUuid } from "@packages/utils/ids";
 import {
   CLIENT_USER_EVENT_ACTIONS,
   getProducer,
@@ -31,22 +32,19 @@ export const trackUserEvent = async (
     if (!isClientAction(action)) {
       throw new ValidationError("Unsupported analytics action.");
     }
-    if (typeof productId !== "string" || !/^[a-f0-9]{24}$/i.test(productId)) {
+    if (!isUuid(productId)) {
       throw new ValidationError("A valid productId is required.");
     }
 
-    const product = await prisma.products.findFirst({
-      where: { id: productId, isDeleted: false },
-      select: { id: true, shopId: true },
-    });
-    if (!product) throw new NotFoundError("Product not found!");
+    const shopId = await findProductShopId(productId);
+    if (!shopId) throw new NotFoundError("Product not found!");
 
     const event: UserEvent = {
       eventId: crypto.randomUUID(),
       userId: req.user.id,
       action,
-      productId: product.id,
-      shopId: product.shopId,
+      productId,
+      shopId,
       country: optionalText(req.body.country),
       city: optionalText(req.body.city),
       device: optionalText(req.body.device),

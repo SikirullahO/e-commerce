@@ -3,9 +3,9 @@ import { applyEventToActions, MAX_TRACKED_ACTIONS } from "./analytics.service";
 
 jest.mock("@packages/libs/prisma", () => ({ prisma: {} }));
 
-const USER_ID = "64b7f0c2a1b2c3d4e5f60718";
-const PRODUCT_ID = "64b7f0c2a1b2c3d4e5f60719";
-const SHOP_ID = "64b7f0c2a1b2c3d4e5f6071a";
+const USER_ID = "3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b";
+const PRODUCT_ID = "4a3c9d2f-0b5e-4f70-9c8b-2d3e4f5a6b7c";
+const SHOP_ID = "5b4dae30-1c6f-4081-ad9c-3e4f5a6b7c8d";
 
 const event = (overrides: Partial<UserEvent> = {}): UserEvent => ({
   eventId: "evt-1",
