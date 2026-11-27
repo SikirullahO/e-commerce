@@ -116,3 +116,31 @@ export const filterSellerDiscountCodeIds = async (
   );
   return rows.map((row) => row.id);
 };
+
+/**
+ * Looks up a code for checkout: it must exist and be within its validity
+ * window. Returns the owning seller's shop and the products it applies to.
+ */
+export const findCheckoutCoupon = (code: string, db?: Queryable) =>
+  queryOne<{
+    id: string;
+    code: string;
+    shopId: string;
+    productIds: string[];
+    discountType: DiscountType;
+    percentOff: number | null;
+    amountOffMinor: number | null;
+    currency: string | null;
+  }>(
+    `SELECT d.id, d.code, sh.id AS "shopId",
+            ARRAY(SELECT pdc.product_id FROM product_discount_codes pdc
+                  WHERE pdc.discount_code_id = d.id) AS "productIds",
+            d.discount_type AS "discountType", d.percent_off::float8 AS "percentOff",
+            d.amount_off_minor AS "amountOffMinor", d.currency
+     FROM discount_codes d JOIN shops sh ON sh.seller_id = d.seller_id
+     WHERE d.code = upper($1)
+       AND (d.starts_at IS NULL OR d.starts_at <= now())
+       AND (d.ends_at IS NULL OR d.ends_at > now())`,
+    [code.trim()],
+    db,
+  );

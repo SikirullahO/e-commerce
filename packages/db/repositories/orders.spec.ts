@@ -251,3 +251,68 @@ describe("expiry and cancellation", () => {
     expect(await stockOf(product.id)).toBe(3);
   });
 });
+
+describe("discount codes at checkout", () => {
+  it("applies a valid code, records it and previews the same totals", async () => {
+    const shop = await newShop();
+    const product = await newProduct(shop.id, { priceMinor: 100000 });
+    const sellerId = (await query<{ id: string }>("SELECT seller_id AS id FROM shops WHERE id = $1", [shop.id]))[0].id;
+    const { createDiscountCode } = await import("./discount-codes");
+    const code = await createDiscountCode({
+      sellerId,
+      publicName: "Launch",
+      code: "LAUNCH10",
+      discountType: "percentage",
+      percentOff: 10,
+    });
+    await query("INSERT INTO product_discount_codes VALUES ($1, $2)", [product.id, code.id]);
+    const buyer = await newBuyer();
+    await addToCart(buyer.user.id, product.id, 2);
+
+    const { previewOrder } = await import("./orders");
+    const preview = await previewOrder(buyer.user.id, {
+      paymentMethod: "online",
+      shippingPerShopMinor: 150000,
+      commissionBps: 1000,
+      couponCode: "launch10",
+    });
+    expect(preview.discountMinor).toBe(20000);
+
+    const { order } = await checkout(buyer, { couponCode: "launch10" });
+    expect(order).toMatchObject({
+      discountMinor: 20000,
+      totalMinor: preview.totalMinor,
+    });
+    const [row] = await query<{ code: string | null }>(
+      "SELECT discount_code AS code FROM orders WHERE id = $1",
+      [order.id],
+    );
+    expect(row.code).toBe("LAUNCH10");
+  });
+
+  it("rejects unknown and expired codes", async () => {
+    const shop = await newShop();
+    const product = await newProduct(shop.id);
+    const buyer = await newBuyer();
+    await addToCart(buyer.user.id, product.id, 1);
+
+    await expect(checkout(buyer, { couponCode: "NOPE" })).rejects.toMatchObject({
+      problems: [{ code: "invalid_coupon" }],
+    });
+
+    const sellerId = (
+      await query<{ id: string }>("SELECT seller_id AS id FROM shops WHERE id = $1", [shop.id])
+    )[0].id;
+    await query(
+      `INSERT INTO discount_codes (seller_id, public_name, code, discount_type, percent_off,
+         starts_at, ends_at)
+       VALUES ($1, 'Old', 'EXPIRED', 'percentage', 10, now() - interval '2 days', now() - interval '1 day')`,
+      [sellerId],
+    );
+    await expect(checkout(buyer, { couponCode: "EXPIRED" })).rejects.toMatchObject({
+      problems: [{ code: "invalid_coupon" }],
+    });
+    // The cart is untouched after a rejected checkout.
+    expect(await getCart(buyer.user.id)).toHaveLength(1);
+  });
+});

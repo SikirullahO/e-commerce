@@ -1,7 +1,8 @@
 import { PoolClient } from "pg";
-import { query, queryOne, Queryable, withTransaction } from "../index";
+import { getPool, query, queryOne, Queryable, withTransaction } from "../index";
 import type { Address } from "./addresses";
-import { PaymentMethod, PlanLine, planOrder } from "./order-plan";
+import { findCheckoutCoupon } from "./discount-codes";
+import { CheckoutError, OrderPlan, PaymentMethod, PlanLine, planOrder } from "./order-plan";
 
 export type OrderStatus = "pending_payment" | "confirmed" | "paid" | "cancelled" | "expired";
 export type ShopOrderStatus =
@@ -81,6 +82,7 @@ export interface PlaceOrderInput {
   commissionBps: number;
   /** How long stock stays reserved for an unpaid online order. */
   reservationMinutes: number;
+  couponCode?: string;
 }
 
 const ITEMS_JSON = `
@@ -156,16 +158,9 @@ export const listUserOrders = async (
   return rows.map(toOrder);
 };
 
-/** Cart lines with the product rows locked, in a fixed order to avoid deadlocks. */
-const lockCartProducts = async (client: PoolClient, userId: string) => {
-  await client.query(
-    `SELECT p.id FROM products p
-     WHERE p.id IN (SELECT product_id FROM cart_items WHERE user_id = $1)
-     ORDER BY p.id
-     FOR UPDATE OF p`,
-    [userId],
-  );
-  return query<PlanLine>(
+/** The buyer's cart lines with the product data checkout needs. */
+const loadPlanLines = (userId: string, db: Queryable) =>
+  query<PlanLine>(
     `SELECT c.product_id AS "productId", p.shop_id AS "shopId", p.title, p.slug,
             (SELECT i.url FROM product_images i WHERE i.product_id = p.id
              ORDER BY i.position LIMIT 1) AS "imageUrl",
@@ -177,9 +172,53 @@ const lockCartProducts = async (client: PoolClient, userId: string) => {
      WHERE c.user_id = $1
      ORDER BY c.created_at, c.id`,
     [userId],
-    client,
+    db,
   );
+
+/** Cart lines with the product rows locked, in a fixed order to avoid deadlocks. */
+const lockCartProducts = async (client: PoolClient, userId: string) => {
+  await client.query(
+    `SELECT p.id FROM products p
+     WHERE p.id IN (SELECT product_id FROM cart_items WHERE user_id = $1)
+     ORDER BY p.id
+     FOR UPDATE OF p`,
+    [userId],
+  );
+  return loadPlanLines(userId, client);
 };
+
+type PlanSettings = Pick<
+  PlaceOrderInput,
+  "paymentMethod" | "shippingPerShopMinor" | "commissionBps" | "couponCode"
+>;
+
+const buildPlan = async (
+  lines: PlanLine[],
+  settings: PlanSettings,
+  db: Queryable,
+): Promise<OrderPlan> => {
+  let coupon = null;
+  if (settings.couponCode) {
+    coupon = await findCheckoutCoupon(settings.couponCode, db);
+    if (!coupon) throw new CheckoutError([{ code: "invalid_coupon" }]);
+  }
+  return planOrder(lines, {
+    paymentMethod: settings.paymentMethod,
+    shippingPerShopMinor: settings.shippingPerShopMinor,
+    commissionBps: settings.commissionBps,
+    coupon,
+  });
+};
+
+/**
+ * Calculates what checkout would charge right now (shipping, discount,
+ * total) without reserving anything. Throws CheckoutError like placeOrder.
+ */
+export const previewOrder = async (
+  userId: string,
+  settings: PlanSettings,
+  db: Queryable = getPool(),
+) => buildPlan(await loadPlanLines(userId, db), settings, db);
 
 const snapshotAddress = (address: Address): ShippingAddressSnapshot => ({
   label: address.label,
@@ -221,19 +260,15 @@ export const placeOrder = (input: PlaceOrderInput): Promise<PlaceOrderResult> =>
     }
 
     const lines = await lockCartProducts(client, input.userId);
-    const plan = planOrder(lines, {
-      paymentMethod: input.paymentMethod,
-      shippingPerShopMinor: input.shippingPerShopMinor,
-      commissionBps: input.commissionBps,
-    });
+    const plan = await buildPlan(lines, input, client);
 
     const online = input.paymentMethod === "online";
     const order = await queryOne<{ id: string }>(
       `INSERT INTO orders (user_id, idempotency_key, status, payment_method, currency,
          subtotal_minor, shipping_minor, discount_minor, total_minor, shipping_address,
-         reserved_until)
+         reserved_until, discount_code_id, discount_code)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb,
-         CASE WHEN $11::boolean THEN now() + make_interval(mins => $12::int) END)
+         CASE WHEN $11::boolean THEN now() + make_interval(mins => $12::int) END, $13, $14)
        RETURNING id`,
       [
         input.userId,
@@ -248,6 +283,8 @@ export const placeOrder = (input: PlaceOrderInput): Promise<PlaceOrderResult> =>
         JSON.stringify(snapshotAddress(input.address)),
         online,
         input.reservationMinutes,
+        plan.discountCodeId,
+        plan.discountCode,
       ],
       client,
     );
@@ -256,8 +293,9 @@ export const placeOrder = (input: PlaceOrderInput): Promise<PlaceOrderResult> =>
     for (const shopOrder of plan.shopOrders) {
       const inserted = await queryOne<{ id: string }>(
         `INSERT INTO shop_orders (order_id, shop_id, status, subtotal_minor, shipping_minor,
-           discount_minor, total_minor, commission_bps, commission_minor, seller_payout_minor)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           discount_minor, total_minor, commission_bps, commission_minor, seller_payout_minor,
+           discount_code_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          RETURNING id`,
         [
           orderId,
@@ -270,6 +308,7 @@ export const placeOrder = (input: PlaceOrderInput): Promise<PlaceOrderResult> =>
           input.commissionBps,
           shopOrder.commissionMinor,
           shopOrder.sellerPayoutMinor,
+          shopOrder.discountCodeId,
         ],
         client,
       );
