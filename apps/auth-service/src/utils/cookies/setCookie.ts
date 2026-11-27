@@ -7,6 +7,7 @@ const REFRESH_TOKEN_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const AUTH_COOKIES: Record<Role, { access: string; refresh: string }> = {
   user: { access: "access_token", refresh: "refresh_token" },
   seller: { access: "seller_access_token", refresh: "seller_refresh_token" },
+  admin: { access: "admin_access_token", refresh: "admin_refresh_token" },
 };
 
 const baseCookieOptions: CookieOptions = {

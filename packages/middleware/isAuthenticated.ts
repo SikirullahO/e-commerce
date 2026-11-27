@@ -1,4 +1,5 @@
 import { findSellerWithShopById, findUserById } from "@packages/db/repositories/accounts";
+import { findActiveAdminById } from "@packages/db/repositories/admins";
 import { isUuid } from "@packages/utils/ids";
 import { AuthError, ForbiddenError } from "@packages/error-handler";
 import { NextFunction, Request, Response } from "express";
@@ -8,6 +9,7 @@ import type { Role } from "./types";
 export const ACCESS_TOKEN_COOKIE: Record<Role, string> = {
   user: "access_token",
   seller: "seller_access_token",
+  admin: "admin_access_token",
 };
 
 interface AccessTokenPayload {
@@ -27,7 +29,7 @@ const verifyAccessToken = (token: string): AccessTokenPayload | null => {
     if (
       typeof decoded === "object" &&
       isUuid(decoded.id) &&
-      (decoded.role === "user" || decoded.role === "seller")
+      (decoded.role === "user" || decoded.role === "seller" || decoded.role === "admin")
     ) {
       return { id: decoded.id, role: decoded.role };
     }
@@ -63,10 +65,15 @@ export const authenticate =
         const user = await findUserById(payload.id);
         if (!user) return next(new AuthError("Account not found."));
         req.user = user;
-      } else {
+      } else if (role === "seller") {
         const seller = await findSellerWithShopById(payload.id);
         if (!seller) return next(new AuthError("Account not found."));
         req.seller = seller;
+      } else {
+        // Deactivated admins lose access immediately.
+        const admin = await findActiveAdminById(payload.id);
+        if (!admin) return next(new AuthError("Account not found."));
+        req.admin = admin;
       }
 
       req.role = role;
@@ -78,3 +85,4 @@ export const authenticate =
 
 export const isUserAuthenticated = authenticate("user");
 export const isSellerAuthenticated = authenticate("seller");
+export const isAdminAuthenticated = authenticate("admin");
