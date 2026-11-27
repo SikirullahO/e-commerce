@@ -3,12 +3,14 @@
   "version": "0.0.0",
   "license": "MIT",
   "scripts": {
-    "dev": "npx nx run-many --target=serve --all",
+    "dev": "concurrently -k -n gateway,auth,product,kafka,user-ui,seller-ui \"npm run dev -w apps/api-gateway\" \"npm run dev -w apps/auth-service\" \"npm run dev -w apps/product-service\" \"npm run dev -w apps/kafka-service\" \"npm run dev -w apps/user-ui\" \"npm run dev -w apps/seller-ui\"",
+    "dev:services": "concurrently -k -n gateway,auth,product,kafka \"npm run dev -w apps/api-gateway\" \"npm run dev -w apps/auth-service\" \"npm run dev -w apps/product-service\" \"npm run dev -w apps/kafka-service\"",
+    "dev:ui": "concurrently -k -n user-ui,seller-ui \"npm run dev -w apps/user-ui\" \"npm run dev -w apps/seller-ui\"",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "jest --config jest.unit.config.js",
     "auth-docs": "node apps/auth-service/src/swagger.js",
-    "product-docs": "node apps/product-service/src/swagger.js",
-    "user-ui": "npx nx run-many --target=dev --all --projects=user-ui",
-    "seller-ui": "npx nx run-many --target=dev --all --projects=seller-ui",
-    "test": "jest --config jest.unit.config.js"
+    "product-docs": "node apps/product-service/src/swagger.js"
   },
   "private": true,
   "dependencies": {
@@ -80,6 +82,7 @@
     "@types/sanitize-html": "^2.16.2",
     "@types/swagger-ui-express": "^4.1.8",
     "autoprefixer": "10.4.13",
+    "concurrently": "^9.2.5",
     "esbuild": "^0.19.2",
     "jest": "^30.0.2",
     "jest-environment-node": "^30.0.2",
