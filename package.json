@@ -14,6 +14,11 @@
     "product-docs": "node apps/product-service/src/swagger.js"
   },
   "private": true,
+  "packageManager": "npm@11.6.4",
+  "engines": {
+    "node": ">=22.12",
+    "npm": ">=11"
+  },
   "dependencies": {
     "@prisma/client": "6.19",
     "@tanstack/react-query": "^5.90.12",
