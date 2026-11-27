@@ -6,7 +6,7 @@
     "dev": "node ../../scripts/build-service.mjs product-service --watch",
     "build": "node ../../scripts/build-service.mjs product-service",
     "start": "cd ../.. && node --enable-source-maps apps/product-service/dist/main.js",
-    "typecheck": "tsc -p tsconfig.app.json",
+    "typecheck": "tsc -p tsconfig.json",
     "test": "jest -c jest.config.cts"
   },
   "dependencies": {

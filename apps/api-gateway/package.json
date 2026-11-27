@@ -6,7 +6,7 @@
     "dev": "node ../../scripts/build-service.mjs api-gateway --watch",
     "build": "node ../../scripts/build-service.mjs api-gateway",
     "start": "cd ../.. && node --enable-source-maps apps/api-gateway/dist/main.js",
-    "typecheck": "tsc -p tsconfig.app.json"
+    "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "express": "^4.21.2"
