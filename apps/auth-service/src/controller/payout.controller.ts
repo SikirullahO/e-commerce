@@ -36,6 +36,8 @@ const loadBanks = async (): Promise<Bank[]> => {
   const cached = await redis.get(BANKS_CACHE_KEY);
   if (cached) return JSON.parse(cached) as Bank[];
   const banks = await listBanks();
+  // An empty list means Paystack had a problem; do not keep it for a day.
+  if (banks.length === 0) throw new PaystackError("Paystack returned no banks");
   await redis.set(BANKS_CACHE_KEY, JSON.stringify(banks), "EX", BANKS_CACHE_SECONDS);
   return banks;
 };
