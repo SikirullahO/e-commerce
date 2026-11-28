@@ -13,8 +13,11 @@ import {
   unfollowShopHandler,
 } from "../controllers/shop.controller";
 import {
+  closeOwnShop,
   getOwnShop,
+  restoreOwnShop,
   updateOwnShop,
+  updateOwnShopSettings,
   uploadOwnShopImage,
 } from "../controllers/seller-shop.controller";
 
@@ -36,5 +39,8 @@ router.delete("/shops/:shopId/follow", isUserAuthenticated, unfollowShopHandler)
 router.get("/seller/shop", isSellerAuthenticated, getOwnShop);
 router.put("/seller/shop", isSellerAuthenticated, updateOwnShop);
 router.post("/seller/shop/images/:kind", isSellerAuthenticated, uploadOwnShopImage);
+router.put("/seller/shop/settings", isSellerAuthenticated, updateOwnShopSettings);
+router.post("/seller/shop/close", isSellerAuthenticated, closeOwnShop);
+router.post("/seller/shop/restore", isSellerAuthenticated, restoreOwnShop);
 
 export default router;
