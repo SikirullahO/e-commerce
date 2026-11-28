@@ -1,5 +1,5 @@
 import { query, queryOne, Queryable, withTransaction } from "../index";
-import { liveProductSql } from "./visibility";
+import { effectivePriceSql, liveProductSql } from "./visibility";
 
 export const MAX_LINE_QUANTITY = 99;
 export const MAX_CART_LINES = 50;
@@ -49,7 +49,7 @@ export const getCart = (userId: string, db?: Queryable) =>
             (SELECT i.url FROM product_images i WHERE i.product_id = p.id
              ORDER BY i.position LIMIT 1) AS "imageUrl",
             p.shop_id AS "shopId", s.name AS "shopName",
-            p.currency, p.sale_price_minor AS "unitPriceMinor", p.stock,
+            p.currency, ${effectivePriceSql("p")} AS "unitPriceMinor", p.stock,
             (${liveProductSql("p")} AND p.stock > 0) AS available
      FROM cart_items c
      JOIN products p ON p.id = c.product_id

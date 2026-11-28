@@ -1,5 +1,5 @@
 import { PoolClient } from "pg";
-import { liveProductSql } from "./visibility";
+import { effectivePriceSql, liveProductSql, offerOpenSql } from "./visibility";
 import { isPgError, PG_ERROR, query, queryOne, Queryable, withTransaction } from "../index";
 
 export type ProductStatus = "Active" | "Pending" | "Draft";
@@ -48,7 +48,10 @@ export interface Product {
   customProperties: ProductProperty[];
   currency: string;
   regularPriceMinor: number;
+  /** The price buyers pay now: the event price while an event runs, else the sale price. */
   salePriceMinor: number;
+  /** Event price, used only while the offer window is open. */
+  offerPriceMinor: number | null;
   stock: number;
   cashOnDelivery: boolean;
   status: ProductStatus;
@@ -119,7 +122,7 @@ const PRODUCT_SELECT = `
     p.custom_specifications AS "customSpecifications",
     p.custom_properties AS "customProperties",
     p.currency, p.regular_price_minor AS "regularPriceMinor",
-    p.sale_price_minor AS "salePriceMinor", p.stock,
+    ${effectivePriceSql("p")} AS "salePriceMinor", p.offer_price_minor AS "offerPriceMinor", p.stock,
     p.cash_on_delivery AS "cashOnDelivery", p.status,
     p.starting_date AS "startingDate", p.ending_date AS "endingDate",
     p.rating::float8 AS rating, p.total_sales AS "totalSales",
@@ -363,8 +366,8 @@ export type BrowseSort = "latest" | "top_sales" | "price_asc" | "price_desc";
 const BROWSE_ORDER_BY: Record<BrowseSort, string> = {
   latest: "p.created_at DESC, p.id",
   top_sales: "p.total_sales DESC, p.created_at DESC, p.id",
-  price_asc: "p.sale_price_minor ASC, p.id",
-  price_desc: "p.sale_price_minor DESC, p.id",
+  price_asc: `${effectivePriceSql("p")} ASC, p.id`,
+  price_desc: `${effectivePriceSql("p")} DESC, p.id`,
 };
 
 export interface BrowseFilters {
@@ -390,10 +393,10 @@ const browseWhere = `${LIVE}
   AND (cardinality($1::text[]) = 0 OR p.category = ANY ($1))
   AND (cardinality($2::text[]) = 0 OR p.colors && $2)
   AND (cardinality($3::text[]) = 0 OR p.sizes && $3)
-  AND ($4::bigint IS NULL OR (p.currency = $6 AND p.sale_price_minor >= $4))
-  AND ($5::bigint IS NULL OR (p.currency = $6 AND p.sale_price_minor <= $5))
+  AND ($4::bigint IS NULL OR (p.currency = $6 AND ${effectivePriceSql("p")} >= $4))
+  AND ($5::bigint IS NULL OR (p.currency = $6 AND ${effectivePriceSql("p")} <= $5))
   AND ($7::uuid IS NULL OR p.shop_id = $7)
-  AND (NOT $8 OR (p.starting_date <= now() AND p.ending_date > now()))`;
+  AND (NOT $8 OR ${offerOpenSql("p")})`;
 
 const browseParams = (filters: BrowseFilters) => [
   filters.categories ?? [],
@@ -443,7 +446,7 @@ export const getBrowseFacets = async (currency: string, db?: Queryable): Promise
          AS colors,
        ARRAY(SELECT DISTINCT z FROM products p, unnest(p.sizes) z WHERE ${LIVE} ORDER BY z)
          AS sizes,
-       COALESCE((SELECT max(p.sale_price_minor) FROM products p
+       COALESCE((SELECT max(${effectivePriceSql("p")}) FROM products p
                  WHERE ${LIVE} AND p.currency = $1), 0) AS "maxPriceMinor"`,
     [currency],
     db,
@@ -483,7 +486,7 @@ const escapeLike = (term: string) => term.replace(/[\\%_]/g, (char) => `\\${char
 /** Case-insensitive title match or exact tag match among live products. */
 export const searchLiveProducts = (term: string, limit: number, db?: Queryable) =>
   query<ProductSearchResult>(
-    `SELECT p.id, p.title, p.slug, p.currency, p.sale_price_minor AS "salePriceMinor"
+    `SELECT p.id, p.title, p.slug, p.currency, ${effectivePriceSql("p")} AS "salePriceMinor"
      FROM products p
      WHERE ${LIVE} AND (p.title ILIKE $1 OR $2 = ANY (p.tags))
      ORDER BY p.total_sales DESC, p.title

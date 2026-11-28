@@ -10,3 +10,16 @@ export const liveProductSql = (alias = "p") =>
 
 /** Open shops only (`alias` is the shops table alias). */
 export const openShopSql = (alias = "s") => `${alias}.closed_at IS NULL`;
+
+/** True while the product's limited-time offer (event) window is open. */
+export const offerOpenSql = (alias = "p") =>
+  `(${alias}.starting_date <= now() AND ${alias}.ending_date > now())`;
+
+/**
+ * The price a buyer pays now: the event price while its window is open,
+ * otherwise the normal sale price. Used for listing, sorting, the cart and
+ * checkout, so all of them agree.
+ */
+export const effectivePriceSql = (alias = "p") =>
+  `(CASE WHEN ${alias}.offer_price_minor IS NOT NULL AND ${offerOpenSql(alias)}
+         THEN ${alias}.offer_price_minor ELSE ${alias}.sale_price_minor END)`;
