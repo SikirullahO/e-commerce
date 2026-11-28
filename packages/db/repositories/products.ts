@@ -50,6 +50,8 @@ export interface Product {
   regularPriceMinor: number;
   /** The price buyers pay now: the event price while an event runs, else the sale price. */
   salePriceMinor: number;
+  /** The selling price outside events. */
+  normalPriceMinor: number;
   /** Event price, used only while the offer window is open. */
   offerPriceMinor: number | null;
   stock: number;
@@ -122,7 +124,8 @@ const PRODUCT_SELECT = `
     p.custom_specifications AS "customSpecifications",
     p.custom_properties AS "customProperties",
     p.currency, p.regular_price_minor AS "regularPriceMinor",
-    ${effectivePriceSql("p")} AS "salePriceMinor", p.offer_price_minor AS "offerPriceMinor", p.stock,
+    ${effectivePriceSql("p")} AS "salePriceMinor", p.sale_price_minor AS "normalPriceMinor",
+    p.offer_price_minor AS "offerPriceMinor", p.stock,
     p.cash_on_delivery AS "cashOnDelivery", p.status,
     p.starting_date AS "startingDate", p.ending_date AS "endingDate",
     p.rating::float8 AS rating, p.total_sales AS "totalSales",

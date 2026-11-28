@@ -21,6 +21,7 @@ const product: ProductWithShop = {
   currency: "NGN",
   regularPriceMinor: 150050,
   salePriceMinor: 99999,
+  normalPriceMinor: 99999,
   offerPriceMinor: null,
   stock: 2,
   cashOnDelivery: false,

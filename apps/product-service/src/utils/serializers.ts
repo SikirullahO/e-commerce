@@ -33,6 +33,8 @@ export const toApiProduct = (product: Product | ProductWithShop) => ({
   currency: product.currency,
   regular_price: fromMinorUnits(product.regularPriceMinor, product.currency),
   sale_price: fromMinorUnits(product.salePriceMinor, product.currency),
+  // The selling price outside events (sale_price is the event price while one runs).
+  normal_price: fromMinorUnits(product.normalPriceMinor, product.currency),
   stock: product.stock,
   cashOnDelivery: product.cashOnDelivery ? "yes" : "no",
   status: product.status,
