@@ -2,6 +2,7 @@ import { ValidationError } from "@packages/error-handler";
 import {
   MAX_IMAGE_BYTES,
   MAX_PAGE_SIZE,
+  parseBrowseQuery,
   parseDiscountCodeInput,
   parseImageDataUrl,
   parsePagination,
@@ -211,5 +212,64 @@ describe("parsePagination", () => {
       limit: 20,
       skip: 0,
     });
+  });
+});
+
+describe("parseBrowseQuery", () => {
+  it("defaults to the latest products with no filters", () => {
+    expect(parseBrowseQuery({})).toEqual({
+      page: 1,
+      filters: {
+        categories: [],
+        colors: [],
+        sizes: [],
+        minPriceMinor: undefined,
+        maxPriceMinor: undefined,
+        currency: "NGN",
+        shopId: undefined,
+        offersOnly: false,
+        sort: "latest",
+        limit: 20,
+        offset: 0,
+      },
+    });
+  });
+
+  it("accepts repeated and comma-separated values, trimmed and de-duplicated", () => {
+    const { filters } = parseBrowseQuery({
+      category: ["Fashion", "Home & Kitchen"],
+      color: "red, blue,red",
+      size: "M",
+    });
+    expect(filters).toMatchObject({
+      categories: ["Fashion", "Home & Kitchen"],
+      colors: ["red", "blue"],
+      sizes: ["M"],
+    });
+  });
+
+  it("converts naira price bounds to kobo exactly", () => {
+    const { filters } = parseBrowseQuery({ minPrice: "1500", maxPrice: "2999.99" });
+    expect(filters).toMatchObject({ minPriceMinor: 150000, maxPriceMinor: 299999 });
+  });
+
+  it("pages and sorts", () => {
+    const { page, filters } = parseBrowseQuery({ page: "3", limit: "12", sort: "price_asc", offers: "true" });
+    expect(page).toBe(3);
+    expect(filters).toMatchObject({ limit: 12, offset: 24, sort: "price_asc", offersOnly: true });
+  });
+
+  it.each([
+    [{ sort: "random" }],
+    [{ minPrice: "abc" }],
+    [{ minPrice: "-5" }],
+    [{ minPrice: "10.001" }],
+    [{ minPrice: ["1", "2"] }],
+    [{ minPrice: "500", maxPrice: "100" }],
+    [{ shopId: "not-a-uuid" }],
+    [{ color: Array.from({ length: 21 }, (_, i) => `c${i}`) }],
+    [{ category: "x".repeat(101) }],
+  ])("rejects %j", (query) => {
+    expect(() => parseBrowseQuery(query)).toThrow(ValidationError);
   });
 });

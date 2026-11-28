@@ -1,5 +1,6 @@
 import express, { Router } from "express";
 import {
+  browseProducts,
   createDiscountCodes,
   createProduct,
   deleteDiscountCode,
@@ -9,6 +10,7 @@ import {
   getCategories,
   getDiscountCodes,
   getProductDetails,
+  getProductFilters,
   getShopProducts,
   getStripeAccount,
   restoreProduct,
@@ -35,6 +37,8 @@ router.delete("/delete-product/:productId", isSellerAuthenticated, deleteProduct
 router.put("/restore-product/:productId", isSellerAuthenticated, restoreProduct);
 router.get("/get-stripe-account", isSellerAuthenticated, getStripeAccount);
 router.get("/get-all-products", getAllProducts);
+router.get("/products", browseProducts);
+router.get("/product-filters", getProductFilters);
 router.get("/get-product/:slug", getProductDetails);
 router.get("/search-products", searchProducts);
 router.post("/track-event", isUserAuthenticated, trackUserEvent);

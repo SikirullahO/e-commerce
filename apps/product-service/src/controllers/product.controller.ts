@@ -15,11 +15,13 @@ import {
   listDiscountCodesForSeller,
 } from "@packages/db/repositories/discount-codes";
 import {
+  browseLiveProducts,
   countLiveProducts,
   createProduct as insertProduct,
   deleteShopProductImage,
   findImageAttachment,
   findLiveProductBySlug,
+  getBrowseFacets,
   ImageAlreadyUsedError,
   listLiveProducts,
   listShopProducts,
@@ -33,7 +35,9 @@ import type { AuthenticatedSeller } from "@packages/middleware/types";
 import { isUuid } from "@packages/utils/ids";
 import { Request, Response, NextFunction } from "express";
 import Stripe from "stripe";
+import { DEFAULT_CURRENCY, fromMinorUnits } from "@packages/utils/money";
 import {
+  parseBrowseQuery,
   parseDiscountCodeInput,
   parseImageDataUrl,
   parsePagination,
@@ -398,6 +402,37 @@ export const getAllProducts = async (
       total,
       currentPage: page,
       totalPages: Math.ceil(total / limit),
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/** Storefront listing with filters, sorting and pagination. */
+export const browseProducts = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { filters, page } = parseBrowseQuery(req.query);
+    const { items, total } = await browseLiveProducts(filters);
+    return res.status(200).json({
+      products: items.map(toApiProduct),
+      total,
+      currentPage: page,
+      totalPages: Math.ceil(total / filters.limit),
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/** The colours, sizes and price range the storefront can filter by. */
+export const getProductFilters = async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const facets = await getBrowseFacets(DEFAULT_CURRENCY);
+    return res.status(200).json({
+      colors: facets.colors,
+      sizes: facets.sizes,
+      currency: DEFAULT_CURRENCY,
+      maxPrice: fromMinorUnits(facets.maxPriceMinor, DEFAULT_CURRENCY),
     });
   } catch (error) {
     return next(error);

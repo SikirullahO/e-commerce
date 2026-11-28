@@ -1,5 +1,9 @@
 import { ValidationError } from "@packages/error-handler";
-import type { CreateProductInput } from "@packages/db/repositories/products";
+import type {
+  BrowseFilters,
+  BrowseSort,
+  CreateProductInput,
+} from "@packages/db/repositories/products";
 import type { CreateDiscountCodeInput } from "@packages/db/repositories/discount-codes";
 import { isUuid } from "@packages/utils/ids";
 import {
@@ -70,6 +74,72 @@ export const parseImageDataUrl = (input: unknown): ParsedImageUpload => {
   }
   const extension = match[1] === "jpeg" ? "jpg" : match[1];
   return { base64, extension };
+};
+
+const BROWSE_SORTS: readonly BrowseSort[] = ["latest", "top_sales", "price_asc", "price_desc"];
+const MAX_FILTER_VALUES = 20;
+const MAX_FILTER_VALUE_LENGTH = 100;
+
+/** A repeated (?color=a&color=b) or comma-separated (?color=a,b) query value. */
+const queryList = (value: unknown, label: string): string[] => {
+  const raw = Array.isArray(value) ? value : value === undefined ? [] : [value];
+  const items = raw
+    .flatMap((entry) => (typeof entry === "string" ? entry.split(",") : []))
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (items.length > MAX_FILTER_VALUES || items.some((item) => item.length > MAX_FILTER_VALUE_LENGTH)) {
+    throw new ValidationError(`Too many or too long ${label} filters.`);
+  }
+  return [...new Set(items)];
+};
+
+/** A price bound in major units of the default currency, e.g. "1500". */
+const queryPrice = (value: unknown, label: string): number | undefined => {
+  if (value === undefined || value === "") return undefined;
+  if (typeof value !== "string") throw new ValidationError(`${label} must be a single amount.`);
+  try {
+    return toMinorUnits(value, DEFAULT_CURRENCY);
+  } catch {
+    throw new ValidationError(`${label} must be an amount in ${DEFAULT_CURRENCY}.`);
+  }
+};
+
+/**
+ * Storefront browse filters from the query string. Prices are in naira and
+ * only match products priced in the default currency.
+ */
+export const parseBrowseQuery = (
+  query: Record<string, unknown>,
+): { filters: BrowseFilters; page: number } => {
+  const { page, limit, skip } = parsePagination(query);
+  const sort = query.sort === undefined || query.sort === "" ? "latest" : query.sort;
+  if (!BROWSE_SORTS.includes(sort as BrowseSort)) {
+    throw new ValidationError(`sort must be one of ${BROWSE_SORTS.join(", ")}.`);
+  }
+  const minPriceMinor = queryPrice(query.minPrice, "minPrice");
+  const maxPriceMinor = queryPrice(query.maxPrice, "maxPrice");
+  if (minPriceMinor !== undefined && maxPriceMinor !== undefined && minPriceMinor > maxPriceMinor) {
+    throw new ValidationError("minPrice cannot be greater than maxPrice.");
+  }
+  if (query.shopId !== undefined && !isUuid(query.shopId)) {
+    throw new ValidationError("shopId must be a valid id.");
+  }
+  return {
+    page,
+    filters: {
+      categories: queryList(query.category, "category"),
+      colors: queryList(query.color, "color"),
+      sizes: queryList(query.size, "size"),
+      minPriceMinor,
+      maxPriceMinor,
+      currency: DEFAULT_CURRENCY,
+      shopId: query.shopId as string | undefined,
+      offersOnly: query.offers === "true" || query.offers === "1",
+      sort: sort as BrowseSort,
+      limit,
+      offset: skip,
+    },
+  };
 };
 
 export const parsePagination = (query: Record<string, unknown>) => {
