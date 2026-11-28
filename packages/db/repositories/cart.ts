@@ -1,4 +1,5 @@
 import { query, queryOne, Queryable, withTransaction } from "../index";
+import { liveProductSql } from "./visibility";
 
 export const MAX_LINE_QUANTITY = 99;
 export const MAX_CART_LINES = 50;
@@ -49,7 +50,7 @@ export const getCart = (userId: string, db?: Queryable) =>
              ORDER BY i.position LIMIT 1) AS "imageUrl",
             p.shop_id AS "shopId", s.name AS "shopName",
             p.currency, p.sale_price_minor AS "unitPriceMinor", p.stock,
-            (p.deleted_at IS NULL AND p.status = 'Active' AND p.stock > 0) AS available
+            (${liveProductSql("p")} AND p.stock > 0) AS available
      FROM cart_items c
      JOIN products p ON p.id = c.product_id
      JOIN shops s ON s.id = p.shop_id
@@ -61,8 +62,7 @@ export const getCart = (userId: string, db?: Queryable) =>
 
 const isLive = async (productId: string, db: Queryable) =>
   (await queryOne<{ id: string }>(
-    `SELECT id FROM products
-     WHERE id = $1 AND deleted_at IS NULL AND status = 'Active'`,
+    `SELECT p.id FROM products p WHERE p.id = $1 AND ${liveProductSql("p")}`,
     [productId],
     db,
   )) !== null;

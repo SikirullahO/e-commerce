@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import imagekit from "@packages/libs/imagekit";
 import { AuthError, ForbiddenError, NotFoundError } from "@packages/error-handler";
-import { findPublicShop } from "@packages/db/repositories/shop-directory";
+import { findShopForOwner } from "@packages/db/repositories/shop-directory";
 import { setShopImage, updateShopProfile } from "@packages/db/repositories/shops";
 import { parseImageDataUrl } from "../utils/product.validation";
 import { parseShopImageKind, parseShopProfileInput } from "../utils/shop-profile.validation";
@@ -15,7 +15,7 @@ const requireOwnShopId = (req: Request): string => {
 };
 
 const loadShop = async (shopId: string) => {
-  const shop = await findPublicShop(shopId);
+  const shop = await findShopForOwner(shopId);
   if (!shop) throw new NotFoundError("Shop not found.");
   return toApiShop(shop);
 };

@@ -1,4 +1,5 @@
 import { PoolClient } from "pg";
+import { liveProductSql } from "./visibility";
 import { isPgError, PG_ERROR, query, queryOne, Queryable, withTransaction } from "../index";
 
 export type ProductStatus = "Active" | "Pending" | "Draft";
@@ -142,7 +143,7 @@ const SHOP_SUMMARY = `
     ) AS shop`;
 
 /** Live = visible to buyers. */
-const LIVE = `p.deleted_at IS NULL AND p.status = 'Active'`;
+const LIVE = liveProductSql("p");
 
 // ------------------------------------------------------------------ write
 

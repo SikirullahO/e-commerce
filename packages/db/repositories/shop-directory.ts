@@ -1,4 +1,5 @@
 import { query, queryOne, Queryable } from "../index";
+import { liveProductSql, openShopSql } from "./visibility";
 
 /**
  * Public, read-only views of shops for the storefront. Only fields a buyer
@@ -23,7 +24,7 @@ export interface PublicShop {
   createdAt: Date;
 }
 
-const LIVE_PRODUCT = `p.deleted_at IS NULL AND p.status = 'Active'`;
+const LIVE_PRODUCT = liveProductSql("p");
 
 const PUBLIC_SHOP_SELECT = `
   SELECT s.id, s.name, s.bio, s.category, s.address,
@@ -55,7 +56,7 @@ export interface ShopListFilters {
 /** A page of shops plus the total number of matches. */
 export const listPublicShops = async (filters: ShopListFilters, db?: Queryable) => {
   const categories = filters.categories ?? [];
-  const where = `cardinality($1::text[]) = 0 OR s.category = ANY ($1)`;
+  const where = `${openShopSql("s")} AND (cardinality($1::text[]) = 0 OR s.category = ANY ($1))`;
   const [items, count] = await Promise.all([
     query<PublicShop>(
       `${PUBLIC_SHOP_SELECT}
@@ -74,14 +75,19 @@ export const listPublicShops = async (filters: ShopListFilters, db?: Queryable) 
   return { items, total: count?.total ?? 0 };
 };
 
+/** An open shop by id; closed shops are hidden from buyers. */
 export const findPublicShop = (shopId: string, db?: Queryable) =>
+  queryOne<PublicShop>(`${PUBLIC_SHOP_SELECT} WHERE s.id = $1 AND ${openShopSql("s")}`, [shopId], db);
+
+/** A shop by id even while closed, for its own seller. */
+export const findShopForOwner = (shopId: string, db?: Queryable) =>
   queryOne<PublicShop>(`${PUBLIC_SHOP_SELECT} WHERE s.id = $1`, [shopId], db);
 
 /** Categories that at least one shop uses, for the shop filter. */
 export const listShopCategories = async (db?: Queryable) =>
   (
     await query<{ category: string }>(
-      "SELECT DISTINCT category FROM shops ORDER BY category",
+      `SELECT DISTINCT category FROM shops s WHERE ${openShopSql("s")} ORDER BY category`,
       [],
       db,
     )
@@ -128,7 +134,7 @@ const followState = async (shopId: string, userId: string, db?: Queryable): Prom
 export const followShop = async (shopId: string, userId: string, db?: Queryable) => {
   await query(
     `INSERT INTO shop_followers (shop_id, user_id)
-     SELECT id, $2 FROM shops WHERE id = $1
+     SELECT s.id, $2 FROM shops s WHERE s.id = $1 AND ${openShopSql("s")}
      ON CONFLICT DO NOTHING`,
     [shopId, userId],
     db,

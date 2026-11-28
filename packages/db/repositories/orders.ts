@@ -1,6 +1,7 @@
 import { PoolClient } from "pg";
 import { getPool, query, queryOne, Queryable, withTransaction } from "../index";
 import type { Address } from "./addresses";
+import { liveProductSql } from "./visibility";
 import { findCheckoutCoupon } from "./discount-codes";
 import { CheckoutError, OrderPlan, PaymentMethod, PlanLine, planOrder } from "./order-plan";
 
@@ -224,7 +225,7 @@ const loadPlanLines = (userId: string, db: Queryable) =>
              ORDER BY i.position LIMIT 1) AS "imageUrl",
             c.selected_color AS "selectedColor", c.selected_size AS "selectedSize",
             c.quantity, p.sale_price_minor AS "unitPriceMinor", p.currency, p.stock,
-            (p.deleted_at IS NULL AND p.status = 'Active') AS available,
+            (${liveProductSql("p")}) AS available,
             p.cash_on_delivery AS "cashOnDelivery"
      FROM cart_items c JOIN products p ON p.id = c.product_id
      WHERE c.user_id = $1
