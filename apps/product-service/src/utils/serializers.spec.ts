@@ -22,6 +22,7 @@ const product: ProductWithShop = {
   regularPriceMinor: 150050,
   salePriceMinor: 99999,
   normalPriceMinor: 99999,
+  reviewCount: 0,
   offerPriceMinor: null,
   stock: 2,
   cashOnDelivery: false,

@@ -41,6 +41,7 @@ export const toApiProduct = (product: Product | ProductWithShop) => ({
   starting_date: product.startingDate,
   ending_date: product.endingDate,
   ratings: product.rating,
+  reviewCount: product.reviewCount,
   totalSales: product.totalSales,
   isDeleted: product.deletedAt !== null,
   // When a deleted product will be permanently removed.

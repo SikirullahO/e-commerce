@@ -60,6 +60,7 @@ export interface Product {
   startingDate: Date | null;
   endingDate: Date | null;
   rating: number;
+  reviewCount: number;
   totalSales: number;
   deletedAt: Date | null;
   purgeAfter: Date | null;
@@ -128,7 +129,7 @@ const PRODUCT_SELECT = `
     p.offer_price_minor AS "offerPriceMinor", p.stock,
     p.cash_on_delivery AS "cashOnDelivery", p.status,
     p.starting_date AS "startingDate", p.ending_date AS "endingDate",
-    p.rating::float8 AS rating, p.total_sales AS "totalSales",
+    p.rating::float8 AS rating, p.review_count AS "reviewCount", p.total_sales AS "totalSales",
     p.deleted_at AS "deletedAt", p.purge_after AS "purgeAfter",
     p.created_at AS "createdAt", p.updated_at AS "updatedAt",
     COALESCE((
