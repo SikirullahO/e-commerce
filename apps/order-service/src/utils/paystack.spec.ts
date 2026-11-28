@@ -68,6 +68,27 @@ describe("API calls", () => {
     expect(JSON.parse(init.body)).toMatchObject({ amount: 2550050, currency: "NGN" });
   });
 
+  it("sends a dynamic split only when there is one", async () => {
+    reply(200, { status: true, data: { authorization_url: "https://x", reference: "r" } });
+    const base = {
+      email: "b@example.com",
+      amountMinor: 2_300_000,
+      currency: "NGN",
+      reference: "r",
+      callbackUrl: "http://localhost:3000/checkout/callback",
+    };
+    const split = {
+      type: "flat" as const,
+      bearer_type: "account" as const,
+      subaccounts: [{ subaccount: "ACCT_a", share: 1_100_000 }],
+    };
+    await initializeTransaction({ ...base, split });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).split).toEqual(split);
+
+    await initializeTransaction({ ...base, split: null });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).not.toHaveProperty("split");
+  });
+
   it("maps a verified transaction", async () => {
     reply(200, {
       status: true,

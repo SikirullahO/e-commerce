@@ -25,6 +25,12 @@ export interface InitializeInput {
   reference: string;
   callbackUrl: string;
   metadata?: Record<string, unknown>;
+  /** A dynamic split paying sellers' subaccounts; see split.ts. */
+  split?: {
+    type: "flat";
+    bearer_type: "account";
+    subaccounts: { subaccount: string; share: number }[];
+  } | null;
 }
 
 export interface VerifiedTransaction {
@@ -92,6 +98,7 @@ export const initializeTransaction = async (input: InitializeInput) => {
         reference: input.reference,
         callback_url: input.callbackUrl,
         metadata: input.metadata,
+        ...(input.split ? { split: input.split } : {}),
       }),
     },
   );
