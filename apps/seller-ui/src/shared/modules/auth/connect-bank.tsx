@@ -56,7 +56,7 @@ const ConnectBank = ({ onboarding = true }: { onboarding?: boolean }) => {
       (
         await axiosInstance.put<{ account: PayoutAccount; message: string }>(
           "/api/payout-account",
-          { bankCode, accountNumber },
+          { bankCode: selectedBank, accountNumber },
         )
       ).data,
     onSuccess: (data) => {
@@ -65,6 +65,10 @@ const ConnectBank = ({ onboarding = true }: { onboarding?: boolean }) => {
     },
   });
 
+  // Until the seller picks one, the bank already on file is selected, so a
+  // retry only needs the account number again (only its last 4 digits are kept).
+  const selectedBank = bankCode || current.data?.bankCode || "";
+
   const visibleBanks = useMemo(() => {
     const term = bankSearch.trim().toLowerCase();
     const all = banks.data ?? [];
@@ -72,14 +76,14 @@ const ConnectBank = ({ onboarding = true }: { onboarding?: boolean }) => {
     // Keep the chosen bank in the list so the select never shows a blank value.
     return all.filter(
       (bank) =>
-        bank.code === bankCode || bank.name.toLowerCase().includes(term),
+        bank.code === selectedBank || bank.name.toLowerCase().includes(term),
     );
-  }, [banks.data, bankSearch, bankCode]);
+  }, [banks.data, bankSearch, selectedBank]);
 
   const accountValid = /^\d{10}$/.test(accountNumber);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!bankCode || !accountValid || save.isPending) return;
+    if (!selectedBank || !accountValid || save.isPending) return;
     save.mutate();
   };
 
@@ -120,7 +124,7 @@ const ConnectBank = ({ onboarding = true }: { onboarding?: boolean }) => {
             {save.data?.message ??
               (account.connected
                 ? "Your bank account is connected."
-                : "Verified, but not yet connected to Paystack. Save it again to retry.")}
+                : "Verified, but not yet connected to Paystack. Enter the account number again and save to retry.")}
           </p>
         </div>
       )}
@@ -142,7 +146,7 @@ const ConnectBank = ({ onboarding = true }: { onboarding?: boolean }) => {
           <select
             id="bank-code"
             aria-label="Choose your bank"
-            value={bankCode}
+            value={selectedBank}
             onChange={(event) => setBankCode(event.target.value)}
             disabled={!banks.data}
             className="w-full p-2 border border-gray-300 outline-0 rounded-[4px] bg-white"
@@ -203,7 +207,7 @@ const ConnectBank = ({ onboarding = true }: { onboarding?: boolean }) => {
 
         <button
           type="submit"
-          disabled={!bankCode || !accountValid || save.isPending}
+          disabled={!selectedBank || !accountValid || save.isPending}
           className="w-full text-lg bg-[#0a7bc2] text-white py-2 rounded-lg disabled:opacity-50"
         >
           {save.isPending
