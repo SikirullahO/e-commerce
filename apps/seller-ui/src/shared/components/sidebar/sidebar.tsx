@@ -13,6 +13,7 @@ import {
   LogOut,
   LucideIcon,
   Mail,
+  MessageSquareText,
   PackagePlus,
   PackageSearch,
   Settings,
@@ -37,6 +38,7 @@ const SECTIONS: { title?: string; items: NavItem[] }[] = [
       { href: "/dashboard/shop", label: "My Shop", icon: Store },
       { href: "/dashboard/orders", label: "Orders", icon: ListOrdered },
       { href: "/dashboard/payments", label: "Payments", icon: Landmark },
+      { href: "/dashboard/reviews", label: "Reviews", icon: MessageSquareText },
     ],
   },
   {
