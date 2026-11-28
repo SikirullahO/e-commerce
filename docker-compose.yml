@@ -1,6 +1,6 @@
 # Local infrastructure for development and integration tests.
 #
-#   docker compose up -d      start Postgres and Redis
+#   docker compose up -d      start Postgres, Redis and Mailpit
 #   docker compose down       stop them (data is kept in named volumes)
 #
 # Connection strings match .env.example.
@@ -32,6 +32,14 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # Catches every email the services send (sign-up codes, password resets)
+  # so nothing reaches real inboxes in development. Inbox: localhost:58025
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports:
+      - "51025:1025"
+      - "58025:8025"
 
 volumes:
   postgres-data:

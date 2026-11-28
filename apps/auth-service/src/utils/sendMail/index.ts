@@ -3,15 +3,18 @@ import ejs from "ejs";
 import path from "path";
 import type SMTPTransport from "nodemailer/lib/smtp-transport";
 
+const smtpUser = process.env.SMTP_USER;
+
+// A named service (e.g. "gmail") overrides host and port, so it is only used
+// when set. Credentials are optional so a local catcher like Mailpit works.
 const smtpConfig: SMTPTransport.Options = {
   host: process.env.SMTP_HOST,
   port: Number(process.env.SMTP_PORT) || 587,
-  service: process.env.SMTP_SERVICE,
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS,
-  },
+  ...(process.env.SMTP_SERVICE ? { service: process.env.SMTP_SERVICE } : {}),
+  ...(smtpUser ? { auth: { user: smtpUser, pass: process.env.SMTP_PASS } } : {}),
 };
+
+const DEFAULT_SENDER = smtpUser || "no-reply@ebuy.local";
 const transporter = nodemailer.createTransport(smtpConfig);
 
 export default transporter;
@@ -37,12 +40,12 @@ export const sendEmail = async (
 ): Promise<boolean> => {
   try {
     const html = await renderEmailTemplate(templateName, {
-      supportEmail: process.env.SUPPORT_EMAIL || process.env.SMTP_USER,
+      supportEmail: process.env.SUPPORT_EMAIL || DEFAULT_SENDER,
       ...data,
     });
 
     await transporter.sendMail({
-      from: process.env.SMTP_FROM || `"Ebuy" <${process.env.SMTP_USER}>`,
+      from: process.env.SMTP_FROM || `"Ebuy" <${DEFAULT_SENDER}>`,
       to,
       subject,
       html,
