@@ -22,12 +22,14 @@ export interface ShopEvent {
 }
 
 export interface EventInput {
+  /** In minor units of `currency`, which must be the product's currency. */
   offerPriceMinor: number;
+  currency: string;
   startsAt: Date;
   endsAt: Date;
 }
 
-export type SetEventResult = "saved" | "not_found" | "price_not_lower";
+export type SetEventResult = "saved" | "not_found" | "price_not_lower" | "wrong_currency";
 
 /**
  * Puts an event on one of the shop's products, replacing any earlier one.
@@ -43,27 +45,33 @@ export const setProductEvent = async (
     `UPDATE products
      SET offer_price_minor = $3, starting_date = $4, ending_date = $5
      WHERE id = $1 AND shop_id = $2 AND deleted_at IS NULL AND $3 < sale_price_minor
+       AND currency = $6
      RETURNING id`,
-    [productId, shopId, input.offerPriceMinor, input.startsAt, input.endsAt],
+    [productId, shopId, input.offerPriceMinor, input.startsAt, input.endsAt, input.currency],
     db,
   );
   if (updated) return "saved";
-  const exists = await queryOne<{ id: string }>(
-    "SELECT id FROM products WHERE id = $1 AND shop_id = $2 AND deleted_at IS NULL",
+  const existing = await queryOne<{ currency: string }>(
+    "SELECT currency FROM products WHERE id = $1 AND shop_id = $2 AND deleted_at IS NULL",
     [productId, shopId],
     db,
   );
-  return exists ? "price_not_lower" : "not_found";
+  if (!existing) return "not_found";
+  return existing.currency === input.currency ? "price_not_lower" : "wrong_currency";
 };
 
 /**
- * Ends an event now: a running one stops, an upcoming one never starts. It
- * stays in the list as ended. False when the product has no event.
+ * Ends an event now. A running event stops and stays in the list as ended;
+ * an upcoming one is removed, since it never started. False when the
+ * product has no event.
  */
 export const endProductEvent = async (shopId: string, productId: string, db?: Queryable) =>
   (await queryOne<{ id: string }>(
-    `UPDATE products
-     SET starting_date = LEAST(starting_date, now()), ending_date = LEAST(ending_date, now())
+    `UPDATE products SET
+       offer_price_minor = CASE WHEN starting_date > now() THEN NULL ELSE offer_price_minor END,
+       ending_date = CASE WHEN starting_date > now() THEN NULL
+                          ELSE LEAST(ending_date, GREATEST(now(), starting_date + interval '1 second')) END,
+       starting_date = CASE WHEN starting_date > now() THEN NULL ELSE starting_date END
      WHERE id = $1 AND shop_id = $2 AND deleted_at IS NULL AND starting_date IS NOT NULL
      RETURNING id`,
     [productId, shopId],

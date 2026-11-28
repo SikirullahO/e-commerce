@@ -13,6 +13,7 @@ describe("parseEventInput", () => {
     expect(parseEventInput(valid, NOW)).toEqual({
       productId: PRODUCT,
       offerPriceMinor: 450050,
+      currency: "NGN",
       startsAt: new Date(NOW),
       endsAt: new Date(NOW + 48 * HOUR),
     });

@@ -67,6 +67,7 @@ describe("events", () => {
     expect(
       await setProductEvent(shop.id, product.id, {
         offerPriceMinor: 800_000,
+        currency: "NGN",
         startsAt: new Date(now - HOUR),
         endsAt: new Date(now + HOUR),
       }),
@@ -108,23 +109,36 @@ describe("events", () => {
     expect(ended.endsAt.getTime()).toBeLessThanOrEqual(Date.now());
   });
 
-  it("keeps the normal price before an event starts", async () => {
+  it("keeps the normal price before an event starts, and ending it early removes it", async () => {
     const { shop, product } = await setup();
     const now = Date.now();
     await setProductEvent(shop.id, product.id, {
       offerPriceMinor: 800_000,
+      currency: "NGN",
       startsAt: new Date(now + HOUR),
       endsAt: new Date(now + 2 * HOUR),
     });
     expect((await browse(false))[0].salePriceMinor).toBe(1_000_000);
     expect(await browse(true)).toHaveLength(0);
     expect(await listShopEvents(shop.id)).toHaveLength(1);
+
+    expect(await endProductEvent(shop.id, product.id)).toBe(true);
+    expect(await listShopEvents(shop.id)).toHaveLength(0);
+    expect(await endProductEvent(shop.id, product.id)).toBe(false);
+  });
+
+  it("refuses an offer price in a different currency from the product", async () => {
+    const { shop, product } = await setup();
+    const window = { startsAt: new Date(), endsAt: new Date(Date.now() + HOUR) };
+    expect(
+      await setProductEvent(shop.id, product.id, { ...window, offerPriceMinor: 500, currency: "USD" }),
+    ).toBe("wrong_currency");
   });
 
   it("only lowers prices and only on the shop's own products", async () => {
     const { shop, product } = await setup();
     const other = await setup();
-    const window = { startsAt: new Date(), endsAt: new Date(Date.now() + HOUR) };
+    const window = { startsAt: new Date(), endsAt: new Date(Date.now() + HOUR), currency: "NGN" };
     expect(
       await setProductEvent(shop.id, product.id, { ...window, offerPriceMinor: 1_000_000 }),
     ).toBe("price_not_lower");

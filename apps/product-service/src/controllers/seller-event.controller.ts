@@ -56,6 +56,9 @@ export const createEvent = async (req: Request, res: Response, next: NextFunctio
     const { productId, ...event } = parseEventInput(req.body);
     const result = await setProductEvent(shopId, productId, event);
     if (result === "not_found") throw new NotFoundError("Product not found.");
+    if (result === "wrong_currency") {
+      throw new ValidationError("Events can only be set on products priced in naira.");
+    }
     if (result === "price_not_lower") {
       throw new ValidationError("The offer price must be lower than the product's normal price.");
     }

@@ -48,5 +48,11 @@ export const parseEventInput = (body: unknown, now = Date.now()): ParsedEvent =>
   if (endsAt.getTime() - startsAt.getTime() > MAX_EVENT_DAYS * DAY_MS) {
     throw new ValidationError(`An event can last at most ${MAX_EVENT_DAYS} days.`);
   }
-  return { productId: input.productId as string, offerPriceMinor, startsAt, endsAt };
+  return {
+    productId: input.productId as string,
+    offerPriceMinor,
+    currency: DEFAULT_CURRENCY,
+    startsAt,
+    endsAt,
+  };
 };
