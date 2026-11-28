@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, Clock, Globe, Link2, MapPin, Users } from "lucide-react";
 import { fetchProductPage } from "apps/user-ui/src/api/catalog";
-import { fetchShop, fetchShopReviews } from "apps/user-ui/src/api/shops";
+import { fetchShop } from "apps/user-ui/src/api/shops";
+import ReviewsSection from "apps/user-ui/src/shared/modules/reviews/reviews-section";
 import ProductCard from "apps/user-ui/src/shared/components/cards/product-card";
 import Ratings from "apps/user-ui/src/shared/components/ratings";
 import ShopAvatar from "apps/user-ui/src/shared/components/shop-avatar";
@@ -52,45 +53,14 @@ const ProductGrid = ({ shopId, offersOnly }: { shopId: string; offersOnly: boole
   );
 };
 
-const ReviewList = ({ shopId }: { shopId: string }) => {
-  const reviews = useQuery({
-    queryKey: ["shop-reviews", shopId],
-    queryFn: () => fetchShopReviews(shopId),
-  });
-
-  if (reviews.isError) {
-    return <p role="alert" className="text-red-600">Reviews could not be loaded.</p>;
-  }
-  if (!reviews.data) return <p className="text-gray-500">Loading reviews…</p>;
-  if (reviews.data.length === 0) {
-    return (
-      <p className="bg-white rounded-xl p-8 text-center text-gray-600">No reviews yet.</p>
-    );
-  }
-  return (
-    <ul className="space-y-3">
-      {reviews.data.map((review) => (
-        <li key={review.id} className="bg-white rounded-xl border border-gray-100 p-4">
-          <div className="flex items-center justify-between gap-3">
-            <span className="font-medium text-gray-900">{review.reviewerName}</span>
-            <time dateTime={review.createdAt} className="text-xs text-gray-500">
-              {formatDate(review.createdAt)}
-            </time>
-          </div>
-          <div className="mt-1">
-            <Ratings rating={review.rating} size={14} />
-          </div>
-          {review.review && <p className="mt-2 text-sm text-gray-700">{review.review}</p>}
-        </li>
-      ))}
-    </ul>
-  );
-};
-
 /** Public shop page: profile, follow, and the shop's products, offers and reviews. */
 const ShopProfile = ({ shopId }: { shopId: string }) => {
   const hydrated = useHydrated();
   const [tab, setTab] = useState<Tab>("Products");
+  // A link to /shop/<id>#reviews opens the Reviews tab.
+  useEffect(() => {
+    if (window.location.hash === "#reviews") setTab("Reviews");
+  }, []);
   const shopQuery = useQuery({
     queryKey: ["shop", shopId],
     queryFn: () => fetchShop(shopId),
@@ -231,7 +201,11 @@ const ShopProfile = ({ shopId }: { shopId: string }) => {
         </div>
         <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="mt-6">
           {tab === "Reviews" ? (
-            <ReviewList shopId={shop.id} />
+            <ReviewsSection
+              target={{ kind: "shop", id: shop.id }}
+              rating={shop.rating}
+              reviewCount={shop.reviewCount}
+            />
           ) : (
             <ProductGrid shopId={shop.id} offersOnly={tab === "Offers"} />
           )}

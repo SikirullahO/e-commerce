@@ -30,14 +30,6 @@ export interface ShopPage {
   totalPages: number;
 }
 
-export interface ShopReview {
-  id: string;
-  rating: number;
-  review: string | null;
-  reviewerName: string;
-  createdAt: string;
-}
-
 export interface FollowState {
   following: boolean;
   followerCount: number;
@@ -51,10 +43,6 @@ export const fetchShopCategories = async (): Promise<string[]> =>
 
 export const fetchShop = async (shopId: string): Promise<Shop> =>
   (await axiosInstance.get(`/product/api/shops/${encodeURIComponent(shopId)}`)).data.shop;
-
-export const fetchShopReviews = async (shopId: string): Promise<ShopReview[]> =>
-  (await axiosInstance.get(`/product/api/shops/${encodeURIComponent(shopId)}/reviews?limit=50`)).data
-    .reviews;
 
 export const fetchFollowState = async (shopId: string): Promise<FollowState> =>
   (await axiosInstance.get(`/product/api/shops/${encodeURIComponent(shopId)}/follow`)).data;
