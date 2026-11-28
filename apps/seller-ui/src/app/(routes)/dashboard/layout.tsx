@@ -8,13 +8,11 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
     <SellerGuard>
       <div className="flex h-full bg-black min-h-screen">
         {/* Sidebar */}
-        <aside className="w-[280px] min-w-[250px] max-w-[300px] border-r border-r-slate-800 text-white p-4">
-          <div className="sticky top-0">
-            <SidebarWrapper />
-          </div>
+        <aside className="sticky top-0 h-screen w-64 shrink-0 border-r border-slate-800 bg-slate-950 p-4 text-white">
+          <SidebarWrapper />
         </aside>
         {/* Main Content */}
-        <main className="flex-1">
+        <main className="min-w-0 flex-1">
           <ClosedShopBanner />
           <div className="overflow-auto">{children}</div>
         </main>
