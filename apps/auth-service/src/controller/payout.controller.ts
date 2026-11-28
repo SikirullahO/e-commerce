@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { NextFunction, Request, Response } from "express";
 import redis from "@packages/libs/redis";
 import {
@@ -24,6 +25,10 @@ import { parsePayoutAccountInput, platformPercentage } from "../utils/payout.val
 const BANKS_CACHE_KEY = "paystack:banks:ng";
 const BANKS_CACHE_SECONDS = 24 * 60 * 60;
 const SETUP_LOCK_SECONDS = 60;
+/** Deletes the lock only if it still holds this request's token. */
+const RELEASE_LOCK_SCRIPT = `
+  if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) end
+  return 0`;
 
 /**
  * Paystack's test bank. Test-mode keys can verify account 0000000000 at this
@@ -98,6 +103,8 @@ export const savePayoutAccountDetails = async (
   const seller = req.seller;
   if (!seller) return next(new AuthError());
   const lockKey = `payout_setup_lock:${seller.id}`;
+  // Identifies this request's lock, so it never releases one a later request took.
+  const lockToken = randomUUID();
   let locked = false;
 
   try {
@@ -107,7 +114,7 @@ export const savePayoutAccountDetails = async (
     const bank = (await availableBanks()).find((item) => item.code === bankCode);
     if (!bank) throw new ValidationError("Choose your bank from the list.");
 
-    locked = (await redis.set(lockKey, "1", "EX", SETUP_LOCK_SECONDS, "NX")) === "OK";
+    locked = (await redis.set(lockKey, lockToken, "EX", SETUP_LOCK_SECONDS, "NX")) === "OK";
     if (!locked) throw new ConflictError("Your bank account is already being saved.");
 
     let accountName: string;
@@ -170,7 +177,7 @@ export const savePayoutAccountDetails = async (
     next(error);
   } finally {
     if (locked) {
-      await redis.del(lockKey).catch((error: unknown) => {
+      await redis.eval(RELEASE_LOCK_SCRIPT, 1, lockKey, lockToken).catch((error: unknown) => {
         console.error("Could not release the payout setup lock:", error);
       });
     }
