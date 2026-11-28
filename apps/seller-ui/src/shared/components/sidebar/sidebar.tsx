@@ -21,6 +21,7 @@ import {
   PackageSearch,
   Settings,
   SquarePlus,
+  Store,
   TicketPercent,
 } from "lucide-react";
 import { PaymentIcon } from "apps/seller-ui/src/assets/icons/payment";
@@ -78,6 +79,14 @@ const SidebarWrapper = () => {
             <SidebarMenu title="Main Menu">
               <SidebarItem
                 icon={
+                  <Store size={24} color={getIconColor("/dashboard/shop")} />
+                }
+                title="My Shop"
+                isActive={activeSidebar.startsWith("/dashboard/shop")}
+                href="/dashboard/shop"
+              />
+              <SidebarItem
+                icon={
                   <ListOrdered
                     size={26}
                     color={getIconColor("/dashboard/orders")}
@@ -96,7 +105,7 @@ const SidebarWrapper = () => {
                   />
                 }
                 title="Payments"
-                isActive={activeSidebar == "/payments"}
+                isActive={activeSidebar == "/dashboard/payments"}
                 href="/dashboard/payments"
               />
             </SidebarMenu>
