@@ -115,6 +115,7 @@ const OrdersPage = () => {
     onSuccess: (_data, { to }) => {
       toast.success(`Marked as ${STATUS_TEXT[to].toLowerCase()}.`);
       queryClient.invalidateQueries({ queryKey: ["seller-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["seller-stats"] });
     },
     onError: (error) =>
       toast.error(errorMessage(error, "The order could not be updated.")),
