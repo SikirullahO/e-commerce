@@ -1,7 +1,7 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
+import ProductImage from "apps/user-ui/src/shared/components/product-image";
 import React, { useEffect, useRef, useState } from "react";
 import { Heart, MapPin } from "lucide-react";
 import Ratings from "apps/user-ui/src/shared/components/ratings";
@@ -98,20 +98,12 @@ const ProductDetails = ({ product }: { product: ProductDetailsData }) => {
     <div className="w-full bg-[#f5f5f5] py-6">
       <div className="w-[95%] md:w-[85%] mx-auto bg-white rounded-lg p-4 md:p-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
         <div>
-          {images[activeImage] ? (
-            <Image
-              src={images[activeImage].url}
-              alt={product.title}
-              width={600}
-              height={600}
-              className="w-full max-h-[520px] object-contain rounded-lg"
-              priority
-            />
-          ) : (
-            <div className="w-full h-[400px] bg-gray-100 rounded-lg flex items-center justify-center text-gray-400">
-              No image available
-            </div>
-          )}
+          <ProductImage
+            src={images[activeImage]?.url}
+            alt={product.title}
+            eager
+            className="w-full h-[420px] object-contain rounded-lg"
+          />
           {images.length > 1 && (
             <div className="flex gap-2 mt-4 flex-wrap">
               {images.map((img, index) => (
@@ -122,11 +114,9 @@ const ProductDetails = ({ product }: { product: ProductDetailsData }) => {
                   className={`border rounded-md p-1 ${activeImage === index ? "border-gray-600" : "border-transparent"}`}
                   onClick={() => setActiveImage(index)}
                 >
-                  <Image
+                  <ProductImage
                     src={img.url}
                     alt={`${product.title} thumbnail ${index + 1}`}
-                    width={72}
-                    height={72}
                     className="rounded object-cover w-[72px] h-[72px]"
                   />
                 </button>
@@ -140,7 +130,7 @@ const ProductDetails = ({ product }: { product: ProductDetailsData }) => {
             {product.title}
           </h1>
           <div className="mt-2">
-            <Ratings rating={product.ratings ?? 0} />
+            <Ratings rating={product.ratings} size={18} showValue />
           </div>
           <p className="mt-3 text-gray-700 whitespace-pre-wrap">
             {product.short_description}
@@ -280,7 +270,7 @@ const ProductDetails = ({ product }: { product: ProductDetailsData }) => {
                 {product.Shop.name}
               </Link>
               <div className="mt-1">
-                <Ratings rating={product.Shop.ratings ?? 0} />
+                <Ratings rating={product.Shop.ratings} size={14} showValue />
               </div>
               <p className="text-gray-600 mt-1 flex items-center gap-2">
                 <MapPin size={18} />

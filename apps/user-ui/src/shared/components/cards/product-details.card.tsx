@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import ProductImage from "apps/user-ui/src/shared/components/product-image";
 import React, { useState } from "react";
 import Ratings from "../ratings";
 import { Heart, MapPin, X } from "lucide-react";
@@ -50,12 +51,11 @@ const ProductDetailsCard = ({
       >
         <div className="w-full flex flex-col md:flex-row">
           <div className="w-full md:w-1/2 h-full">
-            <Image
+            <ProductImage
               src={data?.images?.[activeImage]?.url}
               alt={data?.title ?? "Product image"}
-              width={400}
-              height={400}
-              className="w-full rounded-lg object-contain"
+              eager
+              className="w-full h-[360px] rounded-lg object-contain"
             />
             {/* Thumnails */}
             <div className="flex gap-2 mt-4">
@@ -65,12 +65,10 @@ const ProductDetailsCard = ({
                   className={`cursor-pointer border rounded-md ${activeImage === index ? "border-gray-500 pt-1" : "border-transparent "}`}
                   onClick={() => setActiveImage(index)}
                 >
-                  <Image
+                  <ProductImage
                     src={img?.url}
-                    alt={`Thumbnail ${index}`}
-                    width={80}
-                    height={80}
-                    className="rounded-md"
+                    alt={`Thumbnail ${index + 1}`}
+                    className="rounded-md w-[80px] h-[80px] object-cover"
                   />
                 </div>
               ))}
@@ -104,7 +102,7 @@ const ProductDetailsCard = ({
                   </Link>
                   {/* Shop Ratings */}
                   <span className="block mt-1">
-                    <Ratings rating={data?.Shop?.ratings} />
+                    <Ratings rating={data?.Shop?.ratings} size={14} showValue />
                   </span>
 
                   {/* Shop Location */}
