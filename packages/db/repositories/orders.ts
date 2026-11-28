@@ -186,9 +186,9 @@ export const listUserOrders = async (
 };
 
 export interface UserOrderCounts {
-  /** Every order except unpaid ones that expired; cancelled orders count. */
+  /** Every order the buyer has, as listed in their order history. */
   total: number;
-  /** Placed orders with at least one shop still to deliver. */
+  /** Paid (or pay-on-delivery) orders with at least one shop still to deliver. */
   inProgress: number;
   /** Orders whose every shop has delivered. */
   completed: number;
@@ -200,10 +200,11 @@ export const countUserOrders = async (userId: string, db?: Queryable) => {
     `WITH placed AS (
        SELECT o.id,
               bool_and(so.status = 'delivered') AS all_delivered,
-              bool_or(so.status NOT IN ('delivered', 'cancelled')) AS open_shop
+              o.status IN ('paid', 'confirmed')
+                AND bool_or(so.status NOT IN ('delivered', 'cancelled')) AS open_shop
        FROM orders o JOIN shop_orders so ON so.order_id = o.id
-       WHERE o.user_id = $1 AND o.status <> 'expired'
-       GROUP BY o.id
+       WHERE o.user_id = $1
+       GROUP BY o.id, o.status
      )
      SELECT count(*)::int AS total,
             (count(*) FILTER (WHERE open_shop))::int AS "inProgress",

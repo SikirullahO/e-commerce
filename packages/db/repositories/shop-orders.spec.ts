@@ -1,4 +1,5 @@
 import { closePool, resetTables } from "../test/helpers";
+import { query } from "../index";
 import { createSeller, createUser, Shop } from "./accounts";
 import { createShop } from "./shops";
 import { createProduct, Product } from "./products";
@@ -8,6 +9,7 @@ import {
   advanceShopOrder,
   cancelUserOrder,
   countUserOrders,
+  expireUnpaidOrders,
   findShopOrder,
   findUserOrder,
   listShopOrders,
@@ -203,5 +205,14 @@ describe("seller shop orders", () => {
     await cancelUserOrder(cancelled.id, buyer.id);
 
     expect(await countUserOrders(buyer.id)).toEqual({ total: 3, inProgress: 1, completed: 1 });
+
+    // An unpaid online order is listed but is not in progress, before or after it expires.
+    const unpaid = await order("online");
+    expect(await countUserOrders(buyer.id)).toEqual({ total: 4, inProgress: 1, completed: 1 });
+    await query("UPDATE orders SET reserved_until = now() - interval '1 minute' WHERE id = $1", [
+      unpaid.id,
+    ]);
+    await expireUnpaidOrders(10);
+    expect(await countUserOrders(buyer.id)).toEqual({ total: 4, inProgress: 1, completed: 1 });
   });
 });
