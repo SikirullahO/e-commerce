@@ -27,6 +27,35 @@ const getLocationFromStorage = (): StoredLocation | null => {
 };
 
 /**
+ * One lookup per page load, shared by every component that asks (each product
+ * card uses this hook, so separate lookups would hit the provider's rate
+ * limit). A failed lookup is not retried until the next page load.
+ */
+let pendingLookup: Promise<StoredLocation | null> | null = null;
+
+const lookUpLocation = (): Promise<StoredLocation | null> => {
+  pendingLookup ??= fetch(LOCATION_LOOKUP_URL)
+    .then((res) => {
+      if (!res.ok) throw new Error(`Location lookup failed (${res.status})`);
+      return res.json();
+    })
+    .then((data: { country_name?: string; city?: string }) => {
+      const found: StoredLocation = {
+        country: data.country_name ?? "",
+        city: data.city ?? "",
+        timestamp: Date.now(),
+      };
+      localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(found));
+      return found;
+    })
+    .catch((err: unknown) => {
+      console.warn("Failed to fetch location:", err);
+      return null;
+    });
+  return pendingLookup;
+};
+
+/**
  * Approximate visitor location (country/city) used for analytics. Storage is
  * read after mount so server and client renders match.
  */
@@ -40,27 +69,13 @@ const useLocationTracking = () => {
       return;
     }
 
-    const controller = new AbortController();
-    fetch(LOCATION_LOOKUP_URL, { signal: controller.signal })
-      .then((res) => {
-        if (!res.ok) throw new Error(`Location lookup failed (${res.status})`);
-        return res.json();
-      })
-      .then((data: { country_name?: string; city?: string }) => {
-        const newLocation: StoredLocation = {
-          country: data.country_name ?? "",
-          city: data.city ?? "",
-          timestamp: Date.now(),
-        };
-        setLocation(newLocation);
-        localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(newLocation));
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        console.warn("Failed to fetch location:", err);
-      });
-
-    return () => controller.abort();
+    let active = true;
+    lookUpLocation().then((found) => {
+      if (active && found) setLocation(found);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   return location;
