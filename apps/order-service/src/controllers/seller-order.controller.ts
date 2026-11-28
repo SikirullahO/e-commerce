@@ -15,7 +15,8 @@ import {
   ShopOrderStatus,
 } from "@packages/db/repositories/orders";
 import { isUuid } from "@packages/utils/ids";
-import { fromMinorUnits } from "@packages/utils/money";
+import { DEFAULT_CURRENCY, fromMinorUnits } from "@packages/utils/money";
+import { getSellerStats } from "@packages/db/repositories/seller-stats";
 
 const STATUSES: ShopOrderStatus[] = [
   "processing",
@@ -122,6 +123,44 @@ export const updateSellerOrderStatus = async (
 
     const order = await findShopOrder(req.params.shopOrderId, shopId);
     return res.status(200).json({ success: true, order: order && toApiSellerOrder(order) });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+const STATS_MONTHS = 6;
+
+/** Dashboard figures for the signed-in seller's shop, amounts in major units. */
+export const getSellerDashboardStats = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const shopId = requireShopId(req);
+    const stats = await getSellerStats(shopId, {
+      currency: DEFAULT_CURRENCY,
+      months: STATS_MONTHS,
+    });
+    const money = (minor: number) => fromMinorUnits(minor, stats.currency);
+    return res.status(200).json({
+      success: true,
+      stats: {
+        currency: stats.currency,
+        months: stats.months.map((month) => ({
+          month: month.month,
+          sales: money(month.salesMinor),
+          earnings: money(month.earningsMinor),
+          orders: month.orders,
+        })),
+        totals: {
+          sales: money(stats.totals.salesMinor),
+          earnings: money(stats.totals.earningsMinor),
+          orders: stats.totals.orders,
+        },
+        pipeline: stats.pipeline,
+      },
+    });
   } catch (error) {
     return next(error);
   }

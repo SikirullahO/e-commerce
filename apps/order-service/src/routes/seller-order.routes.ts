@@ -1,6 +1,7 @@
 import express, { Router } from "express";
 import { isSellerAuthenticated } from "@packages/middleware/isAuthenticated";
 import {
+  getSellerDashboardStats,
   getSellerOrder,
   listSellerOrders,
   updateSellerOrderStatus,
@@ -10,6 +11,7 @@ const router: Router = express.Router();
 
 router.use("/seller/orders", isSellerAuthenticated);
 router.get("/seller/orders", listSellerOrders);
+router.get("/seller/stats", isSellerAuthenticated, getSellerDashboardStats);
 router.get("/seller/orders/:shopOrderId", getSellerOrder);
 router.post("/seller/orders/:shopOrderId/status", updateSellerOrderStatus);
 
