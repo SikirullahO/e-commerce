@@ -210,11 +210,28 @@ const OrderDetails = () => {
                       {item.selectedOptions.color && ` · Colour: ${colorName(item.selectedOptions.color)}`}
                     </span>
                   </span>
-                  <span className="font-medium">{money(item.lineTotal)}</span>
+                  <span className="text-right">
+                    <span className="block font-medium">{money(item.lineTotal)}</span>
+                    {shopOrder.status === "delivered" && item.productId && (
+                      <Link
+                        href={`/product/${item.slug}#reviews`}
+                        className="text-sm text-brand hover:underline"
+                      >
+                        Write a review
+                      </Link>
+                    )}
+                  </span>
                 </li>
               ))}
             </ul>
-            <p className="text-sm text-gray-600 mt-3">Shipping: {money(shopOrder.shipping)}</p>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+              <p className="text-gray-600">Shipping: {money(shopOrder.shipping)}</p>
+              {shopOrder.status === "delivered" && (
+                <Link href={`/shop/${shopOrder.shopId}#reviews`} className="text-brand hover:underline">
+                  Review this shop
+                </Link>
+              )}
+            </div>
           </section>
         ))}
 
