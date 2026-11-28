@@ -1,5 +1,6 @@
 import imagekit from "@packages/libs/imagekit";
 import { purgeExpiredProducts as deleteExpiredProducts } from "@packages/db/repositories/products";
+import { finalizeClosedShops } from "@packages/db/repositories/shops";
 import cron from "node-cron";
 
 const PURGE_BATCH_SIZE = 100;
@@ -36,9 +37,21 @@ export const purgeExpiredProducts = async () => {
   }
 };
 
+/**
+ * Shops past their restore window have their products marked for removal
+ * first, so the purge below removes them in the same run.
+ */
+const finalizeShops = async () => {
+  const marked = await finalizeClosedShops();
+  if (marked > 0) console.log(`${marked} products of permanently closed shops marked for removal.`);
+};
+
 // Runs at the start of every hour.
 cron.schedule("0 * * * *", () => {
-  purgeExpiredProducts().catch((error: unknown) => {
-    console.error("Product purge job failed:", error);
-  });
+  finalizeShops()
+    .catch((error: unknown) => console.error("Closed shop clean-up failed:", error))
+    .then(() => purgeExpiredProducts())
+    .catch((error: unknown) => {
+      console.error("Product purge job failed:", error);
+    });
 });
