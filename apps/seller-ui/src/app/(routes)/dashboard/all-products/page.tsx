@@ -229,13 +229,13 @@ const ProductList = () => {
   return (
     <div className="w-full min-h-screen p-8">
       {/* Header */}
-      <div className="flex justify-between items-center mb-1">
-        <h2 className="text-2xl font-semibold text-white">All Products</h2>
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-1">
+        <h1 className="text-2xl font-semibold text-white">All Products</h1>
         <Link
           href="/dashboard/create-product"
-          className="bg-blue-600 hover:bg-blue-700 text-white py-2 px-4 rounded-md transition"
+          className="inline-flex items-center gap-2 rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-500 outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
         >
-          <Plus size={18} /> Add Product
+          <Plus size={16} aria-hidden="true" /> Add product
         </Link>
       </div>
 
