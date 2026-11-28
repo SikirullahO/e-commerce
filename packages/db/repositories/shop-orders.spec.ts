@@ -215,4 +215,28 @@ describe("seller shop orders", () => {
     await expireUnpaidOrders(10);
     expect(await countUserOrders(buyer.id)).toEqual({ total: 4, inProgress: 1, completed: 1 });
   });
+
+  it("never cancels a shop order that a seller ships at the same moment", async () => {
+    const { shops, buyer, order } = await setup();
+    for (let round = 0; round < 5; round++) {
+      const placed = await order("cash_on_delivery");
+      const mine = placed.shopOrders.find((s) => s.shopId === shops[0].id)!;
+      await advanceShopOrder(mine.id, shops[0].id, "packed");
+
+      const [cancelled, shipped] = await Promise.all([
+        cancelUserOrder(placed.id, buyer.id),
+        advanceShopOrder(mine.id, shops[0].id, "shipped"),
+      ]);
+      const status = (await findShopOrder(mine.id, shops[0].id))?.status;
+      // Exactly one wins, and the stored status agrees with the winner.
+      if (cancelled === "cancelled") {
+        expect(shipped).toBe("invalid_transition");
+        expect(status).toBe("cancelled");
+      } else {
+        expect(cancelled).toBe("not_cancellable");
+        expect(shipped).toBe("updated");
+        expect(status).toBe("shipped");
+      }
+    }
+  });
 });

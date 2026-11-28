@@ -462,13 +462,17 @@ export const cancelUserOrder = (orderId: string, userId: string) =>
     if (order.status !== "pending_payment" && order.status !== "confirmed") {
       return "not_cancellable";
     }
-    const shipped = await queryOne<{ id: string }>(
-      `SELECT id FROM shop_orders WHERE order_id = $1
-       AND status IN ('shipped', 'out_for_delivery', 'delivered') LIMIT 1`,
+    // Lock the shop orders too: a seller marking one shipped at the same
+    // moment must either finish first (and block the cancel) or wait for it.
+    const shopOrders = await query<{ status: ShopOrderStatus }>(
+      "SELECT status FROM shop_orders WHERE order_id = $1 FOR UPDATE",
       [orderId],
       client,
     );
-    if (shipped) return "not_cancellable";
+    const leftTheShop = new Set<ShopOrderStatus>(["shipped", "out_for_delivery", "delivered"]);
+    if (shopOrders.some((shopOrder) => leftTheShop.has(shopOrder.status))) {
+      return "not_cancellable";
+    }
 
     await client.query(
       `UPDATE orders SET status = 'cancelled', cancelled_at = now(), reserved_until = NULL
