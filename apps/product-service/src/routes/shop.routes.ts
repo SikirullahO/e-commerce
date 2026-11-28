@@ -20,6 +20,7 @@ import {
   updateOwnShopSettings,
   uploadOwnShopImage,
 } from "../controllers/seller-shop.controller";
+import { createEvent, endEvent, listEvents } from "../controllers/seller-event.controller";
 
 /**
  * Public shop directory for the storefront (following needs a buyer
@@ -42,5 +43,10 @@ router.post("/seller/shop/images/:kind", isSellerAuthenticated, uploadOwnShopIma
 router.put("/seller/shop/settings", isSellerAuthenticated, updateOwnShopSettings);
 router.post("/seller/shop/close", isSellerAuthenticated, closeOwnShop);
 router.post("/seller/shop/restore", isSellerAuthenticated, restoreOwnShop);
+
+// Events: limited-time offers on the seller's own products.
+router.get("/seller/events", isSellerAuthenticated, listEvents);
+router.post("/seller/events", isSellerAuthenticated, createEvent);
+router.post("/seller/events/:productId/end", isSellerAuthenticated, endEvent);
 
 export default router;
