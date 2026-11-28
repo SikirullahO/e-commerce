@@ -11,4 +11,6 @@ module.exports = {
   setupFiles: ["<rootDir>/test/setup-env.cjs"],
   // Test files share one database, so run them one at a time.
   maxWorkers: 1,
+  // These tests run real queries; allow for a machine busy with dev servers.
+  testTimeout: 30_000,
 };

@@ -238,5 +238,5 @@ describe("seller shop orders", () => {
         expect(status).toBe("shipped");
       }
     }
-  }, 30_000); // several rounds of concurrent transactions
+  });
 });
