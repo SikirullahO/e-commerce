@@ -7,7 +7,13 @@ import { CheckCircle2, Landmark, ListOrdered, PackagePlus, Package, TriangleAler
 import axiosInstance from "apps/seller-ui/src/utils/axiosInstance";
 import useSeller from "apps/seller-ui/src/hooks/useSeller";
 
-type OrderStatus = "processing" | "shipped" | "delivered" | "cancelled";
+type OrderStatus =
+  | "processing"
+  | "packed"
+  | "shipped"
+  | "out_for_delivery"
+  | "delivered"
+  | "cancelled";
 
 interface RecentOrder {
   id: string;
@@ -25,15 +31,19 @@ interface PayoutAccount {
 }
 
 const STATUS_TEXT: Record<OrderStatus, string> = {
-  processing: "To ship",
+  processing: "To pack",
+  packed: "Packed",
   shipped: "Shipped",
+  out_for_delivery: "Out for delivery",
   delivered: "Delivered",
   cancelled: "Cancelled",
 };
 
 const STATUS_STYLE: Record<OrderStatus, string> = {
   processing: "bg-amber-500/15 text-amber-300",
+  packed: "bg-violet-500/15 text-violet-300",
   shipped: "bg-sky-500/15 text-sky-300",
+  out_for_delivery: "bg-cyan-500/15 text-cyan-300",
   delivered: "bg-emerald-500/15 text-emerald-300",
   cancelled: "bg-slate-500/20 text-slate-300",
 };

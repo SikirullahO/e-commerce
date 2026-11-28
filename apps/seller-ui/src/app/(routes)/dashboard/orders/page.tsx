@@ -7,7 +7,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import axiosInstance from "apps/seller-ui/src/utils/axiosInstance";
 
-type OrderStatus = "processing" | "shipped" | "delivered" | "cancelled";
+type OrderStatus =
+  | "processing"
+  | "packed"
+  | "shipped"
+  | "out_for_delivery"
+  | "delivered"
+  | "cancelled";
 
 interface SellerOrder {
   id: string;
@@ -40,15 +46,19 @@ interface SellerOrder {
 
 const TABS: { label: string; status?: OrderStatus }[] = [
   { label: "All" },
-  { label: "To ship", status: "processing" },
+  { label: "To pack", status: "processing" },
+  { label: "Packed", status: "packed" },
   { label: "Shipped", status: "shipped" },
+  { label: "Out for delivery", status: "out_for_delivery" },
   { label: "Delivered", status: "delivered" },
   { label: "Cancelled", status: "cancelled" },
 ];
 
 const STATUS_TEXT: Record<OrderStatus, string> = {
-  processing: "To ship",
+  processing: "To pack",
+  packed: "Packed",
   shipped: "Shipped",
+  out_for_delivery: "Out for delivery",
   delivered: "Delivered",
   cancelled: "Cancelled",
 };
@@ -56,8 +66,10 @@ const STATUS_TEXT: Record<OrderStatus, string> = {
 const NEXT_STEP: Partial<
   Record<OrderStatus, { to: OrderStatus; label: string }>
 > = {
-  processing: { to: "shipped", label: "Mark as shipped" },
-  shipped: { to: "delivered", label: "Mark as delivered" },
+  processing: { to: "packed", label: "Mark as packed" },
+  packed: { to: "shipped", label: "Mark as shipped" },
+  shipped: { to: "out_for_delivery", label: "Mark as out for delivery" },
+  out_for_delivery: { to: "delivered", label: "Mark as delivered" },
 };
 
 const money = (amount: number, currency: string) =>
@@ -101,9 +113,7 @@ const OrdersPage = () => {
         })
       ).data,
     onSuccess: (_data, { to }) => {
-      toast.success(
-        to === "shipped" ? "Marked as shipped." : "Marked as delivered.",
-      );
+      toast.success(`Marked as ${STATUS_TEXT[to].toLowerCase()}.`);
       queryClient.invalidateQueries({ queryKey: ["seller-orders"] });
     },
     onError: (error) =>
