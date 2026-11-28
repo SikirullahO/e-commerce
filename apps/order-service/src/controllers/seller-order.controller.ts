@@ -10,13 +10,23 @@ import {
   advanceShopOrder,
   findShopOrder,
   listShopOrders,
+  NEXT_STATUS,
   SellerShopOrder,
   ShopOrderStatus,
 } from "@packages/db/repositories/orders";
 import { isUuid } from "@packages/utils/ids";
 import { fromMinorUnits } from "@packages/utils/money";
 
-const STATUSES: ShopOrderStatus[] = ["processing", "shipped", "delivered", "cancelled"];
+const STATUSES: ShopOrderStatus[] = [
+  "processing",
+  "packed",
+  "shipped",
+  "out_for_delivery",
+  "delivered",
+  "cancelled",
+];
+/** Statuses a seller can move an order to: every fulfilment step after processing. */
+const FULFILMENT_STEPS = Object.values(NEXT_STATUS) as ShopOrderStatus[];
 const MAX_PAGE_SIZE = 50;
 
 const requireShopId = (req: Request): string => {
@@ -90,7 +100,7 @@ export const getSellerOrder = async (req: Request, res: Response, next: NextFunc
   }
 };
 
-/** Advances fulfilment: processing -> shipped -> delivered. */
+/** Advances fulfilment one step: processing -> packed -> shipped -> out_for_delivery -> delivered. */
 export const updateSellerOrderStatus = async (
   req: Request,
   res: Response,
@@ -100,14 +110,14 @@ export const updateSellerOrderStatus = async (
     const shopId = requireShopId(req);
     if (!isUuid(req.params.shopOrderId)) throw new NotFoundError("Order not found.");
     const status = req.body.status;
-    if (status !== "shipped" && status !== "delivered") {
-      throw new ValidationError("status must be shipped or delivered.");
+    if (!FULFILMENT_STEPS.includes(status)) {
+      throw new ValidationError(`status must be one of: ${FULFILMENT_STEPS.join(", ")}`);
     }
 
     const result = await advanceShopOrder(req.params.shopOrderId, shopId, status);
     if (result === "not_found") throw new NotFoundError("Order not found.");
     if (result === "invalid_transition") {
-      throw new ConflictError(`This order cannot be marked as ${status} now.`);
+      throw new ConflictError(`This order cannot be marked as ${status.replace(/_/g, " ")} now.`);
     }
 
     const order = await findShopOrder(req.params.shopOrderId, shopId);
