@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import React, { useState } from "react";
-import { HeartIcon, Search } from "lucide-react";
+import { HeartIcon, Search, ShoppingBag } from "lucide-react";
 import { ProfileIcon } from "../../../assets/svgs/profile-icon";
 import { CartIcon } from "../../../assets/svgs/cart-icon";
 import HeaderBottom from "./header-bottom";
@@ -39,26 +39,41 @@ const Header = () => {
     <div className="w-full bg-white">
       <div className="w-[80%] py-5 m-auto md:flex items-center justify-between">
         <div>
-          <Link href={"/"}>
-            <span className="text-3xl font-[600] tracking-tight">Ebuy</span>
+          <Link href={"/"} className="flex items-center gap-2" aria-label="Ebuy home">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-400 text-brand">
+              <ShoppingBag size={22} strokeWidth={2.25} aria-hidden="true" />
+            </span>
+            <span className="font-Poppins text-3xl font-bold tracking-tight text-brand">Ebuy</span>
           </Link>
         </div>
 
         {/* Search Input */}
-        <div className="w-[50%] relative">
+        <form
+          role="search"
+          className="w-[50%] relative"
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleSearchClick();
+          }}
+        >
+          <label htmlFor="site-search" className="sr-only">
+            Search for products
+          </label>
           <input
-            type="text"
+            id="site-search"
+            type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search for products..."
-            className="w-full px-4 font-Poppins font-medium border-[2.5px] border-[#3489FF] outline-none h-[55px]"
+            className="w-full pl-4 pr-16 font-Poppins border-2 border-[#3489FF] rounded-lg outline-none h-[50px] focus:ring-2 focus:ring-blue-200"
           />
-          <div
-            className="w-[60px] cursor-pointer flex items-center justify-center h-[55px] bg-[#3489FF] absolute top-0 right-0"
-            onClick={handleSearchClick}
+          <button
+            type="submit"
+            aria-label="Search"
+            className="w-[56px] flex items-center justify-center h-[50px] bg-[#3489FF] hover:bg-blue-600 rounded-r-lg absolute top-0 right-0"
           >
-            <Search color="#fff" />
-          </div>
+            <Search color="#fff" size={20} />
+          </button>
 
           {/* Search Suggestions Dropdown */}
           {suggestions.length > 0 && (
@@ -84,7 +99,7 @@ const Header = () => {
               Searching ...
             </div>
           )}
-        </div>
+        </form>
 
         {/* Profile and Cart Icons */}
         <div className="flex items-center gap-8 pb-2">
