@@ -122,3 +122,102 @@ export const setShopImage = (
     );
     return { shop: shop!, previousFileId: row.previousFileId };
   });
+
+/** Sets the stock level at or below which the seller's products count as low. */
+export const setLowStockThreshold = (shopId: string, threshold: number, db?: Queryable) =>
+  queryOne<Shop>(
+    `UPDATE shops SET low_stock_threshold = $2 WHERE id = $1 RETURNING ${SHOP_COLUMNS}`,
+    [shopId, threshold],
+    db,
+  );
+
+/** Shop order statuses that still need the seller (or a payment) to finish. */
+const OPEN_SHOP_ORDER_STATUSES = [
+  "awaiting_payment",
+  "processing",
+  "packed",
+  "shipped",
+  "out_for_delivery",
+];
+
+export type CloseShopResult =
+  | { status: "closed"; shop: Shop }
+  | { status: "already_closed" | "has_open_orders" | "not_found" };
+
+/**
+ * Closes (deletes) a shop: buyers stop seeing it and its products at once,
+ * and the seller can restore it until `restoreDays` from now. Refused while
+ * any order still has to be paid for or delivered.
+ */
+export const closeShop = (shopId: string, restoreDays: number) =>
+  withTransaction(async (client): Promise<CloseShopResult> => {
+    const current = await queryOne<{ closedAt: Date | null }>(
+      `SELECT closed_at AS "closedAt" FROM shops WHERE id = $1 FOR UPDATE`,
+      [shopId],
+      client,
+    );
+    if (!current) return { status: "not_found" };
+    if (current.closedAt) return { status: "already_closed" };
+
+    const open = await queryOne<{ id: string }>(
+      "SELECT id FROM shop_orders WHERE shop_id = $1 AND status = ANY ($2) LIMIT 1",
+      [shopId, OPEN_SHOP_ORDER_STATUSES],
+      client,
+    );
+    if (open) return { status: "has_open_orders" };
+
+    const shop = await queryOne<Shop>(
+      `UPDATE shops SET closed_at = now(), restore_until = now() + make_interval(days => $2)
+       WHERE id = $1 RETURNING ${SHOP_COLUMNS}`,
+      [shopId, restoreDays],
+      client,
+    );
+    return { status: "closed", shop: shop! };
+  });
+
+export type RestoreShopResult =
+  | { status: "restored"; shop: Shop }
+  | { status: "not_closed" | "window_passed" | "not_found" };
+
+/** Reopens a closed shop if its restore window has not passed. */
+export const restoreShop = (shopId: string) =>
+  withTransaction(async (client): Promise<RestoreShopResult> => {
+    const current = await queryOne<{ closedAt: Date | null; canRestore: boolean }>(
+      `SELECT closed_at AS "closedAt", restore_until > now() AS "canRestore"
+       FROM shops WHERE id = $1 FOR UPDATE`,
+      [shopId],
+      client,
+    );
+    if (!current) return { status: "not_found" };
+    if (!current.closedAt) return { status: "not_closed" };
+    if (!current.canRestore) return { status: "window_passed" };
+    const shop = await queryOne<Shop>(
+      `UPDATE shops SET closed_at = NULL, restore_until = NULL
+       WHERE id = $1 RETURNING ${SHOP_COLUMNS}`,
+      [shopId],
+      client,
+    );
+    return { status: "restored", shop: shop! };
+  });
+
+/**
+ * Makes closures final once the restore window has passed: the shops'
+ * remaining products are marked deleted with an immediate purge time, so the
+ * product purge job removes them and their images. Returns how many products
+ * were marked.
+ */
+export const finalizeClosedShops = async (db?: Queryable) => {
+  const rows = await queryOne<{ count: number }>(
+    `WITH marked AS (
+       UPDATE products p SET deleted_at = now(), purge_after = now()
+       FROM shops s
+       WHERE s.id = p.shop_id AND s.closed_at IS NOT NULL AND s.restore_until <= now()
+         AND p.deleted_at IS NULL
+       RETURNING p.id
+     )
+     SELECT count(*)::int AS count FROM marked`,
+    [],
+    db,
+  );
+  return rows?.count ?? 0;
+};
