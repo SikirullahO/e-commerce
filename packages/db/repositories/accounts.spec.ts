@@ -9,7 +9,6 @@ import {
   findUserByEmail,
   findUserById,
   findUserCredentialsByEmail,
-  setSellerStripeAccountIfUnset,
   updateUserPassword,
 } from "./accounts";
 import { getSiteConfig } from "./site-config";
@@ -77,12 +76,6 @@ describe("sellers", () => {
   it("returns credentials only from the dedicated query", async () => {
     await newSeller();
     expect((await findSellerCredentialsByEmail("ada@example.com"))?.passwordHash).toBe("hash");
-  });
-
-  it("never overwrites an existing Stripe account", async () => {
-    const seller = await newSeller();
-    expect(await setSellerStripeAccountIfUnset(seller.id, "acct_1")).toBe("acct_1");
-    expect(await setSellerStripeAccountIfUnset(seller.id, "acct_2")).toBe("acct_1");
   });
 });
 

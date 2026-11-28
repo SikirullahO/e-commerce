@@ -219,23 +219,3 @@ export const updateSellerPassword = async (
   );
   return row !== null;
 };
-
-/**
- * Records the seller's Stripe account only if none is set yet, so two
- * concurrent onboarding requests cannot overwrite each other. Returns the
- * account id now stored.
- */
-export const setSellerStripeAccountIfUnset = async (
-  sellerId: string,
-  stripeAccountId: string,
-  db?: Queryable,
-): Promise<string | null> => {
-  const row = await queryOne<{ stripeAccountId: string | null }>(
-    `UPDATE sellers SET stripe_account_id = COALESCE(stripe_account_id, $2)
-     WHERE id = $1
-     RETURNING stripe_account_id AS "stripeAccountId"`,
-    [sellerId, stripeAccountId],
-    db,
-  );
-  return row?.stripeAccountId ?? null;
-};
