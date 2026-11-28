@@ -39,6 +39,9 @@ const AllEventsPage = () => {
     onSuccess: () => {
       toast.success("Event ended. The normal price applies again.");
       queryClient.invalidateQueries({ queryKey: EVENTS_QUERY_KEY });
+      // Product lists show the current price, which changes when an event ends.
+      queryClient.invalidateQueries({ queryKey: ["shop-products"] });
+      queryClient.invalidateQueries({ queryKey: ["seller-shop-products"] });
     },
     onError: (error) => toast.error(errorMessage(error, "The event could not be ended.")),
   });
