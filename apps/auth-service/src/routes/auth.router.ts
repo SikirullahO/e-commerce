@@ -30,6 +30,7 @@ import {
   listAddresses,
   removeAddress,
 } from "../controller/address.controller";
+import { changeUserPassword } from "../controller/password.controller";
 import {
   getPayoutAccount,
   getPayoutBanks,
@@ -50,6 +51,7 @@ router.post("/login-user", loginUser);
 router.post("/refresh-token", refreshUserToken);
 router.post("/logout-user", logoutUser);
 router.get("/logged-in-user", isUserAuthenticated, getUser);
+router.post("/change-password-user", isUserAuthenticated, changeUserPassword);
 router.post("/forgot-password-user", userForgotPassword);
 router.post("/verify-forgot-password-user", verifyUserForgotPassword);
 router.post("/reset-password-user", resetUserPassword);
