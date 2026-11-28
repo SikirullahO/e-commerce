@@ -16,6 +16,7 @@ import {
   BarChart,
   Star,
   ChevronRight,
+  ImageOff,
 } from "lucide-react";
 
 import Link from "next/link";
@@ -85,10 +86,20 @@ const ProductList = () => {
         accessorKey: "image",
         header: "Image",
         cell: ({ row }: any) => {
+          const url = row.original.images[0]?.url;
+          // Products can be saved without a photo: show a placeholder.
+          if (!url) {
+            return (
+              <span className="flex w-12 h-12 items-center justify-center rounded-md bg-slate-800 text-slate-500">
+                <ImageOff size={18} aria-hidden="true" />
+                <span className="sr-only">No photo</span>
+              </span>
+            );
+          }
           return (
             <Image
-              src={row.original.images[0]?.url}
-              alt={row.original.images[0]?.url}
+              src={url}
+              alt={row.original.title}
               width={200}
               height={200}
               className="w-12 h-12 rounded-md object-cover"
