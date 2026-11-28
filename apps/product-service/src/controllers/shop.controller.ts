@@ -15,7 +15,7 @@ import { isUuid } from "@packages/utils/ids";
 import { parsePagination } from "../utils/product.validation";
 import { parseShopListQuery } from "../utils/shop.validation";
 
-const toApiShop = (shop: PublicShop) => ({
+export const toApiShop = (shop: PublicShop) => ({
   id: shop.id,
   name: shop.name,
   bio: shop.bio,
