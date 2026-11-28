@@ -9,6 +9,7 @@ import { findUserAddress } from "@packages/db/repositories/addresses";
 import { CheckoutError, PaymentMethod } from "@packages/db/repositories/order-plan";
 import {
   cancelUserOrder,
+  countUserOrders,
   findUserOrder,
   listUserOrders,
   placeOrder,
@@ -131,6 +132,16 @@ export const listOrders = async (req: Request, res: Response, next: NextFunction
 
     const orders = await listUserOrders(userId, { limit, offset: (page - 1) * limit });
     return res.status(200).json({ success: true, page, orders: orders.map(toApiOrder) });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/** Counts for the buyer's profile: all, in progress and completed orders. */
+export const getOrderCounts = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const counts = await countUserOrders(requireUserId(req));
+    return res.status(200).json({ success: true, counts });
   } catch (error) {
     return next(error);
   }
