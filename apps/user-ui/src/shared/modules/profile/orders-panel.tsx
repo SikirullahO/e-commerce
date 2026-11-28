@@ -4,7 +4,7 @@ import Link from "next/link";
 import React, { useState } from "react";
 import { ChevronRight, Loader2 } from "lucide-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { fetchOrders } from "apps/user-ui/src/api/commerce";
+import { fetchOrderCounts, fetchOrders } from "apps/user-ui/src/api/commerce";
 import { formatMoney } from "apps/user-ui/src/utils/money";
 import {
   formatOrderDate,
@@ -23,6 +23,10 @@ const OrdersPanel = () => {
     queryFn: () => fetchOrders(page),
     placeholderData: keepPreviousData,
   });
+  // The total matches the list exactly, so it decides how many pages there are.
+  const counts = useQuery({ queryKey: ["order-counts"], queryFn: fetchOrderCounts });
+  const totalPages = counts.data ? Math.max(Math.ceil(counts.data.total / PAGE_SIZE), 1) : null;
+  const hasNext = totalPages !== null && page < totalPages;
 
   return (
     <section aria-labelledby="orders-heading">
@@ -35,13 +39,22 @@ const OrdersPanel = () => {
         <p role="alert" className="text-red-600 text-sm">
           Your orders could not be loaded. Please refresh the page.
         </p>
-      ) : orders.data?.length === 0 && page === 1 ? (
-        <p className="text-gray-600 text-sm">
-          You have not placed any orders yet.{" "}
-          <Link href="/products" className="text-brand underline">
-            Start shopping
-          </Link>
-        </p>
+      ) : orders.data?.length === 0 ? (
+        page === 1 ? (
+          <p className="text-gray-600 text-sm">
+            You have not placed any orders yet.{" "}
+            <Link href="/products" className="text-brand underline">
+              Start shopping
+            </Link>
+          </p>
+        ) : (
+          <p className="text-gray-600 text-sm">
+            No more orders.{" "}
+            <button type="button" onClick={() => setPage(1)} className="text-brand underline">
+              Back to the first page
+            </button>
+          </p>
+        )
       ) : (
         <>
           <ul className="divide-y divide-gray-100 border border-gray-100 rounded-lg">
@@ -74,7 +87,7 @@ const OrdersPanel = () => {
               );
             })}
           </ul>
-          {(page > 1 || (orders.data?.length ?? 0) === PAGE_SIZE) && (
+          {(page > 1 || hasNext) && (
             <nav aria-label="Order pages" className="mt-4 flex items-center justify-center gap-3">
               <button
                 type="button"
@@ -84,10 +97,13 @@ const OrdersPanel = () => {
               >
                 Previous
               </button>
-              <span className="text-sm">Page {page}</span>
+              <span className="text-sm">
+                Page {page}
+                {totalPages !== null && ` of ${totalPages}`}
+              </span>
               <button
                 type="button"
-                disabled={(orders.data?.length ?? 0) < PAGE_SIZE || orders.isFetching}
+                disabled={!hasNext || orders.isFetching}
                 onClick={() => setPage((current) => current + 1)}
                 className="px-3 py-1.5 rounded-lg border disabled:opacity-40"
               >
