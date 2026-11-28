@@ -28,10 +28,22 @@ export interface PaymentSplit {
     /** Seller payouts that stay with the platform to be paid out manually. */
     manual: { shopOrderId: string; amountMinor: number }[];
     platformMinor: number;
+    /** Why connected sellers are paid manually this time, if they are. */
+    note?: "platform_share_below_fee";
   };
 }
 
 export class SplitError extends Error {}
+
+/**
+ * Paystack's fee for a local (NGN) card payment: 1.5% plus ₦100, the ₦100
+ * waived under ₦2,500, capped at ₦2,000. Rounded up to be safe.
+ */
+export const estimatePaystackFeeMinor = (amountMinor: number) => {
+  const percentage = Math.ceil(amountMinor * 0.015);
+  const flat = amountMinor < 250_000 ? 0 : 10_000;
+  return Math.min(percentage + flat, 200_000);
+};
 
 export const buildPaymentSplit = (totalMinor: number, parts: SplitPart[]): PaymentSplit => {
   if (!Number.isInteger(totalMinor) || totalMinor <= 0) {
@@ -67,6 +79,23 @@ export const buildPaymentSplit = (totalMinor: number, parts: SplitPart[]): Payme
     shares.set(item.subaccountCode, (shares.get(item.subaccountCode) ?? 0) + item.shareMinor);
   }
   const splitTotal = [...shares.values()].reduce((sum, share) => sum + share, 0);
+
+  // The platform's share pays Paystack's fee. If it cannot, take the whole
+  // payment and pay the sellers manually rather than lose money on the order.
+  if (shares.size > 0 && totalMinor - splitTotal < estimatePaystackFeeMinor(totalMinor)) {
+    return {
+      paystack: null,
+      record: {
+        paidBySplit: [],
+        manual: [
+          ...paidBySplit.map((item) => ({ shopOrderId: item.shopOrderId, amountMinor: item.shareMinor })),
+          ...manual,
+        ],
+        platformMinor: totalMinor,
+        note: "platform_share_below_fee",
+      },
+    };
+  }
 
   return {
     paystack:
