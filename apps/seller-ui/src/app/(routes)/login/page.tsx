@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import axios, { AxiosError } from "axios";
 import { Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
@@ -18,6 +18,7 @@ const Login = () => {
   const [serverError, setServerError] = useState<string | null>(null);
   const [rememberMe, setRememberMe] = useState(false);
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   const {
     register,
@@ -36,7 +37,9 @@ const Login = () => {
     },
     onSuccess: (data) => {
       setServerError(null);
-      router.push("/");
+      // Drop any "not signed in" answer cached before logging in.
+      queryClient.removeQueries({ queryKey: ["seller"] });
+      router.push("/dashboard");
     },
     onError: (error: AxiosError) => {
       const errorMessage =

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import React, { useRef, useState } from "react";
@@ -11,6 +11,7 @@ import CreateShop from "apps/seller-ui/src/shared/modules/auth/create-shop";
 import ConnectBank from "apps/seller-ui/src/shared/modules/auth/connect-bank";
 
 const Signup = () => {
+  const queryClient = useQueryClient();
   const [activeStep, setActiveStep] = useState(1);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [showOtp, setShowOtp] = useState(false);
@@ -67,6 +68,8 @@ const Signup = () => {
       return response.data;
     },
     onSuccess: () => {
+      // The seller is now signed in; drop any cached "not signed in" answer.
+      queryClient.removeQueries({ queryKey: ["seller"] });
       setActiveStep(2);
     },
   });
