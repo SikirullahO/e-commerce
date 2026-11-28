@@ -8,11 +8,14 @@ import {
 } from "@packages/error-handler";
 import {
   confirmPayment,
+  findOrderSplitParts,
   findPaymentByReference,
   markPaymentFailed,
   setPaymentAuthorizationUrl,
+  setPaymentSplit,
   startPayment,
 } from "@packages/db/repositories/payments";
+import { buildPaymentSplit } from "@packages/payments/split";
 import { findUserOrder } from "@packages/db/repositories/orders";
 import {
   initializeTransaction,
@@ -45,6 +48,13 @@ export const payOrder = async (req: Request, res: Response, next: NextFunction) 
     if (started.status === "not_payable") throw new ConflictError(started.reason);
 
     try {
+      // Sellers with a connected bank are paid their share directly by Paystack.
+      const split = buildPaymentSplit(
+        started.payment.amountMinor,
+        await findOrderSplitParts(req.params.orderId),
+      );
+      await setPaymentSplit(reference, split.record);
+
       const { authorizationUrl } = await initializeTransaction({
         email: started.buyerEmail,
         amountMinor: started.payment.amountMinor,
@@ -52,12 +62,15 @@ export const payOrder = async (req: Request, res: Response, next: NextFunction) 
         reference,
         callbackUrl: callbackUrl(),
         metadata: { orderId: req.params.orderId, orderNumber: started.orderNumber },
+        split: split.paystack,
       });
       await setPaymentAuthorizationUrl(reference, authorizationUrl);
       return res.status(201).json({ success: true, reference, authorizationUrl });
     } catch (error) {
+      // The payment was never started at Paystack, so it must not stay "initialized".
+      const reason = error instanceof Error ? error.message : String(error);
+      await markPaymentFailed(reference, `initialize: ${reason}`);
       if (error instanceof PaystackError) {
-        await markPaymentFailed(reference, `initialize: ${error.message}`);
         console.error(`Paystack initialize failed for ${reference}:`, error.message);
         throw new ServiceUnavailableError("Payment could not be started. Please try again.");
       }
