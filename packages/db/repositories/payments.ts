@@ -1,4 +1,4 @@
-import { queryOne, Queryable, withTransaction } from "../index";
+import { query, queryOne, Queryable, withTransaction } from "../index";
 
 export type PaymentStatus = "initialized" | "succeeded" | "failed" | "abandoned";
 
@@ -233,3 +233,31 @@ export const findPaymentByReference = (reference: string, db?: Queryable) =>
     [reference],
     db,
   );
+
+export interface SplitPartRow {
+  shopOrderId: string;
+  sellerPayoutMinor: number;
+  subaccountCode: string | null;
+}
+
+/** Each shop's part of an order with its seller's Paystack subaccount, if connected. */
+export const findOrderSplitParts = (orderId: string, db?: Queryable) =>
+  query<SplitPartRow>(
+    `SELECT so.id AS "shopOrderId", so.seller_payout_minor::float8 AS "sellerPayoutMinor",
+            spa.paystack_subaccount_code AS "subaccountCode"
+     FROM shop_orders so
+     JOIN shops s ON s.id = so.shop_id
+     LEFT JOIN seller_payout_accounts spa ON spa.seller_id = s.seller_id
+     WHERE so.order_id = $1
+     ORDER BY so.id`,
+    [orderId],
+    db,
+  );
+
+/** Records how the payment was split, for reconciling seller payouts. */
+export const setPaymentSplit = async (reference: string, split: unknown, db?: Queryable) => {
+  await query("UPDATE payments SET split = $2::jsonb WHERE reference = $1", [
+    reference,
+    JSON.stringify(split),
+  ], db);
+};

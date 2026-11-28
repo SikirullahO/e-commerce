@@ -6,7 +6,14 @@ import { createProduct } from "./products";
 import { addToCart } from "./cart";
 import { createUserAddress } from "./addresses";
 import { expireUnpaidOrders, findUserOrder, placeOrder } from "./orders";
-import { confirmPayment, findPaymentByReference, startPayment } from "./payments";
+import {
+  confirmPayment,
+  findOrderSplitParts,
+  findPaymentByReference,
+  setPaymentSplit,
+  startPayment,
+} from "./payments";
+import { savePayoutAccount } from "./payout-accounts";
 
 beforeEach(resetTables);
 afterAll(closePool);
@@ -219,5 +226,39 @@ describe("confirmPayment", () => {
 
   it("ignores unknown references", async () => {
     expect(await confirmPayment("nope", success(100))).toBe("unknown_reference");
+  });
+});
+
+describe("payment splits", () => {
+  it("finds each shop's payout and connected subaccount, and records the split", async () => {
+    const { user, order } = await unpaidOrder();
+    const [part] = await findOrderSplitParts(order.id);
+    expect(part).toEqual({
+      shopOrderId: order.shopOrders[0].id,
+      sellerPayoutMinor: order.shopOrders[0].sellerPayoutMinor,
+      subaccountCode: null,
+    });
+
+    const [{ sellerId }] = await query<{ sellerId: string }>(
+      `SELECT s.seller_id AS "sellerId" FROM shops s JOIN shop_orders so ON so.shop_id = s.id
+       WHERE so.order_id = $1`,
+      [order.id],
+    );
+    await savePayoutAccount({
+      sellerId,
+      bankCode: "057",
+      bankName: "Zenith Bank",
+      accountName: "S",
+      accountNumberLast4: "1234",
+      paystackSubaccountCode: "ACCT_test",
+    });
+    expect((await findOrderSplitParts(order.id))[0].subaccountCode).toBe("ACCT_test");
+
+    await startPayment(order.id, user.id, "ref-split");
+    await setPaymentSplit("ref-split", { platformMinor: 1 });
+    const [row] = await query<{ split: unknown }>("SELECT split FROM payments WHERE reference = $1", [
+      "ref-split",
+    ]);
+    expect(row.split).toEqual({ platformMinor: 1 });
   });
 });
