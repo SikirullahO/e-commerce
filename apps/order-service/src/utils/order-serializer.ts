@@ -24,6 +24,7 @@ const toApiShopOrder = (shopOrder: ShopOrder, currency: string) => ({
     unitPrice: money(item.unitPriceMinor, currency),
     lineTotal: money(item.lineTotalMinor, currency),
   })),
+  statusHistory: shopOrder.statusHistory,
 });
 
 /** Buyer-facing order. Commission and payout figures are not exposed. */
