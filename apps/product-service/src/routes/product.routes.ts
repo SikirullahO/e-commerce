@@ -12,7 +12,6 @@ import {
   getProductDetails,
   getProductFilters,
   getShopProducts,
-  getStripeAccount,
   restoreProduct,
   searchProducts,
   uploadProductImage,
@@ -35,7 +34,6 @@ router.post("/create-product", isSellerAuthenticated, createProduct);
 router.get("/get-shop-products", isSellerAuthenticated, getShopProducts);
 router.delete("/delete-product/:productId", isSellerAuthenticated, deleteProduct);
 router.put("/restore-product/:productId", isSellerAuthenticated, restoreProduct);
-router.get("/get-stripe-account", isSellerAuthenticated, getStripeAccount);
 router.get("/get-all-products", getAllProducts);
 router.get("/products", browseProducts);
 router.get("/product-filters", getProductFilters);

@@ -34,7 +34,6 @@ import { getSiteConfig } from "@packages/db/repositories/site-config";
 import type { AuthenticatedSeller } from "@packages/middleware/types";
 import { isUuid } from "@packages/utils/ids";
 import { Request, Response, NextFunction } from "express";
-import Stripe from "stripe";
 import { DEFAULT_CURRENCY, fromMinorUnits } from "@packages/utils/money";
 import {
   parseBrowseQuery,
@@ -49,10 +48,6 @@ import {
   toApiProduct,
   toApiSearchResult,
 } from "../utils/serializers";
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: "2026-02-25.clover",
-});
 
 const PRODUCT_DELETION_GRACE_MS = 24 * 60 * 60 * 1000;
 const UNATTACHED_UPLOAD_TTL_SECONDS = 24 * 60 * 60;
@@ -338,38 +333,6 @@ export const restoreProduct = async (
     return res
       .status(200)
       .json({ success: true, message: "Product restored successfully." });
-  } catch (error) {
-    return next(error);
-  }
-};
-
-// get seller stripe information
-export const getStripeAccount = async (
-  req: Request,
-  res: Response,
-  next: NextFunction,
-) => {
-  try {
-    const seller = requireSeller(req);
-
-    if (!seller.stripeAccountId) {
-      return res.status(200).json({
-        success: true,
-        connected: false,
-        message: "Stripe account not linked.",
-      });
-    }
-
-    const stripeAccount = await stripe.accounts.retrieve(seller.stripeAccountId);
-
-    return res.status(200).json({
-      success: true,
-      connected: true,
-      stripeId: seller.stripeAccountId,
-      chargesEnabled: stripeAccount.charges_enabled,
-      payoutsEnabled: stripeAccount.payouts_enabled,
-      detailsSubmitted: stripeAccount.details_submitted,
-    });
   } catch (error) {
     return next(error);
   }
