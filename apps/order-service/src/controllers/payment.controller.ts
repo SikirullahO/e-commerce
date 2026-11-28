@@ -47,6 +47,7 @@ export const payOrder = async (req: Request, res: Response, next: NextFunction) 
     if (started.status === "not_found") throw new NotFoundError("Order not found.");
     if (started.status === "not_payable") throw new ConflictError(started.reason);
 
+    let authorizationUrl: string;
     try {
       // Sellers with a connected bank are paid their share directly by Paystack.
       const split = buildPaymentSplit(
@@ -55,7 +56,7 @@ export const payOrder = async (req: Request, res: Response, next: NextFunction) 
       );
       await setPaymentSplit(reference, split.record);
 
-      const { authorizationUrl } = await initializeTransaction({
+      ({ authorizationUrl } = await initializeTransaction({
         email: started.buyerEmail,
         amountMinor: started.payment.amountMinor,
         currency: started.payment.currency,
@@ -63,19 +64,25 @@ export const payOrder = async (req: Request, res: Response, next: NextFunction) 
         callbackUrl: callbackUrl(),
         metadata: { orderId: req.params.orderId, orderNumber: started.orderNumber },
         split: split.paystack,
-      });
-      await setPaymentAuthorizationUrl(reference, authorizationUrl);
-      return res.status(201).json({ success: true, reference, authorizationUrl });
+      }));
     } catch (error) {
       // The payment was never started at Paystack, so it must not stay "initialized".
       const reason = error instanceof Error ? error.message : String(error);
-      await markPaymentFailed(reference, `initialize: ${reason}`);
+      try {
+        await markPaymentFailed(reference, `initialize: ${reason}`);
+      } catch (markError) {
+        console.error(`Could not mark payment ${reference} as failed:`, markError);
+      }
       if (error instanceof PaystackError) {
         console.error(`Paystack initialize failed for ${reference}:`, error.message);
         throw new ServiceUnavailableError("Payment could not be started. Please try again.");
       }
       throw error;
     }
+
+    // Started at Paystack: from here the payment is settled by verify or the webhook.
+    await setPaymentAuthorizationUrl(reference, authorizationUrl);
+    return res.status(201).json({ success: true, reference, authorizationUrl });
   } catch (error) {
     return next(error);
   }
