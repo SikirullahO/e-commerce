@@ -33,6 +33,10 @@ describe("parseReviewInput", () => {
     [{ rating: 6 }, "Choose a rating from 1 to 5 stars."],
     [{ rating: 4.5 }, "Choose a rating from 1 to 5 stars."],
     [{ rating: "five" }, "Choose a rating from 1 to 5 stars."],
+    [{ rating: true }, "Choose a rating from 1 to 5 stars."],
+    [{ rating: [5] }, "Choose a rating from 1 to 5 stars."],
+    [{ rating: " 5 " }, "Choose a rating from 1 to 5 stars."],
+    [{ rating: "6" }, "Choose a rating from 1 to 5 stars."],
     [{ rating: 4, review: 42 }, "The review must be text."],
     [{ rating: 4, review: "x".repeat(2001) }, "Reviews can be at most 2000 characters."],
   ])("rejects case %#", (body, message) => {

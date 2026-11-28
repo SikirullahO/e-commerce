@@ -12,7 +12,10 @@ const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B-\u001F\u007F]/g;
  */
 export const parseReviewInput = (body: unknown): ReviewInput => {
   const input = (body ?? {}) as Record<string, unknown>;
-  const rating = Number(input.rating);
+  // Only a whole number, or its exact text (as a form may send it), counts.
+  const raw = input.rating;
+  const rating =
+    typeof raw === "number" ? raw : typeof raw === "string" && /^[1-5]$/.test(raw) ? Number(raw) : NaN;
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
     throw new ValidationError("Choose a rating from 1 to 5 stars.");
   }
