@@ -112,7 +112,7 @@ const Header = () => {
                 >
                   <ProfileIcon />
                 </Link>
-                <Link href={"/account"} aria-label="My account">
+                <Link href={"/profile"} aria-label="My account">
                   <span className="block font-medium">Hello,</span>
                   <span className="font-semibold">
                     {user?.name?.split(" ")[0]}

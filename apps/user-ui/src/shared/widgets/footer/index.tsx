@@ -16,8 +16,8 @@ const COLUMNS = [
   {
     title: "My account",
     links: [
-      { label: "Account", href: "/account" },
-      { label: "My orders", href: "/orders" },
+      { label: "Account", href: "/profile" },
+      { label: "My orders", href: "/profile?tab=orders" },
       { label: "Wishlist", href: "/wishlist" },
       { label: "Cart", href: "/cart" },
     ],

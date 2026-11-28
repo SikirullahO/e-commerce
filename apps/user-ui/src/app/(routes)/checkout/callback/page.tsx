@@ -92,7 +92,7 @@ const PaymentResult = () => {
         <p className="mb-4">
           {result.message} If you were charged, your order will update shortly.
         </p>
-        <Link href="/orders" className="text-blue-600 underline">
+        <Link href="/profile?tab=orders" className="text-blue-600 underline">
           Go to my orders
         </Link>
       </div>
@@ -112,7 +112,7 @@ const PaymentResult = () => {
           View order {result.order.orderNumber}
         </Link>
       ) : (
-        <Link href="/orders" className="text-blue-600 underline">
+        <Link href="/profile?tab=orders" className="text-blue-600 underline">
           Go to my orders
         </Link>
       )}
