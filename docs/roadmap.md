@@ -1,0 +1,70 @@
+# Ebuy development checklist
+
+The working order agreed with the project owner. Requirements for the AI
+agents are in [agentic-ai-specification.md](agentic-ai-specification.md);
+each item below notes the specification section it covers.
+
+Workflow (specification §2): one feature at a time. For each feature: explain
+it, implement it, run tests, type checks and builds, verify it in the running
+app, review security, report the results and the commits, then wait for the
+owner's approval before starting the next feature.
+
+Legend: `[x]` done · `[~]` partly done · `[ ]` not started
+
+## Done
+
+- [x] Audit, plan and stabilisation of the existing project
+- [x] Nx removed; npm workspaces; PostgreSQL with plain parameterised SQL (§21)
+- [x] Buyer and seller sign-up with email codes, login, password reset (§3, §4, §11)
+- [x] Admin login (accounts created with `npm run admin:create`) (§5)
+- [x] Addresses, cart, checkout with idempotency keys and stock reservation (§6, §23)
+- [x] Paystack sandbox payments verified server-side and by webhook; refund queue (§6, §14)
+- [x] Storefront browsing: All Products, Offers, All Shops, shop pages, follow (§3)
+- [x] Buyer profile: order counts, order history, change password (§3)
+- [x] Order tracking: Ordered → Packed → Shipped → Out for delivery → Delivered (§3)
+- [x] Seller dashboard: sales, earnings, revenue chart, order progress (§4)
+- [x] Seller shop profile, cover and logo, settings, delete with 30-day restore (§4)
+- [x] Seller bank accounts through Paystack subaccounts; split payments (§4, §14)
+- [x] Events (limited-time offers) charged consistently in cart and checkout (§4, §6)
+- [x] Low-stock threshold (§4)
+
+## Next, in order
+
+1. [ ] Product and shop reviews and ratings, verified buyers only (§3, §4)
+2. [ ] Notifications for buyers and sellers (§3, §4)
+3. [ ] Admin app (§5)
+   - [ ] Granular admin roles and permissions (admins currently have one level) (§5, §11)
+   - [ ] Platform stats, order oversight, refund queue screen
+   - [ ] Seller verification and suspension, product moderation, category management
+   - [ ] Marking manual seller payouts as paid; payout and transaction history (§4)
+   - [ ] Audit log access (§5, §26)
+4. [ ] Buyer–seller chat (human first) (§3)
+5. [ ] Cancellation and return requests; disputes (§3, §5)
+6. [ ] Provider-independent payment interface, keeping Paystack as the first provider (§6)
+7. [ ] Recommendation system from real browsing and purchase data (§7)
+
+## AI agents (specification Part 10, phases 5–10)
+
+8. [ ] Agent infrastructure: bounded runtime, typed tool registry, budgets, audit trail,
+       policy enforcement in backend code, mock-model tests (§9, §10, §22, §24)
+9. [ ] Human-in-the-loop approvals: requests bound to exact parameters, policies,
+       revalidation before execution (§15, §16)
+10. [ ] Customer agent: read-only shopping help first, then cart help with confirmation (§8A)
+11. [ ] Seller agent: analytics, listing help, inventory suggestions, approved changes (§8B)
+12. [ ] Administrator agent: analytics and monitoring, prepared actions for human review (§8C)
+13. [ ] Approval dashboard in the admin app (§17)
+14. [ ] Agent evaluation suite and observability: traces, cost, security alerts (§25, §26)
+15. [ ] Controlled multi-agent workflows, only after the above is tested (§10 phase 10)
+
+## Later
+
+16. [ ] Custom shop domains
+17. [ ] Shipping providers and real delivery rates (currently ₦1,500 per shop)
+18. [ ] Refresh token rotation and signing out other devices (§11)
+19. [ ] Production readiness: deployment, secrets, HTTPS, Paystack live keys and webhook,
+        CI checks, monitoring, backups, security and load testing (§11 phase 11, Part 11)
+
+## Known leftovers
+
+- [ ] Storefront header is too wide on phones
+- [ ] Create Product, Orders and Discount Codes pages still use the older seller style
