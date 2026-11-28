@@ -59,15 +59,22 @@ const requireSeller = (req: Request): AuthenticatedSeller => {
   return req.seller;
 };
 
-const requireShopId = (req: Request): string => {
+/** The seller's shop id, for reading; also allowed while the shop is closed. */
+const requireOwnShopId = (req: Request): string => {
   const seller = requireSeller(req);
   if (!seller.shop) {
     throw new ForbiddenError("Please create your shop first.");
   }
-  if (seller.shop.closedAt) {
+  return seller.shop.id;
+};
+
+/** The seller's shop id, for changes; refused while the shop is closed. */
+const requireShopId = (req: Request): string => {
+  const shopId = requireOwnShopId(req);
+  if (req.seller?.shop?.closedAt) {
     throw new ForbiddenError("Your shop is closed. Restore it in Settings to make changes.");
   }
-  return seller.shop.id;
+  return shopId;
 };
 
 const uploadOwnerKey = (fileId: string) => `product_upload:${fileId}`;
@@ -278,7 +285,7 @@ export const getShopProducts = async (
   next: NextFunction,
 ) => {
   try {
-    const shopId = requireShopId(req);
+    const shopId = requireOwnShopId(req);
     const products = await listShopProducts(shopId);
     return res.status(200).json({ success: true, products: products.map(toApiProduct) });
   } catch (error) {
