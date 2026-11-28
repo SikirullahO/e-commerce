@@ -24,8 +24,8 @@ The frontends call the gateway only (`NEXT_PUBLIC_SERVER_URI`).
 
 - Node.js 22.12 or newer
 - npm 11 (the lockfile is maintained with npm 11; `npm install -g npm@11`)
-- Docker, for the local PostgreSQL and Redis in `docker-compose.yml`
-- Access to Kafka, SMTP, ImageKit and Stripe (see `.env.example`)
+- Docker, for the local PostgreSQL, Redis and Mailpit in `docker-compose.yml`
+- An ImageKit account and Paystack test keys (see `.env.example`); Kafka is optional
 
 ## Getting started
 
@@ -34,7 +34,7 @@ npm install
 cp .env.example .env                 # fill in real values
 cp apps/user-ui/.env.example apps/user-ui/.env
 cp apps/seller-ui/.env.example apps/seller-ui/.env
-docker compose up -d                 # PostgreSQL on 55432, Redis on 56379
+docker compose up -d                 # PostgreSQL 55432, Redis 56379, Mailpit 51025
 npm run db:migrate                   # creates the schema
 npm run dev                          # all services and both apps
 ```
@@ -42,6 +42,9 @@ npm run dev                          # all services and both apps
 To start only one side, use `npm run dev:services` or `npm run dev:ui`. To start
 a single app, use `npm run dev -w apps/<name>`. Services rebuild and restart when their
 source changes.
+
+Emails sent in development (sign-up codes, password resets) are caught by Mailpit
+and can be read at http://localhost:58025; nothing reaches real inboxes.
 
 Never commit `.env` files; only the `.env.example` templates are tracked.
 
