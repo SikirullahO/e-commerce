@@ -161,7 +161,7 @@ export const savePayoutAccountDetails = async (
       success: true,
       account: toApiPayoutAccount(saved),
       message: connectError
-        ? `Your account was verified, but Paystack has not connected it yet (${connectError}). You can try again from your dashboard.`
+        ? `Your account was verified, but Paystack has not connected it yet (${connectError}). You can try again from the Payments page in your dashboard.`
         : "Your bank account is connected.",
     });
   } catch (error) {
