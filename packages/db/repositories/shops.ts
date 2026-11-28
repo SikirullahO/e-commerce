@@ -221,3 +221,19 @@ export const finalizeClosedShops = async (db?: Queryable) => {
   );
   return rows?.count ?? 0;
 };
+
+export interface ShopSettings {
+  lowStockThreshold: number;
+  closedAt: Date | null;
+  restoreUntil: Date | null;
+}
+
+/** Owner-only settings and closing state of a shop. */
+export const findShopSettings = (shopId: string, db?: Queryable) =>
+  queryOne<ShopSettings>(
+    `SELECT low_stock_threshold AS "lowStockThreshold", closed_at AS "closedAt",
+            restore_until AS "restoreUntil"
+     FROM shops WHERE id = $1`,
+    [shopId],
+    db,
+  );
