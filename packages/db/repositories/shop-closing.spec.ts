@@ -57,7 +57,9 @@ const setup = async () => {
 };
 
 const browseIds = async () =>
-  (await browseLiveProducts({ sort: "latest", limit: 50, offset: 0 })).items.map((p) => p.id);
+  (await browseLiveProducts({ currency: "NGN", sort: "latest", limit: 50, offset: 0 })).items.map(
+    (p) => p.id,
+  );
 
 describe("closing a shop", () => {
   it("hides the shop and its products from buyers, and restores them", async () => {
