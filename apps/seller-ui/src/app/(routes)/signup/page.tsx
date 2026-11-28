@@ -8,7 +8,7 @@ import { useForm } from "react-hook-form";
 import axios, { AxiosError } from "axios";
 import { countries } from "apps/seller-ui/src/utils/countries";
 import CreateShop from "apps/seller-ui/src/shared/modules/auth/create-shop";
-import { StripeLogo } from "apps/seller-ui/src/assets/svgs/stripe-logo";
+import ConnectBank from "apps/seller-ui/src/shared/modules/auth/connect-bank";
 
 const Signup = () => {
   const [activeStep, setActiveStep] = useState(1);
@@ -99,22 +99,6 @@ const Signup = () => {
   const resendOtp = () => {
     if (sellerData) {
       signupMutation.mutate(sellerData);
-    }
-  };
-
-  const connectStripe = async () => {
-    try {
-      const response = await axios.post(
-        `${process.env.NEXT_PUBLIC_SERVER_URI}/api/create-stripe-link`,
-        {},
-        { withCredentials: true },
-      );
-
-      if (response.data.url) {
-        window.location.href = response.data.url;
-      }
-    } catch (error) {
-      console.log("Stripe Connection Error:", error);
     }
   };
 
@@ -327,18 +311,7 @@ const Signup = () => {
         {activeStep == 2 && (
           <CreateShop setActiveStep={setActiveStep} />
         )}
-        {activeStep == 3 && (
-          <div className="text-center">
-            <h3 className="text-2xl font-semibold">Withdraw Method</h3>
-            <br />
-            <button
-              className="w-full m-auto flex items-center justify-center gap-3 text-lg bg-[#334155] text-white py-2 rounded-lg"
-              onClick={connectStripe}
-            >
-              Connect Stripe <StripeLogo />
-            </button>
-          </div>
-        )}
+        {activeStep == 3 && <ConnectBank />}
       </div>
     </div>
   );
