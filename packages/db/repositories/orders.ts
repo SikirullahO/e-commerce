@@ -507,7 +507,7 @@ const SELLER_SHOP_ORDER_SELECT = `
   JOIN orders o ON o.id = so.order_id`;
 
 interface SellerShopOrderRow {
-  shopOrder: Omit<ShopOrder, "createdAt"> & { createdAt: string };
+  shopOrder: OrderRow["shopOrders"][number];
   orderNumber: string;
   paymentMethod: PaymentMethod;
   currency: string;
@@ -517,6 +517,7 @@ interface SellerShopOrderRow {
 const toSellerShopOrder = (row: SellerShopOrderRow): SellerShopOrder => ({
   ...row.shopOrder,
   createdAt: new Date(row.shopOrder.createdAt),
+  statusHistory: row.shopOrder.statusHistory.map((event) => ({ ...event, at: new Date(event.at) })),
   orderNumber: row.orderNumber,
   paymentMethod: row.paymentMethod,
   currency: row.currency,
