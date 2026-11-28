@@ -34,6 +34,10 @@ export interface Shop {
   coverBannerUrl: string | null;
   socialLinks: unknown[];
   rating: number;
+  lowStockThreshold: number;
+  /** Set while the shop is closed (deleted); restorable until restoreUntil. */
+  closedAt: Date | null;
+  restoreUntil: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -80,7 +84,9 @@ export const SHOP_COLUMNS = `
   id, seller_id AS "sellerId", name, bio, category, address,
   opening_hours AS "openingHours", website, avatar_url AS "avatarUrl",
   cover_banner_url AS "coverBannerUrl", social_links AS "socialLinks",
-  rating::float8 AS rating, created_at AS "createdAt", updated_at AS "updatedAt"`;
+  rating::float8 AS rating, low_stock_threshold AS "lowStockThreshold",
+  closed_at AS "closedAt", restore_until AS "restoreUntil",
+  created_at AS "createdAt", updated_at AS "updatedAt"`;
 
 const rethrowEmailTaken = (error: unknown): never => {
   if (isPgError(error, PG_ERROR.UNIQUE_VIOLATION)) throw new EmailTakenError();
@@ -144,9 +150,11 @@ const SELLER_WITH_SHOP_QUERY = `
   FROM sellers s`;
 
 interface SellerWithShopRow extends Seller {
-  shop: (Omit<Shop, "createdAt" | "updatedAt"> & {
+  shop: (Omit<Shop, "createdAt" | "updatedAt" | "closedAt" | "restoreUntil"> & {
     createdAt: string;
     updatedAt: string;
+    closedAt: string | null;
+    restoreUntil: string | null;
   }) | null;
 }
 
@@ -157,6 +165,8 @@ const toSellerWithShop = (row: SellerWithShopRow): SellerWithShop => ({
         ...row.shop,
         createdAt: new Date(row.shop.createdAt),
         updatedAt: new Date(row.shop.updatedAt),
+        closedAt: row.shop.closedAt ? new Date(row.shop.closedAt) : null,
+        restoreUntil: row.shop.restoreUntil ? new Date(row.shop.restoreUntil) : null,
       }
     : null,
 });
