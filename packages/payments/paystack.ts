@@ -192,7 +192,11 @@ export interface SubaccountInput {
   businessName: string;
   bankCode: string;
   accountNumber: string;
-  /** The platform's share of each split payment, as a percentage (5 = 5%). */
+  /**
+   * Required by Paystack when creating a subaccount (5 = 5%). Payments here
+   * send a dynamic split with each seller's exact payout, which takes
+   * precedence, so this is only a default.
+   */
   percentageCharge: number;
 }
 
