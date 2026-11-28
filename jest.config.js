@@ -6,5 +6,6 @@ module.exports = {
     "<rootDir>/apps/kafka-service/jest.config.cjs",
     "<rootDir>/apps/order-service/jest.config.cjs",
     "<rootDir>/packages/jest.config.cjs",
+    "<rootDir>/apps/user-ui/jest.config.cjs",
   ],
 };
