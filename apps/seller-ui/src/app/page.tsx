@@ -1,7 +1,6 @@
-import React from "react";
+import { redirect } from "next/navigation";
 
-const Page = () => {
-  return <div>Page</div>;
-};
+/** The seller centre starts at the dashboard, which sends visitors to login. */
+const Home = () => redirect("/dashboard");
 
-export default Page;
+export default Home;
