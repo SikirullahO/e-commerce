@@ -42,6 +42,9 @@ const OrderDetails = () => {
     queryKey: ["order", orderId],
     queryFn: () => fetchOrder(orderId),
     enabled: Boolean(user && orderId),
+    // A missing order will not appear on a retry; other failures might pass.
+    retry: (count, error) =>
+      (error as { response?: { status?: number } }).response?.status !== 404 && count < 2,
   });
 
   const pay = useMutation({
@@ -65,8 +68,20 @@ const OrderDetails = () => {
       setError(apiErrorMessage(err, "The order could not be cancelled.")),
   });
 
-  if (order.isLoading || userLoading) {
+  // Keep the spinner while the session loads or a sign-in redirect is pending.
+  if (order.isLoading || userLoading || !user) {
     return <Loader2 className="animate-spin m-10" aria-label="Loading order" />;
+  }
+  const loadStatus = (order.error as { response?: { status?: number } } | null)?.response?.status;
+  if (order.isError && loadStatus !== 404 && loadStatus !== 400) {
+    return (
+      <p role="alert" className="m-10 text-red-600">
+        This order could not be loaded.{" "}
+        <button type="button" onClick={() => order.refetch()} className="underline">
+          Try again
+        </button>
+      </p>
+    );
   }
   if (!order.data) {
     return (
