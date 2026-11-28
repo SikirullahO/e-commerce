@@ -67,16 +67,27 @@ export interface OrderItem {
   lineTotal: number;
 }
 
+export type ShopOrderStatus =
+  | "awaiting_payment"
+  | "processing"
+  | "packed"
+  | "shipped"
+  | "out_for_delivery"
+  | "delivered"
+  | "cancelled";
+
 export interface ShopOrder {
   id: string;
   shopId: string;
   shopName: string;
-  status: "awaiting_payment" | "processing" | "shipped" | "delivered" | "cancelled";
+  status: ShopOrderStatus;
   subtotal: number;
   shipping: number;
   discount: number;
   total: number;
   items: OrderItem[];
+  /** Every status this shop's part of the order has had, oldest first (UTC). */
+  statusHistory: { status: ShopOrderStatus; at: string }[];
 }
 
 export interface Order {
@@ -143,6 +154,9 @@ export const logout = async () => {
   await axiosInstance.post("/api/logout-user");
 };
 
+export const changePassword = async (input: { currentPassword: string; newPassword: string }) =>
+  (await axiosInstance.post<{ message: string }>("/api/change-password-user", input)).data;
+
 // -------------------------------------------------------------- orders
 
 export interface CheckoutPreview {
@@ -176,6 +190,15 @@ export const fetchOrders = async (page = 1) =>
 
 export const fetchOrder = async (orderId: string) =>
   (await axiosInstance.get<{ order: Order }>(`/order/api/orders/${orderId}`)).data.order;
+
+export interface OrderCounts {
+  total: number;
+  inProgress: number;
+  completed: number;
+}
+
+export const fetchOrderCounts = async () =>
+  (await axiosInstance.get<{ counts: OrderCounts }>("/order/api/orders/counts")).data.counts;
 
 export const cancelOrder = async (orderId: string) =>
   (await axiosInstance.post<{ order: Order }>(`/order/api/orders/${orderId}/cancel`)).data.order;
