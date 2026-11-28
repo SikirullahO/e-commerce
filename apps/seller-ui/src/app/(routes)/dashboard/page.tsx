@@ -3,9 +3,20 @@
 import Link from "next/link";
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Landmark, ListOrdered, PackagePlus, Package, TriangleAlert } from "lucide-react";
+import {
+  Banknote,
+  CheckCircle2,
+  Landmark,
+  ListOrdered,
+  PackagePlus,
+  Package,
+  ShoppingBag,
+  TriangleAlert,
+  Wallet,
+} from "lucide-react";
 import axiosInstance from "apps/seller-ui/src/utils/axiosInstance";
 import useSeller from "apps/seller-ui/src/hooks/useSeller";
+import RevenueChart, { RevenuePoint } from "apps/seller-ui/src/shared/components/revenue-chart";
 
 type OrderStatus =
   | "processing"
@@ -22,6 +33,13 @@ interface RecentOrder {
   currency: string;
   total: number;
   createdAt: string;
+}
+
+interface SellerStats {
+  currency: string;
+  months: (RevenuePoint & { orders: number })[];
+  totals: { sales: number; earnings: number; orders: number };
+  pipeline: { toPack: number; packed: number; onTheWay: number; delivered: number };
 }
 
 interface PayoutAccount {
@@ -63,7 +81,30 @@ const QUICK_LINKS = [
   { href: "/dashboard/payments", label: "Payments", icon: Landmark },
 ];
 
-/** Seller dashboard home: payout status, recent orders and shortcuts. */
+const StatCard = ({
+  label,
+  value,
+  hint,
+  icon: Icon,
+}: {
+  label: string;
+  value: string | undefined;
+  hint: string;
+  icon: typeof Wallet;
+}) => (
+  <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">
+    <div className="flex items-center justify-between">
+      <dt className="text-sm text-slate-400">{label}</dt>
+      <Icon size={20} className="text-sky-400" aria-hidden="true" />
+    </div>
+    <dd className="mt-2 text-2xl font-semibold">
+      {value ?? <span className="text-slate-600">–</span>}
+    </dd>
+    <p className="mt-1 text-xs text-slate-500">{hint}</p>
+  </div>
+);
+
+/** Seller dashboard home: sales figures, payout status, recent orders and shortcuts. */
 const DashboardPage = () => {
   const { seller } = useSeller();
   const orders = useQuery({
@@ -74,6 +115,11 @@ const DashboardPage = () => {
           params: { limit: 5 },
         })
       ).data.orders,
+  });
+  const stats = useQuery({
+    queryKey: ["seller-stats"],
+    queryFn: async () =>
+      (await axiosInstance.get<{ stats: SellerStats }>("/order/api/seller/stats")).data.stats,
   });
   const payout = useQuery({
     queryKey: ["payout-account"],
@@ -111,6 +157,83 @@ const DashboardPage = () => {
           Payouts go to {payout.data.bankName} ••••{payout.data.accountNumberLast4}
         </p>
       )}
+
+      <dl className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Sales"
+          value={stats.data && money(stats.data.totals.sales, stats.data.currency)}
+          hint="Paid and pay-on-delivery orders, shipping included"
+          icon={Banknote}
+        />
+        <StatCard
+          label="Your earnings"
+          value={stats.data && money(stats.data.totals.earnings, stats.data.currency)}
+          hint="Sales after the platform commission"
+          icon={Wallet}
+        />
+        <StatCard
+          label="Orders"
+          value={stats.data && stats.data.totals.orders.toLocaleString("en-NG")}
+          hint="Not counting cancelled or unpaid ones"
+          icon={ShoppingBag}
+        />
+        <StatCard
+          label="To pack"
+          value={stats.data && stats.data.pipeline.toPack.toLocaleString("en-NG")}
+          hint="Orders waiting for you to pack them"
+          icon={Package}
+        />
+      </dl>
+      {stats.isError && (
+        <p role="alert" className="mt-2 text-sm text-red-400">
+          Your sales figures could not be loaded.
+        </p>
+      )}
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-3">
+        <section
+          aria-labelledby="revenue-heading"
+          className="xl:col-span-2 rounded-lg border border-slate-800 bg-slate-900 p-5"
+        >
+          <h2 id="revenue-heading" className="font-semibold">Revenue</h2>
+          <p className="text-sm text-slate-400">Last 6 months</p>
+          <div className="mt-4">
+            {stats.data ? (
+              <RevenueChart points={stats.data.months} currency={stats.data.currency} />
+            ) : (
+              <div className="h-[220px] animate-pulse rounded bg-slate-800" />
+            )}
+          </div>
+        </section>
+        <section
+          aria-labelledby="pipeline-heading"
+          className="rounded-lg border border-slate-800 bg-slate-900 p-5"
+        >
+          <h2 id="pipeline-heading" className="font-semibold">Order progress</h2>
+          <p className="text-sm text-slate-400">Where your current orders are</p>
+          <dl className="mt-4 space-y-3 text-sm">
+            {(
+              [
+                ["To pack", stats.data?.pipeline.toPack, "bg-amber-400"],
+                ["Packed", stats.data?.pipeline.packed, "bg-violet-400"],
+                ["On the way", stats.data?.pipeline.onTheWay, "bg-sky-400"],
+                ["Delivered", stats.data?.pipeline.delivered, "bg-emerald-400"],
+              ] as const
+            ).map(([label, count, colour]) => (
+              <div key={label} className="flex items-center justify-between">
+                <dt className="flex items-center gap-2 text-slate-300">
+                  <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${colour}`} />
+                  {label}
+                </dt>
+                <dd className="font-semibold">{count ?? "–"}</dd>
+              </div>
+            ))}
+          </dl>
+          <Link href="/dashboard/orders" className="mt-5 inline-block text-sm text-sky-400 hover:underline">
+            Manage orders
+          </Link>
+        </section>
+      </div>
 
       <nav aria-label="Shortcuts" className="mt-6">
         <ul className="grid grid-cols-2 lg:grid-cols-4 gap-4">
