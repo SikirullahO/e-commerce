@@ -21,6 +21,11 @@ export interface OwnShop {
   followerCount: number;
   productCount: number;
   createdAt: string;
+  /** Owner-only: stock at or below this counts as running low. */
+  lowStockThreshold: number;
+  /** Set while the shop is closed (deleted); it can be restored until restoreUntil. */
+  closedAt: string | null;
+  restoreUntil: string | null;
 }
 
 export interface ShopProfileInput {
@@ -106,3 +111,17 @@ export const readImageFile = (file: File): Promise<string> =>
     reader.onerror = () => reject(new Error("The image could not be read."));
     reader.readAsDataURL(file);
   });
+
+export const saveShopSettings = async (lowStockThreshold: number) =>
+  (
+    await axiosInstance.put<{ shop: OwnShop }>("/product/api/seller/shop/settings", {
+      lowStockThreshold,
+    })
+  ).data.shop;
+
+export const closeOwnShop = async (confirmName: string) =>
+  (await axiosInstance.post<{ shop: OwnShop }>("/product/api/seller/shop/close", { confirmName }))
+    .data.shop;
+
+export const restoreOwnShop = async () =>
+  (await axiosInstance.post<{ shop: OwnShop }>("/product/api/seller/shop/restore")).data.shop;
