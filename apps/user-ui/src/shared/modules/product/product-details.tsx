@@ -5,6 +5,7 @@ import ProductImage from "apps/user-ui/src/shared/components/product-image";
 import React, { useEffect, useRef, useState } from "react";
 import { Heart, MapPin } from "lucide-react";
 import Ratings from "apps/user-ui/src/shared/components/ratings";
+import ReviewsSection from "apps/user-ui/src/shared/modules/reviews/reviews-section";
 import { CartIcon } from "apps/user-ui/src/assets/svgs/cart-icon";
 import useUser from "apps/user-ui/src/hooks/useUser";
 import useLocationTracking from "apps/user-ui/src/hooks/useLocationTracking";
@@ -38,6 +39,7 @@ export type ProductDetailsData = {
   currency?: string;
   regular_price: number;
   ratings?: number | null;
+  reviewCount?: number;
   warranty?: string | null;
   cashOnDelivery?: string | null;
   custom_specifications?: ProductSpecification[] | null;
@@ -129,8 +131,11 @@ const ProductDetails = ({ product }: { product: ProductDetailsData }) => {
           <h1 className="text-2xl md:text-3xl font-semibold text-gray-900">
             {product.title}
           </h1>
-          <div className="mt-2">
+          <div className="mt-2 flex items-center gap-3">
             <Ratings rating={product.ratings} size={18} showValue />
+            <a href="#reviews" className="text-sm text-gray-500 hover:underline">
+              {product.reviewCount ?? 0} {(product.reviewCount ?? 0) === 1 ? "review" : "reviews"}
+            </a>
           </div>
           <p className="mt-3 text-gray-700 whitespace-pre-wrap">
             {product.short_description}
@@ -307,6 +312,14 @@ const ProductDetails = ({ product }: { product: ProductDetailsData }) => {
             </tbody>
           </table>
         )}
+      </div>
+
+      <div className="w-[95%] md:w-[85%] mx-auto bg-white rounded-lg p-4 md:p-8 mt-6">
+        <ReviewsSection
+          target={{ kind: "product", id: product.id }}
+          rating={product.ratings ?? 0}
+          reviewCount={product.reviewCount ?? 0}
+        />
       </div>
     </div>
   );
