@@ -11,6 +11,7 @@ import {
 } from "apps/user-ui/src/api/catalog";
 import ProductCard from "apps/user-ui/src/shared/components/cards/product-card";
 import { colorName, swatchColor } from "apps/user-ui/src/utils/colors";
+import useHydrated from "apps/user-ui/src/hooks/useHydrated";
 
 const PAGE_SIZE = 12;
 
@@ -55,6 +56,10 @@ const ProductBrowser = ({ title, offersOnly = false }: ProductBrowserProps) => {
   apiQuery.set("limit", String(PAGE_SIZE));
   if (offersOnly) apiQuery.set("offers", "true");
   const apiQueryString = apiQuery.toString();
+
+  // Queries may already be cached by other components (the header loads the
+  // categories), so only use their data once hydration has finished.
+  const hydrated = useHydrated();
 
   const products = useQuery({
     queryKey: ["browse-products", apiQueryString],
@@ -115,7 +120,9 @@ const ProductBrowser = ({ title, offersOnly = false }: ProductBrowserProps) => {
       ["category", "color", "size", "minPrice", "maxPrice"].forEach((key) => params.delete(key));
     });
 
-  const data = products.data;
+  const data = hydrated ? products.data : undefined;
+  const filterOptions = hydrated ? filters.data : undefined;
+  const categoryList = hydrated ? categories.data?.categories : undefined;
   const errorMessage =
     (products.error as { response?: { data?: { message?: string } } } | null)?.response?.data
       ?.message ?? "Products could not be loaded. Please try again.";
@@ -155,7 +162,7 @@ const ProductBrowser = ({ title, offersOnly = false }: ProductBrowserProps) => {
                 <input
                   id="max-price"
                   inputMode="decimal"
-                  placeholder={filters.data?.maxPrice ? String(Math.ceil(filters.data.maxPrice)) : "Max"}
+                  placeholder={filterOptions?.maxPrice ? String(Math.ceil(filterOptions.maxPrice)) : "Max"}
                   value={priceDraft.max}
                   onChange={(event) => setPriceDraft((draft) => ({ ...draft, max: event.target.value }))}
                   className="w-full border rounded px-2 py-1"
@@ -171,11 +178,11 @@ const ProductBrowser = ({ title, offersOnly = false }: ProductBrowserProps) => {
 
             <fieldset>
               <legend className="font-semibold text-lg border-b pb-2 mb-3 w-full">Categories</legend>
-              {categories.isError && (
+              {hydrated && categories.isError && (
                 <p className="text-sm text-red-600">Categories could not be loaded.</p>
               )}
               <ul className="space-y-2">
-                {categories.data?.categories.map((category) => (
+                {categoryList?.map((category) => (
                   <li key={category}>
                     <label className="flex items-center gap-2 cursor-pointer text-sm">
                       <input
@@ -190,11 +197,11 @@ const ProductBrowser = ({ title, offersOnly = false }: ProductBrowserProps) => {
               </ul>
             </fieldset>
 
-            {(filters.data?.colors.length ?? 0) > 0 && (
+            {filterOptions && filterOptions.colors.length > 0 && (
               <fieldset>
                 <legend className="font-semibold text-lg border-b pb-2 mb-3 w-full">Colour</legend>
                 <ul className="space-y-2">
-                  {filters.data!.colors.map((color) => (
+                  {filterOptions.colors.map((color) => (
                     <li key={color}>
                       <label className="flex items-center gap-2 cursor-pointer text-sm">
                         <input
@@ -215,11 +222,11 @@ const ProductBrowser = ({ title, offersOnly = false }: ProductBrowserProps) => {
               </fieldset>
             )}
 
-            {(filters.data?.sizes.length ?? 0) > 0 && (
+            {filterOptions && filterOptions.sizes.length > 0 && (
               <fieldset>
                 <legend className="font-semibold text-lg border-b pb-2 mb-3 w-full">Size</legend>
                 <div className="flex flex-wrap gap-2">
-                  {filters.data!.sizes.map((size) => {
+                  {filterOptions.sizes.map((size) => {
                     const active = selected("size").includes(size);
                     return (
                       <button
@@ -272,7 +279,7 @@ const ProductBrowser = ({ title, offersOnly = false }: ProductBrowserProps) => {
               </label>
             </div>
 
-            {products.isError ? (
+            {hydrated && products.isError ? (
               <p role="alert" className="bg-white rounded p-6 text-red-600">
                 {errorMessage}
               </p>
