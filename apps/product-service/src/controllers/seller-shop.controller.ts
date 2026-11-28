@@ -1,8 +1,21 @@
 import { NextFunction, Request, Response } from "express";
 import imagekit from "@packages/libs/imagekit";
-import { AuthError, ForbiddenError, NotFoundError } from "@packages/error-handler";
+import {
+  AuthError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "@packages/error-handler";
 import { findShopForOwner } from "@packages/db/repositories/shop-directory";
-import { setShopImage, updateShopProfile } from "@packages/db/repositories/shops";
+import {
+  closeShop,
+  findShopSettings,
+  restoreShop,
+  setLowStockThreshold,
+  setShopImage,
+  updateShopProfile,
+} from "@packages/db/repositories/shops";
 import { parseImageDataUrl } from "../utils/product.validation";
 import { parseShopImageKind, parseShopProfileInput } from "../utils/shop-profile.validation";
 import { toApiShop } from "./shop.controller";
@@ -14,10 +27,24 @@ const requireOwnShopId = (req: Request): string => {
   return req.seller.shop.id;
 };
 
+/** Restore window after a seller deletes their shop. */
+export const SHOP_RESTORE_DAYS = 30;
+const MAX_LOW_STOCK_THRESHOLD = 100_000;
+
+/** Like requireOwnShopId, but refuses changes while the shop is closed. */
+const requireOpenOwnShopId = (req: Request): string => {
+  const shopId = requireOwnShopId(req);
+  if (req.seller?.shop?.closedAt) {
+    throw new ForbiddenError("Your shop is closed. Restore it in Settings to make changes.");
+  }
+  return shopId;
+};
+
+/** The shop as buyers see it, plus the owner-only settings and closing state. */
 const loadShop = async (shopId: string) => {
-  const shop = await findShopForOwner(shopId);
-  if (!shop) throw new NotFoundError("Shop not found.");
-  return toApiShop(shop);
+  const [shop, settings] = await Promise.all([findShopForOwner(shopId), findShopSettings(shopId)]);
+  if (!shop || !settings) throw new NotFoundError("Shop not found.");
+  return { ...toApiShop(shop), ...settings };
 };
 
 // the seller's own shop, as buyers see it
@@ -32,7 +59,7 @@ export const getOwnShop = async (req: Request, res: Response, next: NextFunction
 // edit shop profile
 export const updateOwnShop = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const shopId = requireOwnShopId(req);
+    const shopId = requireOpenOwnShopId(req);
     const input = parseShopProfileInput(req.body);
     if (!(await updateShopProfile(shopId, input))) throw new NotFoundError("Shop not found.");
     return res.status(200).json({ success: true, shop: await loadShop(shopId) });
@@ -53,7 +80,7 @@ const deleteStoredImage = async (fileId: string, reason: string) => {
 // upload a new avatar or cover image
 export const uploadOwnShopImage = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const shopId = requireOwnShopId(req);
+    const shopId = requireOpenOwnShopId(req);
     const kind = parseShopImageKind(req.params.kind);
     const { base64, extension } = parseImageDataUrl(req.body.image);
 
@@ -76,6 +103,61 @@ export const uploadOwnShopImage = async (req: Request, res: Response, next: Next
     }
     if (result.previousFileId) await deleteStoredImage(result.previousFileId, "replaced shop");
 
+    return res.status(200).json({ success: true, shop: await loadShop(shopId) });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// settings: low-stock alert threshold
+export const updateOwnShopSettings = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const shopId = requireOpenOwnShopId(req);
+    const threshold = Number(req.body?.lowStockThreshold);
+    if (!Number.isInteger(threshold) || threshold < 0 || threshold > MAX_LOW_STOCK_THRESHOLD) {
+      throw new ValidationError(
+        `The low-stock threshold must be a whole number from 0 to ${MAX_LOW_STOCK_THRESHOLD}.`,
+      );
+    }
+    if (!(await setLowStockThreshold(shopId, threshold))) throw new NotFoundError("Shop not found.");
+    return res.status(200).json({ success: true, shop: await loadShop(shopId) });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// delete (close) the shop; it can be restored for SHOP_RESTORE_DAYS
+export const closeOwnShop = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const shopId = requireOwnShopId(req);
+    const confirmName = typeof req.body?.confirmName === "string" ? req.body.confirmName.trim() : "";
+    if (confirmName !== req.seller?.shop?.name.trim()) {
+      throw new ValidationError("Type your shop name exactly to confirm.");
+    }
+    const result = await closeShop(shopId, SHOP_RESTORE_DAYS);
+    if (result.status === "not_found") throw new NotFoundError("Shop not found.");
+    if (result.status === "already_closed") throw new ConflictError("Your shop is already closed.");
+    if (result.status === "has_open_orders") {
+      throw new ConflictError(
+        "Finish or cancel your open orders before deleting your shop. Buyers are waiting on them.",
+      );
+    }
+    return res.status(200).json({ success: true, shop: await loadShop(shopId) });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// restore a closed shop within its restore window
+export const restoreOwnShop = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const shopId = requireOwnShopId(req);
+    const result = await restoreShop(shopId);
+    if (result.status === "not_found") throw new NotFoundError("Shop not found.");
+    if (result.status === "not_closed") throw new ConflictError("Your shop is open.");
+    if (result.status === "window_passed") {
+      throw new ConflictError("The restore period has ended, so this shop can no longer be restored.");
+    }
     return res.status(200).json({ success: true, shop: await loadShop(shopId) });
   } catch (error) {
     return next(error);
