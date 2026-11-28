@@ -236,6 +236,16 @@ const loadPlanLines = (userId: string, db: Queryable) =>
 
 /** Cart lines with the product rows locked, in a fixed order to avoid deadlocks. */
 const lockCartProducts = async (client: PoolClient, userId: string) => {
+  // Share-lock the shops first: closing a shop takes an update lock on its
+  // row, so a checkout and a closure cannot both see the shop as open.
+  await client.query(
+    `SELECT s.id FROM shops s
+     WHERE s.id IN (SELECT p.shop_id FROM cart_items c JOIN products p ON p.id = c.product_id
+                    WHERE c.user_id = $1)
+     ORDER BY s.id
+     FOR SHARE OF s`,
+    [userId],
+  );
   await client.query(
     `SELECT p.id FROM products p
      WHERE p.id IN (SELECT product_id FROM cart_items WHERE user_id = $1)
