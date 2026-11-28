@@ -16,8 +16,8 @@ const attemptsKey = (userId: string) => `password_change_failures:${userId}`;
 
 /**
  * Changes a signed-in buyer's password after checking the current one.
- * Repeated wrong current passwords lock the form for 15 minutes, so a
- * session left open cannot be used to guess the password.
+ * More than five tries with a wrong current password within 15 minutes are
+ * refused, so a session left open cannot be used to guess the password.
  */
 export const changeUserPassword = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -30,9 +30,17 @@ export const changeUserPassword = async (req: Request, res: Response, next: Next
     }
     const nextPassword = validatePassword(newPassword);
 
+    // Count the attempt before checking it, in one step, so requests sent in
+    // parallel cannot all pass the limit. The window starts at the first try.
     const key = attemptsKey(user.id);
-    const failures = Number(await redis.get(key)) || 0;
-    if (failures >= MAX_WRONG_ATTEMPTS) {
+    const result = await redis
+      .multi()
+      .incr(key)
+      .expire(key, WRONG_ATTEMPT_WINDOW_SECONDS, "NX")
+      .exec();
+    const attempts = Number(result?.[0]?.[1]);
+    if (!Number.isFinite(attempts)) throw new Error("Could not record the password attempt");
+    if (attempts > MAX_WRONG_ATTEMPTS) {
       throw new RateLimitError("Too many wrong passwords. Please wait 15 minutes and try again.");
     }
 
@@ -45,17 +53,16 @@ export const changeUserPassword = async (req: Request, res: Response, next: Next
     }
 
     if (!(await bcrypt.compare(currentPassword, account.passwordHash))) {
-      const count = await redis.incr(key);
-      if (count === 1) await redis.expire(key, WRONG_ATTEMPT_WINDOW_SECONDS);
       throw new ValidationError("Your current password is not correct.");
     }
+    // The right password clears the count of earlier mistakes.
+    await redis.del(key);
     if (currentPassword === nextPassword) {
       throw new ValidationError("Choose a new password that is different from the current one.");
     }
 
     const passwordHash = await bcrypt.hash(nextPassword, BCRYPT_ROUNDS);
     if (!(await updateUserPassword(account.email, passwordHash))) throw new AuthError();
-    await redis.del(key);
 
     res.status(200).json({ success: true, message: "Your password has been changed." });
   } catch (error) {
