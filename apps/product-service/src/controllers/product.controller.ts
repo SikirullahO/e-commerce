@@ -64,6 +64,9 @@ const requireShopId = (req: Request): string => {
   if (!seller.shop) {
     throw new ForbiddenError("Please create your shop first.");
   }
+  if (seller.shop.closedAt) {
+    throw new ForbiddenError("Your shop is closed. Restore it in Settings to make changes.");
+  }
   return seller.shop.id;
 };
 
