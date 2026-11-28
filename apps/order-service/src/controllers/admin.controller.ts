@@ -84,6 +84,7 @@ export const adminRefundQueue = async (
       refunds: queue.map((item) => ({
         ...item,
         amount: fromMinorUnits(item.amountMinor, item.currency),
+        sellerSharesPaid: fromMinorUnits(item.sellerSharesPaidMinor, item.currency),
       })),
     });
   } catch (error) {

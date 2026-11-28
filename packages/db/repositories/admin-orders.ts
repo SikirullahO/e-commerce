@@ -51,6 +51,12 @@ export interface RefundQueueItem {
   orderStatus: OrderStatus;
   buyerEmail: string;
   paidAt: Date | null;
+  /**
+   * Part of the payment Paystack already settled to sellers through the
+   * split. The refund comes from the platform, so this must be reclaimed
+   * from those sellers.
+   */
+  sellerSharesPaidMinor: number;
 }
 
 /** Payments that were taken but must be returned to the buyer. */
@@ -58,7 +64,10 @@ export const listRefundQueue = (db?: Queryable) =>
   query<RefundQueueItem>(
     `SELECT p.id AS "paymentId", p.reference, p.amount_minor AS "amountMinor", p.currency,
             p.failure_reason AS reason, o.id AS "orderId", o.order_number AS "orderNumber",
-            o.status AS "orderStatus", u.email AS "buyerEmail", p.verified_at AS "paidAt"
+            o.status AS "orderStatus", u.email AS "buyerEmail", p.verified_at AS "paidAt",
+            COALESCE((SELECT sum((share->>'shareMinor')::bigint)
+                      FROM jsonb_array_elements(p.split->'paidBySplit') share), 0)::float8
+              AS "sellerSharesPaidMinor"
      FROM payments p
      JOIN orders o ON o.id = p.order_id
      JOIN users u ON u.id = o.user_id

@@ -126,7 +126,19 @@ describe("admin orders", () => {
       amountMinor: placed.totalMinor,
       orderStatus: "expired",
       reason: "order_not_payable",
+      sellerSharesPaidMinor: 0,
     });
+
+    // When sellers were paid through a split, the queue shows what to reclaim.
+    await query("UPDATE payments SET split = $2::jsonb WHERE reference = $1", [
+      "ref-late",
+      JSON.stringify({
+        paidBySplit: [{ shopOrderId: "x", subaccountCode: "ACCT_a", shareMinor: 90000 }],
+        manual: [],
+        platformMinor: 10000,
+      }),
+    ]);
+    expect((await listRefundQueue())[0].sellerSharesPaidMinor).toBe(90000);
 
     expect(await markPaymentRefunded(item.paymentId, adminId, "Paystack refund RF-1")).toBe(
       "refunded",
