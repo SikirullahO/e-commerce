@@ -15,6 +15,11 @@ jest.mock("@packages/libs/redis", () => ({
       keys.forEach((key) => store.delete(key));
       return keys.length;
     }),
+    decr: jest.fn(async (key: string) => {
+      const next = Number(store.get(key) ?? 0) - 1;
+      store.set(key, String(next));
+      return next;
+    }),
     getdel: jest.fn(async (key: string) => {
       const value = store.get(key) ?? null;
       store.delete(key);
@@ -91,6 +96,22 @@ describe("sendOtp", () => {
       sendOtp("Buyer", EMAIL, "user-registration", "user-activation-mail"),
     ).rejects.toBeInstanceOf(ServiceUnavailableError);
     expect(storedOtp("user-registration")).toBeUndefined();
+  });
+
+  it("does not count a failed send towards the hourly limit", async () => {
+    sendEmail.mockResolvedValue(false);
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await trackOtpRequests(EMAIL);
+      await expect(
+        sendOtp("Buyer", EMAIL, "user-registration", "user-activation-mail"),
+      ).rejects.toBeInstanceOf(ServiceUnavailableError);
+    }
+    expect(store.has(`otp_request_count:${EMAIL}`)).toBe(false);
+
+    sendEmail.mockResolvedValue(true);
+    await trackOtpRequests(EMAIL);
+    await sendOtp("Buyer", EMAIL, "user-registration", "user-activation-mail");
+    expect(store.get(`otp_request_count:${EMAIL}`)).toBe("1");
   });
 
   it("generates a four digit code", async () => {

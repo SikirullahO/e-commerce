@@ -93,9 +93,11 @@ export const checkOtpRestrictions = async (email: string) => {
   }
 };
 
+const otpRequestKey = (email: string) => `otp_request_count:${email}`;
+
 export const trackOtpRequests = async (email: string) => {
-  const otpRequestKey = `otp_request_count:${email}`;
-  const otpRequests = parseInt((await redis.get(otpRequestKey)) || "0", 10);
+  const requestKey = otpRequestKey(email);
+  const otpRequests = parseInt((await redis.get(requestKey)) || "0", 10);
 
   if (otpRequests >= OTP_MAX_REQUESTS_PER_WINDOW) {
     await redis.set(
@@ -109,7 +111,7 @@ export const trackOtpRequests = async (email: string) => {
     );
   }
   await redis.set(
-    otpRequestKey,
+    requestKey,
     otpRequests + 1,
     "EX",
     OTP_REQUEST_WINDOW_SECONDS,
@@ -129,6 +131,10 @@ export const sendOtp = async (
     otp,
   });
   if (!sent) {
+    // Nothing reached the inbox, so this attempt does not count towards the
+    // hourly request limit.
+    const remaining = await redis.decr(otpRequestKey(email));
+    if (remaining <= 0) await redis.del(otpRequestKey(email));
     throw new ServiceUnavailableError(
       "We could not send the verification email. Please try again shortly.",
     );
