@@ -1,5 +1,6 @@
 import { PoolClient } from "pg";
 import { query, queryOne, Queryable, withTransaction } from "../index";
+import { liveProductSql, openShopSql } from "./visibility";
 
 /**
  * Product and shop reviews. Only buyers who received an order containing the
@@ -73,6 +74,14 @@ const recomputeShopRating = (client: PoolClient, shopId: string) =>
     client,
   );
 
+/** Products that buyers can see: only these can be reviewed or have public reviews. */
+const LIVE_PRODUCT_BY_ID = `SELECT p.id FROM products p WHERE p.id = $1 AND ${liveProductSql("p")}`;
+const OPEN_SHOP_BY_ID = `SELECT s.id FROM shops s WHERE s.id = $1 AND ${openShopSql("s")}`;
+
+/** Whether buyers can see the product (for its public review list). */
+export const isProductVisible = async (productId: string, db?: Queryable) =>
+  (await queryOne(LIVE_PRODUCT_BY_ID, [productId], db)) !== null;
+
 // ------------------------------------------------------------- products
 
 /** Creates or updates the buyer's review of a product they received. */
@@ -80,7 +89,7 @@ export const saveProductReview = (userId: string, productId: string, input: Revi
   withTransaction(async (client): Promise<SaveReviewResult> => {
     // Locking the product serialises reviews of it, so the average stays exact.
     const product = await queryOne<{ id: string }>(
-      "SELECT id FROM products WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
+      `${LIVE_PRODUCT_BY_ID} FOR UPDATE OF p`,
       [productId],
       client,
     );
@@ -114,10 +123,14 @@ export const listProductReviews = (
     db,
   );
 
-/** Whether the buyer may review the product, and their review if any. */
+/**
+ * Whether the buyer may review the product (the same rules as saving: a
+ * delivered order, and the product still visible), and their review if any.
+ */
 export const getProductReviewState = async (userId: string, productId: string, db?: Queryable) => {
-  const [eligible, own] = await Promise.all([
+  const [eligible, live, own] = await Promise.all([
     queryOne(`${BOUGHT_PRODUCT} LIMIT 1`, [userId, productId], db),
+    queryOne(LIVE_PRODUCT_BY_ID, [productId], db),
     queryOne<OwnReview>(
       `SELECT rating, review, updated_at AS "updatedAt"
        FROM product_reviews WHERE user_id = $1 AND product_id = $2`,
@@ -125,7 +138,7 @@ export const getProductReviewState = async (userId: string, productId: string, d
       db,
     ),
   ]);
-  return { canReview: eligible !== null, review: own };
+  return { canReview: eligible !== null && live !== null, review: own };
 };
 
 // ---------------------------------------------------------------- shops
@@ -133,11 +146,7 @@ export const getProductReviewState = async (userId: string, productId: string, d
 /** Creates or updates the buyer's review of a shop they received an order from. */
 export const saveShopReview = (userId: string, shopId: string, input: ReviewInput) =>
   withTransaction(async (client): Promise<SaveReviewResult> => {
-    const shop = await queryOne<{ id: string }>(
-      "SELECT id FROM shops WHERE id = $1 AND closed_at IS NULL FOR UPDATE",
-      [shopId],
-      client,
-    );
+    const shop = await queryOne<{ id: string }>(`${OPEN_SHOP_BY_ID} FOR UPDATE`, [shopId], client);
     if (!shop) return { status: "not_found" };
     if (!(await queryOne(`${BOUGHT_FROM_SHOP} LIMIT 1`, [userId, shopId], client))) {
       return { status: "not_eligible" };
@@ -153,10 +162,11 @@ export const saveShopReview = (userId: string, shopId: string, input: ReviewInpu
     return { status: "saved", ...totals! };
   });
 
-/** Whether the buyer may review the shop, and their review if any. */
+/** Whether the buyer may review the shop (delivered order, shop open), and their review if any. */
 export const getShopReviewState = async (userId: string, shopId: string, db?: Queryable) => {
-  const [eligible, own] = await Promise.all([
+  const [eligible, open, own] = await Promise.all([
     queryOne(`${BOUGHT_FROM_SHOP} LIMIT 1`, [userId, shopId], db),
+    queryOne(OPEN_SHOP_BY_ID, [shopId], db),
     queryOne<OwnReview>(
       `SELECT rating, review, updated_at AS "updatedAt"
        FROM shop_reviews WHERE user_id = $1 AND shop_id = $2`,
@@ -164,14 +174,14 @@ export const getShopReviewState = async (userId: string, shopId: string, db?: Qu
       db,
     ),
   ]);
-  return { canReview: eligible !== null, review: own };
+  return { canReview: eligible !== null && open !== null, review: own };
 };
 
 // --------------------------------------------------------------- seller
 
 export interface SellerReview extends PublicReview {
-  /** Null for a review of the shop itself. */
-  product: { id: string; title: string; slug: string } | null;
+  /** Null for a review of the shop itself. `live` is false once buyers cannot see it. */
+  product: { id: string; title: string; slug: string; live: boolean } | null;
 }
 
 /** Reviews of the seller's shop and of its products, newest first. */
@@ -183,7 +193,8 @@ export const listSellerReviews = (
   query<SellerReview>(
     `SELECT * FROM (
        SELECT ${PUBLIC_REVIEW_COLUMNS},
-              json_build_object('id', p.id, 'title', p.title, 'slug', p.slug) AS product
+              json_build_object('id', p.id, 'title', p.title, 'slug', p.slug,
+                                'live', ${liveProductSql("p")}) AS product
        FROM product_reviews r
        JOIN products p ON p.id = r.product_id
        JOIN users u ON u.id = r.user_id

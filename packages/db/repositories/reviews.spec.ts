@@ -2,13 +2,14 @@ import { closePool, resetTables } from "../test/helpers";
 import { query } from "../index";
 import { createSeller, createUser } from "./accounts";
 import { createShop } from "./shops";
-import { createProduct } from "./products";
+import { createProduct, softDeleteShopProduct } from "./products";
 import { addToCart } from "./cart";
 import { createUserAddress } from "./addresses";
 import { advanceShopOrder, placeOrder } from "./orders";
 import {
   getProductReviewState,
   getShopReviewState,
+  isProductVisible,
   listProductReviews,
   listSellerReviews,
   saveProductReview,
@@ -203,5 +204,44 @@ describe("shop reviews", () => {
       title: "Item",
     });
     expect(reviews.find((r) => r.review === "Shop")?.product).toBeNull();
+  });
+});
+
+describe("reviews and visibility", () => {
+  it("stops reviews of a deleted product and hides it from the public list", async () => {
+    const { shop, product } = await setup();
+    const user = await buyer("Ada Obi", shop.id, product.id);
+    await saveProductReview(user.id, product.id, { rating: 5, review: "Before" });
+    expect(await isProductVisible(product.id)).toBe(true);
+
+    await softDeleteShopProduct(product.id, shop.id, new Date(Date.now() + 86_400_000));
+    expect(await isProductVisible(product.id)).toBe(false);
+    expect((await getProductReviewState(user.id, product.id)).canReview).toBe(false);
+    expect((await saveProductReview(user.id, product.id, { rating: 1, review: null })).status).toBe(
+      "not_found",
+    );
+    const [seen] = await listSellerReviews(shop.id, { limit: 10, offset: 0 });
+    expect(seen.product).toMatchObject({ id: product.id, live: false });
+  });
+
+  it("does not change the product's or shop's last-updated time", async () => {
+    const { shop, product } = await setup();
+    const user = await buyer("Ada Obi", shop.id, product.id);
+    const before = await query<{ p: Date; s: Date }>(
+      `SELECT (SELECT updated_at FROM products WHERE id = $1) AS p,
+              (SELECT updated_at FROM shops WHERE id = $2) AS s`,
+      [product.id, shop.id],
+    );
+    await saveProductReview(user.id, product.id, { rating: 4, review: null });
+    await saveShopReview(user.id, shop.id, { rating: 4, review: null });
+    const after = await query<{ p: Date; s: Date; rating: number }>(
+      `SELECT (SELECT updated_at FROM products WHERE id = $1) AS p,
+              (SELECT updated_at FROM shops WHERE id = $2) AS s,
+              (SELECT rating::float8 FROM products WHERE id = $1) AS rating`,
+      [product.id, shop.id],
+    );
+    expect(after[0].rating).toBe(4);
+    expect(after[0].p).toEqual(before[0].p);
+    expect(after[0].s).toEqual(before[0].s);
   });
 });
