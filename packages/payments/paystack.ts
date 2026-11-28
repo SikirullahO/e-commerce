@@ -43,7 +43,9 @@ const secretKey = (): string => {
   return key;
 };
 
-const request = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
+type Envelope<T> = { status?: boolean; message?: string; data?: T; meta?: Record<string, unknown> };
+
+const requestEnvelope = async <T>(path: string, init: RequestInit = {}): Promise<Envelope<T>> => {
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
@@ -61,7 +63,7 @@ const request = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
     );
   }
 
-  let body: { status?: boolean; message?: string; data?: unknown };
+  let body: Envelope<T>;
   try {
     body = (await response.json()) as typeof body;
   } catch {
@@ -71,8 +73,11 @@ const request = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
   if (!response.ok || body.status !== true) {
     throw new PaystackError(body.message || `Paystack request failed (${response.status})`, response.status);
   }
-  return body.data as T;
+  return body;
 };
+
+const request = async <T>(path: string, init: RequestInit = {}): Promise<T> =>
+  (await requestEnvelope<T>(path, init)).data as T;
 
 /** Starts a payment and returns the page the buyer is sent to. */
 export const initializeTransaction = async (input: InitializeInput) => {
@@ -130,4 +135,82 @@ export const isValidWebhookSignature = (
     signatureBuffer.length === expectedBuffer.length &&
     crypto.timingSafeEqual(signatureBuffer, expectedBuffer)
   );
+};
+
+export interface Bank {
+  name: string;
+  code: string;
+}
+
+const MAX_BANK_PAGES = 20;
+
+/** Nigerian banks that can receive transfers, sorted by name. */
+export const listBanks = async (): Promise<Bank[]> => {
+  const banks: Bank[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < MAX_BANK_PAGES; page += 1) {
+    const params = new URLSearchParams({
+      country: "nigeria",
+      currency: "NGN",
+      perPage: "100",
+      use_cursor: "true",
+    });
+    if (cursor) params.set("next", cursor);
+    const body = await requestEnvelope<
+      { name: string; code: string; active: boolean; is_deleted: boolean; supports_transfer?: boolean }[]
+    >(`/bank?${params}`);
+    for (const bank of body.data ?? []) {
+      if (bank.active && !bank.is_deleted && bank.supports_transfer !== false) {
+        banks.push({ name: bank.name, code: bank.code });
+      }
+    }
+    const next = body.meta?.next;
+    if (typeof next !== "string" || !next) break;
+    cursor = next;
+  }
+  const unique = new Map(banks.map((bank) => [bank.code, bank]));
+  return [...unique.values()].sort((a, b) => a.name.localeCompare(b.name));
+};
+
+/** Looks up the name on a bank account, which also proves the number exists. */
+export const resolveAccount = async (accountNumber: string, bankCode: string) => {
+  const params = new URLSearchParams({ account_number: accountNumber, bank_code: bankCode });
+  const data = await request<{ account_number: string; account_name: string }>(
+    `/bank/resolve?${params}`,
+  );
+  return { accountNumber: data.account_number, accountName: data.account_name };
+};
+
+export interface SubaccountInput {
+  businessName: string;
+  bankCode: string;
+  accountNumber: string;
+  /** The platform's share of each split payment, as a percentage (5 = 5%). */
+  percentageCharge: number;
+}
+
+const subaccountBody = (input: SubaccountInput) =>
+  JSON.stringify({
+    business_name: input.businessName,
+    settlement_bank: input.bankCode,
+    account_number: input.accountNumber,
+    percentage_charge: input.percentageCharge,
+  });
+
+/** Creates the subaccount that a seller's share of split payments settles into. */
+export const createSubaccount = async (input: SubaccountInput) => {
+  const data = await request<{ subaccount_code: string }>("/subaccount", {
+    method: "POST",
+    body: subaccountBody(input),
+  });
+  return { subaccountCode: data.subaccount_code };
+};
+
+/** Points an existing subaccount at a different bank account. */
+export const updateSubaccount = async (subaccountCode: string, input: SubaccountInput) => {
+  const data = await request<{ subaccount_code: string }>(
+    `/subaccount/${encodeURIComponent(subaccountCode)}`,
+    { method: "PUT", body: subaccountBody(input) },
+  );
+  return { subaccountCode: data.subaccount_code ?? subaccountCode };
 };
