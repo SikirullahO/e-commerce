@@ -24,6 +24,12 @@ import axiosInstance from "apps/seller-ui/src/utils/axiosInstance";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
 import DeleteConfirmationModal from "apps/seller-ui/src/shared/components/modals/delete.confirmation.modal";
+import { fetchOwnShop, SHOP_QUERY_KEY } from "apps/seller-ui/src/shared/modules/shop/shop-api";
+
+const DEFAULT_LOW_STOCK_THRESHOLD = 10;
+
+const money = (amount: number, currency = "NGN") =>
+  new Intl.NumberFormat("en-NG", { style: "currency", currency }).format(amount);
 
 const fetchProducts = async () => {
   const response = await axiosInstance.get("/product/api/get-shop-products");
@@ -44,6 +50,9 @@ const ProductList = () => {
   const [selectedProduct, setSelectedProduct] = useState<any>();
 
   const queryClient = useQueryClient();
+  // The seller's own low-stock threshold, from Settings.
+  const shop = useQuery({ queryKey: SHOP_QUERY_KEY, queryFn: fetchOwnShop });
+  const lowStockThreshold = shop.data?.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD;
 
   const { data: products = [], isLoading } = useQuery({
     queryKey: ["shop-products"],
@@ -110,7 +119,9 @@ const ProductList = () => {
       {
         accessorKey: "price",
         header: "Price",
-        cell: ({ row }: any) => <span>${row.original.sale_price}</span>,
+        cell: ({ row }: any) => (
+          <span>{money(row.original.sale_price, row.original.currency)}</span>
+        ),
       },
 
       {
@@ -118,9 +129,16 @@ const ProductList = () => {
         header: "Stock",
         cell: ({ row }: any) => (
           <span
-            className={row.original.stock < 10 ? "text-red-500" : "text-white"}
+            className={
+              row.original.stock <= lowStockThreshold ? "text-red-400" : "text-white"
+            }
           >
             {row.original.stock} left
+            {row.original.stock <= lowStockThreshold && (
+              <span className="ml-2 rounded bg-red-500/15 px-1.5 py-0.5 text-xs">
+                {row.original.stock === 0 ? "Out of stock" : "Low stock"}
+              </span>
+            )}
           </span>
         ),
       },
@@ -179,7 +197,7 @@ const ProductList = () => {
         ),
       },
     ],
-    [],
+    [lowStockThreshold],
   );
 
   const table = useReactTable({
