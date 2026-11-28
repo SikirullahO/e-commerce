@@ -8,9 +8,17 @@ export type OrderStatus = "pending_payment" | "confirmed" | "paid" | "cancelled"
 export type ShopOrderStatus =
   | "awaiting_payment"
   | "processing"
+  | "packed"
   | "shipped"
+  | "out_for_delivery"
   | "delivered"
   | "cancelled";
+
+/** When a shop order reached a status. */
+export interface StatusEvent {
+  status: ShopOrderStatus;
+  at: Date;
+}
 
 export interface OrderItem {
   id: string;
@@ -40,6 +48,8 @@ export interface ShopOrder {
   sellerPayoutMinor: number;
   createdAt: Date;
   items: OrderItem[];
+  /** Every status the shop order has had, oldest first. */
+  statusHistory: StatusEvent[];
 }
 
 export interface ShippingAddressSnapshot {
@@ -97,6 +107,13 @@ const ITEMS_JSON = `
     FROM order_items oi WHERE oi.shop_order_id = so.id
   ), '[]'::json)`;
 
+const STATUS_HISTORY_JSON = `
+  COALESCE((
+    SELECT json_agg(json_build_object('status', ev.status, 'at', ev.created_at)
+                    ORDER BY ev.created_at, ev.id)
+    FROM shop_order_status_events ev WHERE ev.shop_order_id = so.id
+  ), '[]'::json)`;
+
 const SHOP_ORDER_JSON = `
   json_build_object(
     'id', so.id, 'orderId', so.order_id, 'shopId', so.shop_id, 'shopName', sh.name,
@@ -105,7 +122,8 @@ const SHOP_ORDER_JSON = `
     'totalMinor', so.total_minor, 'commissionBps', so.commission_bps,
     'commissionMinor', so.commission_minor,
     'sellerPayoutMinor', so.seller_payout_minor, 'createdAt', so.created_at,
-    'items', ${ITEMS_JSON}
+    'items', ${ITEMS_JSON},
+    'statusHistory', ${STATUS_HISTORY_JSON}
   )`;
 
 /** An order with its shop orders and items, in one query. */
@@ -125,12 +143,19 @@ const ORDER_SELECT = `
   FROM orders o`;
 
 interface OrderRow extends Omit<Order, "shopOrders"> {
-  shopOrders: (Omit<ShopOrder, "createdAt"> & { createdAt: string })[];
+  shopOrders: (Omit<ShopOrder, "createdAt" | "statusHistory"> & {
+    createdAt: string;
+    statusHistory: { status: ShopOrderStatus; at: string }[];
+  })[];
 }
 
 const toOrder = (row: OrderRow): Order => ({
   ...row,
-  shopOrders: row.shopOrders.map((so) => ({ ...so, createdAt: new Date(so.createdAt) })),
+  shopOrders: row.shopOrders.map((so) => ({
+    ...so,
+    createdAt: new Date(so.createdAt),
+    statusHistory: so.statusHistory.map((event) => ({ ...event, at: new Date(event.at) })),
+  })),
 });
 
 const findOrderById = async (id: string, db: Queryable) => {
@@ -158,6 +183,36 @@ export const listUserOrders = async (
     db,
   );
   return rows.map(toOrder);
+};
+
+export interface UserOrderCounts {
+  /** Every order except unpaid ones that expired; cancelled orders count. */
+  total: number;
+  /** Placed orders with at least one shop still to deliver. */
+  inProgress: number;
+  /** Orders whose every shop has delivered. */
+  completed: number;
+}
+
+/** Order counts for the buyer's profile, in one query. */
+export const countUserOrders = async (userId: string, db?: Queryable) => {
+  const row = await queryOne<UserOrderCounts>(
+    `WITH placed AS (
+       SELECT o.id,
+              bool_and(so.status = 'delivered') AS all_delivered,
+              bool_or(so.status NOT IN ('delivered', 'cancelled')) AS open_shop
+       FROM orders o JOIN shop_orders so ON so.order_id = o.id
+       WHERE o.user_id = $1 AND o.status <> 'expired'
+       GROUP BY o.id
+     )
+     SELECT count(*)::int AS total,
+            (count(*) FILTER (WHERE open_shop))::int AS "inProgress",
+            (count(*) FILTER (WHERE all_delivered))::int AS completed
+     FROM placed`,
+    [userId],
+    db,
+  );
+  return row ?? { total: 0, inProgress: 0, completed: 0 };
 };
 
 /** The buyer's cart lines with the product data checkout needs. */
@@ -394,7 +449,7 @@ export const expireUnpaidOrders = (limit: number) =>
 
 export type CancelResult = "cancelled" | "not_found" | "not_cancellable";
 
-/** A buyer may cancel an order until it has been paid for or shipped. */
+/** A buyer may cancel an order until it has been paid for or has left the shop. */
 export const cancelUserOrder = (orderId: string, userId: string) =>
   withTransaction(async (client): Promise<CancelResult> => {
     const order = await queryOne<{ status: OrderStatus }>(
@@ -408,7 +463,7 @@ export const cancelUserOrder = (orderId: string, userId: string) =>
     }
     const shipped = await queryOne<{ id: string }>(
       `SELECT id FROM shop_orders WHERE order_id = $1
-       AND status IN ('shipped', 'delivered') LIMIT 1`,
+       AND status IN ('shipped', 'out_for_delivery', 'delivered') LIMIT 1`,
       [orderId],
       client,
     );
@@ -491,16 +546,18 @@ export const findShopOrder = async (shopOrderId: string, shopId: string, db?: Qu
 };
 
 /** Fulfilment steps a seller may take, from each status. */
-const NEXT_STATUS: Partial<Record<ShopOrderStatus, ShopOrderStatus>> = {
-  processing: "shipped",
-  shipped: "delivered",
+export const NEXT_STATUS: Partial<Record<ShopOrderStatus, ShopOrderStatus>> = {
+  processing: "packed",
+  packed: "shipped",
+  shipped: "out_for_delivery",
+  out_for_delivery: "delivered",
 };
 
 export type FulfilmentResult = "updated" | "not_found" | "invalid_transition";
 
 /**
- * Moves a shop order one fulfilment step forward (processing -> shipped ->
- * delivered). The transition is checked in the UPDATE itself, so concurrent
+ * Moves a shop order one fulfilment step forward (processing -> packed ->
+ * shipped -> out_for_delivery -> delivered). The transition is checked in the UPDATE itself, so concurrent
  * requests cannot skip or repeat a step.
  */
 export const advanceShopOrder = async (

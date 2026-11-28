@@ -4,7 +4,15 @@ import { createShop } from "./shops";
 import { createProduct, Product } from "./products";
 import { addToCart } from "./cart";
 import { createUserAddress } from "./addresses";
-import { advanceShopOrder, findShopOrder, listShopOrders, placeOrder } from "./orders";
+import {
+  advanceShopOrder,
+  cancelUserOrder,
+  countUserOrders,
+  findShopOrder,
+  findUserOrder,
+  listShopOrders,
+  placeOrder,
+} from "./orders";
 import { confirmPayment, startPayment } from "./payments";
 
 beforeEach(resetTables);
@@ -130,19 +138,70 @@ describe("seller shop orders", () => {
     const placed = await order("cash_on_delivery");
     const mine = placed.shopOrders.find((s) => s.shopId === shops[0].id)!;
 
-    expect(await advanceShopOrder(mine.id, shops[0].id, "delivered")).toBe("invalid_transition");
+    expect(await advanceShopOrder(mine.id, shops[0].id, "shipped")).toBe("invalid_transition");
     expect(await advanceShopOrder(mine.id, shops[0].id, "processing")).toBe("invalid_transition");
 
     const results = await Promise.all([
-      advanceShopOrder(mine.id, shops[0].id, "shipped"),
-      advanceShopOrder(mine.id, shops[0].id, "shipped"),
+      advanceShopOrder(mine.id, shops[0].id, "packed"),
+      advanceShopOrder(mine.id, shops[0].id, "packed"),
     ]);
     expect(results.sort()).toEqual(["invalid_transition", "updated"]);
 
-    expect(await advanceShopOrder(mine.id, shops[0].id, "delivered")).toBe("updated");
+    for (const step of ["shipped", "out_for_delivery", "delivered"] as const) {
+      expect(await advanceShopOrder(mine.id, shops[0].id, step)).toBe("updated");
+    }
     expect((await findShopOrder(mine.id, shops[0].id))?.status).toBe("delivered");
     expect(
       await listShopOrders(shops[0].id, { status: "delivered", limit: 10, offset: 0 }),
     ).toHaveLength(1);
+  });
+
+  it("records every status for the buyer's timeline", async () => {
+    const { shops, buyer, order } = await setup();
+    const placed = await order("cash_on_delivery");
+    const mine = placed.shopOrders.find((s) => s.shopId === shops[0].id)!;
+    await advanceShopOrder(mine.id, shops[0].id, "packed");
+    await advanceShopOrder(mine.id, shops[0].id, "shipped");
+
+    const reloaded = await findUserOrder(placed.id, buyer.id);
+    const history = reloaded!.shopOrders.find((s) => s.id === mine.id)!.statusHistory;
+    expect(history.map((event) => event.status)).toEqual(["processing", "packed", "shipped"]);
+    expect(history.every((event) => event.at instanceof Date)).toBe(true);
+  });
+
+  it("stops the buyer cancelling once a shop has shipped", async () => {
+    const { shops, buyer, order } = await setup();
+    const packed = await order("cash_on_delivery");
+    const packedPart = packed.shopOrders.find((s) => s.shopId === shops[0].id)!;
+    await advanceShopOrder(packedPart.id, shops[0].id, "packed");
+    expect(await cancelUserOrder(packed.id, buyer.id)).toBe("cancelled");
+
+    const shipped = await order("cash_on_delivery");
+    const shippedPart = shipped.shopOrders.find((s) => s.shopId === shops[0].id)!;
+    await advanceShopOrder(shippedPart.id, shops[0].id, "packed");
+    await advanceShopOrder(shippedPart.id, shops[0].id, "shipped");
+    await advanceShopOrder(shippedPart.id, shops[0].id, "out_for_delivery");
+    expect(await cancelUserOrder(shipped.id, buyer.id)).toBe("not_cancellable");
+  });
+
+  it("counts the buyer's orders by progress", async () => {
+    const { shops, buyer, order } = await setup();
+    expect(await countUserOrders(buyer.id)).toEqual({ total: 0, inProgress: 0, completed: 0 });
+
+    const done = await order("cash_on_delivery");
+    for (const part of done.shopOrders) {
+      for (const step of ["packed", "shipped", "out_for_delivery", "delivered"] as const) {
+        await advanceShopOrder(part.id, part.shopId, step);
+      }
+    }
+    const open = await order("cash_on_delivery");
+    const partlyDone = open.shopOrders.find((s) => s.shopId === shops[0].id)!;
+    for (const step of ["packed", "shipped", "out_for_delivery", "delivered"] as const) {
+      await advanceShopOrder(partlyDone.id, shops[0].id, step);
+    }
+    const cancelled = await order("cash_on_delivery");
+    await cancelUserOrder(cancelled.id, buyer.id);
+
+    expect(await countUserOrders(buyer.id)).toEqual({ total: 3, inProgress: 1, completed: 1 });
   });
 });
