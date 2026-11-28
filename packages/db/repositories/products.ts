@@ -89,6 +89,9 @@ export interface CreateProductInput {
   stock: number;
   cashOnDelivery: boolean;
   status: "Active" | "Draft";
+  /** Optional limited-time offer window; both or neither, end after start. */
+  startingDate?: Date | null;
+  endingDate?: Date | null;
   images: { fileId: string; url: string }[];
   discountCodeIds: string[];
 }
@@ -149,9 +152,9 @@ const insertProduct = async (client: PoolClient, input: CreateProductInput) => {
        shop_id, title, slug, category, sub_category, short_description,
        detailed_description, video_url, brand, warranty, tags, colors, sizes,
        custom_specifications, custom_properties, currency, regular_price_minor,
-       sale_price_minor, stock, cash_on_delivery, status)
+       sale_price_minor, stock, cash_on_delivery, status, starting_date, ending_date)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-             $14::jsonb, $15::jsonb, $16, $17, $18, $19, $20, $21)
+             $14::jsonb, $15::jsonb, $16, $17, $18, $19, $20, $21, $22, $23)
      RETURNING id`,
     [
       input.shopId,
@@ -175,6 +178,8 @@ const insertProduct = async (client: PoolClient, input: CreateProductInput) => {
       input.stock,
       input.cashOnDelivery,
       input.status,
+      input.startingDate ?? null,
+      input.endingDate ?? null,
     ],
     client,
   );

@@ -79,6 +79,21 @@ const productInput = (
 };
 
 describe("createProduct", () => {
+  it("stores a limited-time offer window and rejects an incomplete one", async () => {
+    const { shop } = await newShop();
+    const startingDate = new Date("2026-12-01T00:00:00Z");
+    const endingDate = new Date("2026-12-08T00:00:00Z");
+    const product = await createProduct(productInput(shop.id, { startingDate, endingDate }));
+    expect(product).toMatchObject({ startingDate, endingDate });
+
+    await expect(
+      createProduct(productInput(shop.id, { startingDate, endingDate: null })),
+    ).rejects.toThrow(/products_offer_window_complete/);
+    await expect(
+      createProduct(productInput(shop.id, { startingDate: endingDate, endingDate: startingDate })),
+    ).rejects.toThrow(/products_offer_window/);
+  });
+
   it("stores the product with ordered images and discount codes", async () => {
     const { seller, shop } = await newShop();
     const code = await createDiscountCode({
