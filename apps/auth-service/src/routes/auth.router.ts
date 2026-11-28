@@ -32,6 +32,11 @@ import {
   removeAddress,
 } from "../controller/address.controller";
 import {
+  getPayoutAccount,
+  getPayoutBanks,
+  savePayoutAccountDetails,
+} from "../controller/payout.controller";
+import {
   isAdminAuthenticated,
   isSellerAuthenticated,
   isUserAuthenticated,
@@ -76,5 +81,10 @@ router.get("/logged-in-admin", isAdminAuthenticated, getAdmin);
 // seller onboarding
 router.post("/create-shop", isSellerAuthenticated, createShop);
 router.post("/create-stripe-link", isSellerAuthenticated, createStripeConnectLink);
+
+// seller payouts through Paystack
+router.get("/payout-banks", isSellerAuthenticated, getPayoutBanks);
+router.get("/payout-account", isSellerAuthenticated, getPayoutAccount);
+router.put("/payout-account", isSellerAuthenticated, savePayoutAccountDetails);
 
 export default router;
