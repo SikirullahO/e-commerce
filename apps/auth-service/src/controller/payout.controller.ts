@@ -131,40 +131,63 @@ export const savePayoutAccountDetails = async (
       throw error;
     }
 
-    const existing = await findPayoutAccount(seller.id);
+    accountName = accountName.trim();
+    if (!accountName) {
+      throw new ServiceUnavailableError("Your bank did not return the account name. Please try again.");
+    }
+
+    const details = {
+      sellerId: seller.id,
+      bankCode: bank.code,
+      bankName: bank.name,
+      accountName,
+      accountNumberLast4: accountNumber.slice(-4),
+    };
     const subaccountInput = {
       businessName: seller.shop.name,
       bankCode: bank.code,
       accountNumber,
       percentageCharge: platformPercentage(process.env.PLATFORM_COMMISSION_BPS),
     };
+    const existing = await findPayoutAccount(seller.id);
 
-    let subaccountCode: string | null = null;
+    let saved: PayoutAccount;
     let connectError: string | null = null;
-    try {
-      ({ subaccountCode } = existing?.paystackSubaccountCode
-        ? await updateSubaccount(existing.paystackSubaccountCode, subaccountInput)
-        : await createSubaccount(subaccountInput));
-    } catch (error) {
-      if (!(error instanceof PaystackError)) throw error;
-      console.error(`Paystack subaccount setup failed for seller ${seller.id}:`, error.message);
-      if (existing?.paystackSubaccountCode) {
-        // Saving the new details now would show a bank that payouts do not go to.
+    if (existing?.paystackSubaccountCode) {
+      // Switch Paystack first: saving the new details before that would show
+      // a bank that payouts do not go to.
+      try {
+        await updateSubaccount(existing.paystackSubaccountCode, subaccountInput);
+      } catch (error) {
+        if (!(error instanceof PaystackError)) throw error;
+        console.error(`Paystack subaccount update failed for seller ${seller.id}:`, error.message);
         throw new ServiceUnavailableError(
           "Paystack could not switch your payouts to this account, so your current account is still used. Please try again.",
         );
       }
-      connectError = error.message;
+      saved = await savePayoutAccount({
+        ...details,
+        paystackSubaccountCode: existing.paystackSubaccountCode,
+      });
+    } else {
+      // Save the verified account first, so a failed save can never leave a
+      // Paystack subaccount that is not recorded here.
+      saved = await savePayoutAccount({ ...details, paystackSubaccountCode: null });
+      let created: string | null = null;
+      try {
+        ({ subaccountCode: created } = await createSubaccount(subaccountInput));
+        saved = await savePayoutAccount({ ...details, paystackSubaccountCode: created });
+      } catch (error) {
+        if (created) {
+          console.error(
+            `Paystack subaccount ${created} was created for seller ${seller.id} but could not be saved.`,
+          );
+        }
+        if (!(error instanceof PaystackError)) throw error;
+        console.error(`Paystack subaccount setup failed for seller ${seller.id}:`, error.message);
+        connectError = error.message;
+      }
     }
-
-    const saved = await savePayoutAccount({
-      sellerId: seller.id,
-      bankCode: bank.code,
-      bankName: bank.name,
-      accountName,
-      accountNumberLast4: accountNumber.slice(-4),
-      paystackSubaccountCode: subaccountCode,
-    });
 
     res.status(200).json({
       success: true,
