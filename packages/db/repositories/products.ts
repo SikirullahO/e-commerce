@@ -357,6 +357,99 @@ export const countLiveProducts = async (db?: Queryable): Promise<number> => {
   return row?.count ?? 0;
 };
 
+export type BrowseSort = "latest" | "top_sales" | "price_asc" | "price_desc";
+
+const BROWSE_ORDER_BY: Record<BrowseSort, string> = {
+  latest: "p.created_at DESC, p.id",
+  top_sales: "p.total_sales DESC, p.created_at DESC, p.id",
+  price_asc: "p.sale_price_minor ASC, p.id",
+  price_desc: "p.sale_price_minor DESC, p.id",
+};
+
+export interface BrowseFilters {
+  /** Any of these categories (empty or omitted: all). */
+  categories?: string[];
+  /** Products offered in any of these colours. */
+  colors?: string[];
+  /** Products offered in any of these sizes. */
+  sizes?: string[];
+  /** Price bounds in minor units of `currency`; other currencies are excluded when set. */
+  minPriceMinor?: number;
+  maxPriceMinor?: number;
+  currency: string;
+  shopId?: string;
+  /** Only products whose limited-time offer window is open now. */
+  offersOnly?: boolean;
+  sort: BrowseSort;
+  limit: number;
+  offset: number;
+}
+
+const browseWhere = `${LIVE}
+  AND (cardinality($1::text[]) = 0 OR p.category = ANY ($1))
+  AND (cardinality($2::text[]) = 0 OR p.colors && $2)
+  AND (cardinality($3::text[]) = 0 OR p.sizes && $3)
+  AND ($4::bigint IS NULL OR (p.currency = $6 AND p.sale_price_minor >= $4))
+  AND ($5::bigint IS NULL OR (p.currency = $6 AND p.sale_price_minor <= $5))
+  AND ($7::uuid IS NULL OR p.shop_id = $7)
+  AND (NOT $8 OR (p.starting_date <= now() AND p.ending_date > now()))`;
+
+const browseParams = (filters: BrowseFilters) => [
+  filters.categories ?? [],
+  filters.colors ?? [],
+  filters.sizes ?? [],
+  filters.minPriceMinor ?? null,
+  filters.maxPriceMinor ?? null,
+  filters.currency,
+  filters.shopId ?? null,
+  filters.offersOnly ?? false,
+];
+
+/** A filtered page of live products plus the total number of matches. */
+export const browseLiveProducts = async (filters: BrowseFilters, db?: Queryable) => {
+  const params = browseParams(filters);
+  const [items, count] = await Promise.all([
+    query<ProductWithShop>(
+      `${PRODUCT_SELECT}, ${SHOP_SUMMARY}
+       FROM products p JOIN shops s ON s.id = p.shop_id
+       WHERE ${browseWhere}
+       ORDER BY ${BROWSE_ORDER_BY[filters.sort]}
+       LIMIT $9 OFFSET $10`,
+      [...params, filters.limit, filters.offset],
+      db,
+    ),
+    queryOne<{ total: number }>(
+      `SELECT count(*)::int AS total FROM products p WHERE ${browseWhere}`,
+      params,
+      db,
+    ),
+  ]);
+  return { items, total: count?.total ?? 0 };
+};
+
+export interface BrowseFacets {
+  colors: string[];
+  sizes: string[];
+  /** Highest live price in minor units of `currency`, or 0 when there is none. */
+  maxPriceMinor: number;
+}
+
+/** Values the storefront offers as filters, drawn from live products. */
+export const getBrowseFacets = async (currency: string, db?: Queryable): Promise<BrowseFacets> => {
+  const row = await queryOne<BrowseFacets>(
+    `SELECT
+       ARRAY(SELECT DISTINCT c FROM products p, unnest(p.colors) c WHERE ${LIVE} ORDER BY c)
+         AS colors,
+       ARRAY(SELECT DISTINCT z FROM products p, unnest(p.sizes) z WHERE ${LIVE} ORDER BY z)
+         AS sizes,
+       COALESCE((SELECT max(p.sale_price_minor) FROM products p
+                 WHERE ${LIVE} AND p.currency = $1), 0) AS "maxPriceMinor"`,
+    [currency],
+    db,
+  );
+  return row ?? { colors: [], sizes: [], maxPriceMinor: 0 };
+};
+
 export const findLiveProductBySlug = (slug: string, db?: Queryable) =>
   queryOne<ProductWithShop>(
     `${PRODUCT_SELECT}, ${SHOP_SUMMARY}

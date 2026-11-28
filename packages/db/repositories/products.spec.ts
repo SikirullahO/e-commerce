@@ -4,12 +4,15 @@ import { createSeller } from "./accounts";
 import { createShop } from "./shops";
 import { createDiscountCode } from "./discount-codes";
 import {
+  browseLiveProducts,
+  BrowseFilters,
   countLiveProducts,
   createProduct,
   CreateProductInput,
   deleteShopProductImage,
   findImageAttachment,
   findLiveProductBySlug,
+  getBrowseFacets,
   ImageAlreadyUsedError,
   listLiveProducts,
   listShopProducts,
@@ -252,5 +255,83 @@ describe("product images", () => {
     expect(await deleteShopProductImage(fileId, other.shop.id)).toBe(false);
     expect(await deleteShopProductImage(fileId, owner.shop.id)).toBe(true);
     expect(await findImageAttachment(fileId)).toBeNull();
+  });
+});
+
+describe("browseLiveProducts", () => {
+  const browse = (filters: Partial<BrowseFilters> = {}) =>
+    browseLiveProducts({ currency: "NGN", sort: "latest", limit: 20, offset: 0, ...filters });
+  const titles = (result: Awaited<ReturnType<typeof browse>>) =>
+    result.items.map((product) => product.title);
+  const day = 24 * 60 * 60 * 1000;
+
+  /** Every product sets the fields the filters look at, so expectations are explicit. */
+  const item = (shopId: string, title: string, fields: Partial<CreateProductInput>) =>
+    createProduct(
+      productInput(shopId, {
+        title,
+        category: "Fashion",
+        colors: ["black"],
+        sizes: ["XL"],
+        currency: "NGN",
+        salePriceMinor: 500000,
+        regularPriceMinor: 500000,
+        ...fields,
+      }),
+    );
+
+  const catalogue = async () => {
+    const { shop } = await newShop();
+    const { shop: other } = await newShop();
+    await item(shop.id, "Cheap Red", { colors: ["red"], sizes: ["S"], salePriceMinor: 100000, regularPriceMinor: 100000 });
+    await item(shop.id, "Mid Blue", { colors: ["blue"], sizes: ["M", "L"], salePriceMinor: 300000, regularPriceMinor: 300000, category: "Electronics" });
+    await item(other.id, "Dear Red", { colors: ["red", "blue"], sizes: ["L"], salePriceMinor: 900000, regularPriceMinor: 900000 });
+    await item(shop.id, "Dollar Item", { currency: "USD", salePriceMinor: 2000, regularPriceMinor: 2000 });
+    await item(shop.id, "On Offer", { startingDate: new Date(Date.now() - day), endingDate: new Date(Date.now() + day) });
+    await item(shop.id, "Offer Ended", { startingDate: new Date(Date.now() - 3 * day), endingDate: new Date(Date.now() - day) });
+    await item(shop.id, "Not Yet", { startingDate: new Date(Date.now() + day), endingDate: new Date(Date.now() + 2 * day) });
+    await item(shop.id, "Draft", { status: "Draft" });
+    return { shop, other };
+  };
+
+  it("filters by category, colour and size, matching any selected value", async () => {
+    await catalogue();
+    expect(titles(await browse({ categories: ["Electronics"] }))).toEqual(["Mid Blue"]);
+    expect(titles(await browse({ colors: ["red"], sort: "price_asc" }))).toEqual(["Cheap Red", "Dear Red"]);
+    expect(titles(await browse({ sizes: ["S", "M"], sort: "price_asc" }))).toEqual(["Cheap Red", "Mid Blue"]);
+  });
+
+  it("filters by price within the currency and sorts by price", async () => {
+    await catalogue();
+    const result = await browse({ minPriceMinor: 300000, maxPriceMinor: 900000, sort: "price_desc" });
+    expect(result.items.map((p) => p.salePriceMinor)).toEqual([900000, 500000, 500000, 500000, 300000]);
+    expect(titles(result)).not.toContain("Dollar Item");
+    expect(result.total).toBe(5);
+  });
+
+  it("limits to one shop, to open offers, and never shows drafts", async () => {
+    const { other } = await catalogue();
+    expect(titles(await browse({ shopId: other.id }))).toEqual(["Dear Red"]);
+    expect(titles(await browse({ offersOnly: true }))).toEqual(["On Offer"]);
+    expect(titles(await browse())).not.toContain("Draft");
+  });
+
+  it("pages results and reports the total number of matches", async () => {
+    await catalogue();
+    const first = await browse({ sort: "price_asc", limit: 4, offset: 0 });
+    const second = await browse({ sort: "price_asc", limit: 4, offset: 4 });
+    expect([first.total, second.total]).toEqual([7, 7]);
+    expect([first.items.length, second.items.length]).toEqual([4, 3]);
+    const ids = [...first.items, ...second.items].map((product) => product.id);
+    expect(new Set(ids).size).toBe(7);
+  });
+
+  it("offers the colours, sizes and highest price of live products", async () => {
+    await catalogue();
+    expect(await getBrowseFacets("NGN")).toEqual({
+      colors: ["black", "blue", "red"],
+      sizes: ["L", "M", "S", "XL"],
+      maxPriceMinor: 900000,
+    });
   });
 });
