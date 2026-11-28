@@ -1,5 +1,8 @@
 import { Router } from "express";
-import { isUserAuthenticated } from "@packages/middleware/isAuthenticated";
+import {
+  isSellerAuthenticated,
+  isUserAuthenticated,
+} from "@packages/middleware/isAuthenticated";
 import {
   followShopHandler,
   getShop,
@@ -9,8 +12,16 @@ import {
   listShops,
   unfollowShopHandler,
 } from "../controllers/shop.controller";
+import {
+  getOwnShop,
+  updateOwnShop,
+  uploadOwnShopImage,
+} from "../controllers/seller-shop.controller";
 
-/** Public shop directory for the storefront; following needs a buyer session. */
+/**
+ * Public shop directory for the storefront (following needs a buyer
+ * session), and the seller's own shop profile.
+ */
 const router = Router();
 
 router.get("/shops", listShops);
@@ -20,5 +31,10 @@ router.get("/shops/:shopId/reviews", getShopReviews);
 router.get("/shops/:shopId/follow", isUserAuthenticated, getShopFollow);
 router.put("/shops/:shopId/follow", isUserAuthenticated, followShopHandler);
 router.delete("/shops/:shopId/follow", isUserAuthenticated, unfollowShopHandler);
+
+// The signed-in seller's own shop.
+router.get("/seller/shop", isSellerAuthenticated, getOwnShop);
+router.put("/seller/shop", isSellerAuthenticated, updateOwnShop);
+router.post("/seller/shop/images/:kind", isSellerAuthenticated, uploadOwnShopImage);
 
 export default router;
