@@ -3,6 +3,7 @@ import { AuthError, ForbiddenError, NotFoundError } from "@packages/error-handle
 import {
   getProductReviewState,
   getShopReviewState,
+  isProductVisible,
   listProductReviews,
   listSellerReviews,
   PublicReview,
@@ -57,6 +58,8 @@ export const getProductReviews = async (req: Request, res: Response, next: NextF
   try {
     const productId = idParam(req, "productId");
     const { limit, skip, page } = parsePagination(req.query);
+    // Like the shop list: no reviews for products buyers cannot see.
+    if (!(await isProductVisible(productId))) throw new NotFoundError("Product not found.");
     const reviews = await listProductReviews(productId, { limit, offset: skip });
     return res.status(200).json({ reviews: reviews.map(toApiReview), currentPage: page });
   } catch (error) {
