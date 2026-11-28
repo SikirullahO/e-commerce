@@ -5,7 +5,6 @@ import {
   loginAdmin,
   logoutAdmin,
   refreshAdminToken,
-  createStripeConnectLink,
   getSeller,
   getUser,
   loginSeller,
@@ -80,7 +79,6 @@ router.get("/logged-in-admin", isAdminAuthenticated, getAdmin);
 
 // seller onboarding
 router.post("/create-shop", isSellerAuthenticated, createShop);
-router.post("/create-stripe-link", isSellerAuthenticated, createStripeConnectLink);
 
 // seller payouts through Paystack
 router.get("/payout-banks", isSellerAuthenticated, getPayoutBanks);

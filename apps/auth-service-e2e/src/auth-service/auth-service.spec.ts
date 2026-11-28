@@ -10,10 +10,13 @@ describe("auth service", () => {
   });
 
   describe("seller onboarding requires a seller session", () => {
-    it.each(["/api/create-shop", "/api/create-stripe-link"])(
-      "rejects %s without a session, even with a sellerId in the body",
-      async (path) => {
-        const res = await axios.post(path, { sellerId: OBJECT_ID, name: "Shop" });
+    it.each([
+      ["post", "/api/create-shop"],
+      ["put", "/api/payout-account"],
+    ] as const)(
+      "rejects %s %s without a session, even with a sellerId in the body",
+      async (method, path) => {
+        const res = await axios[method](path, { sellerId: OBJECT_ID, name: "Shop" });
         expect(res.status).toBe(401);
         expect(res.data).toMatchObject({ status: "error" });
       },

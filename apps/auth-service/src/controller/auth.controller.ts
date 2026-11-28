@@ -22,7 +22,6 @@ import {
   findUserByEmail,
   findUserById,
   findUserCredentialsByEmail,
-  setSellerStripeAccountIfUnset,
   updateSellerPassword,
   updateUserPassword,
 } from "@packages/db/repositories/accounts";
@@ -46,12 +45,6 @@ import {
   clearAuthCookies,
   setAuthCookies,
 } from "../utils/cookies/setCookie";
-import Stripe from "stripe";
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: "2026-02-25.clover",
-});
-
 const BCRYPT_ROUNDS = 10;
 const INVALID_CREDENTIALS = "Invalid email or password!";
 // Compared against when no account matches, so a login for an unknown email
@@ -60,9 +53,6 @@ const INVALID_CREDENTIALS = "Invalid email or password!";
 const TIMING_SAFE_DUMMY_HASH = bcrypt.hashSync("timing-safe-placeholder", BCRYPT_ROUNDS);
 const PASSWORD_RESET_OTP_SENT =
   "If an account exists for this email, an OTP has been sent.";
-
-const sellerUiUrl = () =>
-  (process.env.SELLER_UI_URL || "http://localhost:3001").replace(/\/+$/, "");
 
 const signTokens = (id: string, role: Role) => ({
   accessToken: jwt.sign({ id, role }, process.env.ACCESS_TOKEN_SECRET as string, {
@@ -478,45 +468,6 @@ export const createShop = async (
     res.status(201).json({ success: true, shop });
   } catch (error) {
     next(error);
-  }
-};
-
-// create a stripe connect onboarding link for the authenticated seller
-export const createStripeConnectLink = async (
-  req: Request,
-  res: Response,
-  next: NextFunction,
-) => {
-  try {
-    const seller = req.seller;
-    if (!seller) throw new AuthError();
-
-    let accountId = seller.stripeAccountId;
-    if (!accountId) {
-      const account = await stripe.accounts.create({
-        type: "express",
-        email: seller.email,
-        country: "NG",
-        capabilities: {
-          card_payments: { requested: true },
-          transfers: { requested: true },
-        },
-      });
-      // If a concurrent request already stored an account, use that one.
-      accountId = await setSellerStripeAccountIfUnset(seller.id, account.id);
-      if (!accountId) throw new AuthError("Account not found.");
-    }
-
-    const accountLink = await stripe.accountLinks.create({
-      account: accountId,
-      refresh_url: `${sellerUiUrl()}/success`,
-      return_url: `${sellerUiUrl()}/success`,
-      type: "account_onboarding",
-    });
-
-    res.status(200).json({ success: true, url: accountLink.url });
-  } catch (error) {
-    return next(error);
   }
 };
 
