@@ -30,7 +30,7 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
 
 ## Next, in order
 
-1. [ ] Product and shop reviews and ratings, verified buyers only (§3, §4)
+1. [x] Product and shop reviews and ratings, verified buyers only; seller Reviews page (§3, §4)
 2. [ ] Notifications for buyers and sellers (§3, §4)
 3. [ ] Admin app (§5)
    - [ ] Granular admin roles and permissions (admins currently have one level) (§5, §11)
