@@ -39,6 +39,9 @@ const RecordRefund = ({ refund, onDone }: { refund: OwedRefund; onDone: () => vo
       queryClient.invalidateQueries({ queryKey: ["admin-stats"] });
       onDone();
     },
+    // Another admin may have recorded it already (409) or it may be gone (404):
+    // reload the queue so it shows the current state.
+    onError: () => queryClient.invalidateQueries({ queryKey: ["admin-refunds"] }),
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -125,9 +128,13 @@ const RefundsPage = () => {
                   )}
                   <p className="mt-1 text-xs text-slate-400">
                     Order{" "}
-                    <Link href={`/dashboard/orders/${refund.orderId}`} className="font-mono text-sky-400 hover:underline">
-                      {refund.orderNumber}
-                    </Link>{" "}
+                    {can("view_orders") ? (
+                      <Link href={`/dashboard/orders/${refund.orderId}`} className="font-mono text-sky-400 hover:underline">
+                        {refund.orderNumber}
+                      </Link>
+                    ) : (
+                      <span className="font-mono">{refund.orderNumber}</span>
+                    )}{" "}
                     · {refund.buyerEmail} · paid {formatDateTime(refund.paidAt)} ·{" "}
                     <span className="font-mono">{refund.reference}</span>
                   </p>
