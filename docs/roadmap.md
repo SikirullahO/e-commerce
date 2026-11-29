@@ -34,7 +34,7 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
 2. [x] Notifications for buyers and sellers, created with each event; 90-day retention (§3, §4, §13)
 3. [~] Admin app on port 3002 (§5)
    - [x] 3a: Granular admin roles and permissions, team management, lock-out protection (§5, §11)
-   - [~] Platform stats (3a done); 3b: order oversight and refund queue screens
+   - [x] Platform stats (3a); 3b: order oversight (search, detail) and refund queue screens
    - [ ] 3c: Seller verification and suspension, product moderation, category management
    - [ ] 3d: Marking manual seller payouts as paid; payout and transaction history (§4)
    - [x] 3a: Append-only audit log and its page (§5, §26)
