@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import React from "react";
+import React, { useState } from "react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AxiosError } from "axios";
 import { BellOff, Loader2 } from "lucide-react";
@@ -33,14 +33,24 @@ const NotificationsPage = () => {
     initialPageParam: 1,
     getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
   });
-  const items = notifications.data?.pages.flatMap((page) => page.notifications);
+  // A notification arriving between pages shifts the next page; drop the repeat.
+  const items = notifications.data?.pages
+    .flatMap((page) => page.notifications)
+    .filter((item, index, all) => all.findIndex((other) => other.id === item.id) === index);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: sellerNotificationKeys.list });
     queryClient.invalidateQueries({ queryKey: sellerNotificationKeys.unread });
   };
-  const markOne = useMutation({ mutationFn: markSellerNotificationRead, onSuccess: refresh });
-  const markAll = useMutation({ mutationFn: markAllSellerNotificationsRead, onSuccess: refresh });
+  // Only the latest attempt's error is shown; a new attempt clears it.
+  const [actionError, setActionError] = useState<unknown>(null);
+  const handlers = {
+    onMutate: () => setActionError(null),
+    onSuccess: refresh,
+    onError: (error: unknown) => setActionError(error),
+  };
+  const markOne = useMutation({ mutationFn: markSellerNotificationRead, ...handlers });
+  const markAll = useMutation({ mutationFn: markAllSellerNotificationsRead, ...handlers });
   const open = (item: SellerNotification) => {
     if (!item.read) markOne.mutate(item.id);
   };
@@ -65,9 +75,9 @@ const NotificationsPage = () => {
         )}
       </div>
 
-      {(markAll.isError || markOne.isError) && (
+      {actionError !== null && (
         <p role="alert" className="mt-3 text-sm text-red-400">
-          {errorMessage(markAll.error ?? markOne.error, "That could not be saved. Please try again.")}
+          {errorMessage(actionError, "That could not be saved. Please try again.")}
         </p>
       )}
 

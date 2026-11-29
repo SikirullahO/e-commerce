@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import React from "react";
+import React, { useState } from "react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { BellOff, Loader2 } from "lucide-react";
 import {
@@ -24,14 +24,24 @@ const NotificationsPanel = () => {
     initialPageParam: 1,
     getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
   });
-  const items = notifications.data?.pages.flatMap((page) => page.notifications);
+  // A notification arriving between pages shifts the next page; drop the repeat.
+  const items = notifications.data?.pages
+    .flatMap((page) => page.notifications)
+    .filter((item, index, all) => all.findIndex((other) => other.id === item.id) === index);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: notificationKeys.list });
     queryClient.invalidateQueries({ queryKey: notificationKeys.unread });
   };
-  const markOne = useMutation({ mutationFn: markNotificationRead, onSuccess: refresh });
-  const markAll = useMutation({ mutationFn: markAllNotificationsRead, onSuccess: refresh });
+  // Only the latest attempt's error is shown; a new attempt clears it.
+  const [actionError, setActionError] = useState<unknown>(null);
+  const handlers = {
+    onMutate: () => setActionError(null),
+    onSuccess: refresh,
+    onError: (error: unknown) => setActionError(error),
+  };
+  const markOne = useMutation({ mutationFn: markNotificationRead, ...handlers });
+  const markAll = useMutation({ mutationFn: markAllNotificationsRead, ...handlers });
 
   const open = (notification: AppNotification) => {
     if (!notification.read) markOne.mutate(notification.id);
@@ -57,9 +67,9 @@ const NotificationsPanel = () => {
         )}
       </div>
 
-      {(markAll.isError || markOne.isError) && (
+      {actionError !== null && (
         <p role="alert" className="mb-3 text-sm text-red-600">
-          {apiErrorMessage(markAll.error ?? markOne.error, "That could not be saved. Please try again.")}
+          {apiErrorMessage(actionError, "That could not be saved. Please try again.")}
         </p>
       )}
 
