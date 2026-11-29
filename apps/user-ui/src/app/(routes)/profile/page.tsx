@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import React, { Suspense, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Bell,
   CheckCircle2,
   Clock,
   Heart,
@@ -26,10 +27,12 @@ import { formatDate } from "apps/user-ui/src/utils/dates";
 import AddressesPanel from "apps/user-ui/src/shared/modules/profile/addresses-panel";
 import OrdersPanel from "apps/user-ui/src/shared/modules/profile/orders-panel";
 import PasswordPanel from "apps/user-ui/src/shared/modules/profile/password-panel";
+import NotificationsPanel from "apps/user-ui/src/shared/modules/profile/notifications-panel";
 
 const TABS = [
   { key: "profile", label: "Profile", icon: User },
   { key: "orders", label: "My orders", icon: Package },
+  { key: "notifications", label: "Notifications", icon: Bell },
   { key: "addresses", label: "Shipping addresses", icon: MapPin },
   { key: "password", label: "Change password", icon: KeyRound },
 ] as const;
@@ -204,6 +207,7 @@ const Profile = () => {
           <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-5 min-w-0">
             {tab === "profile" && <ProfileDetails user={user as ProfileUser} />}
             {tab === "orders" && <OrdersPanel />}
+            {tab === "notifications" && <NotificationsPanel />}
             {tab === "addresses" && <AddressesPanel />}
             {tab === "password" && <PasswordPanel />}
           </div>
