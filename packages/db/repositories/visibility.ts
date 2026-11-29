@@ -9,12 +9,12 @@ export const openShopSql = (alias = "s") =>
                  AND selling.verification_status = 'verified' AND selling.suspended_at IS NULL)`;
 
 /**
- * When buyers may see and buy a product: not deleted, published, and its
- * shop is open (see openShopSql). Shared so the storefront, cart and
+ * When buyers may see and buy a product: not deleted, published, not taken
+ * down by an admin, and its shop is open (see openShopSql). Shared so the storefront, cart and
  * checkout agree. `alias` is the products table alias in the calling query.
  */
 export const liveProductSql = (alias = "p") =>
-  `${alias}.deleted_at IS NULL AND ${alias}.status = 'Active'
+  `${alias}.deleted_at IS NULL AND ${alias}.status = 'Active' AND ${alias}.removed_at IS NULL
    AND EXISTS (SELECT 1 FROM shops live_shop
                WHERE live_shop.id = ${alias}.shop_id AND ${openShopSql("live_shop")})`;
 

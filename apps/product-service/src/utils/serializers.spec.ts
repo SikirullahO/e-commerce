@@ -33,6 +33,8 @@ const product: ProductWithShop = {
   totalSales: 3,
   deletedAt: null,
   purgeAfter: null,
+  removedAt: null,
+  removalReason: null,
   createdAt: new Date("2026-01-01T00:00:00Z"),
   updatedAt: new Date("2026-01-01T00:00:00Z"),
   images: [{ id: "i1", fileId: "f1", url: "https://x/1.jpg", position: 0 }],

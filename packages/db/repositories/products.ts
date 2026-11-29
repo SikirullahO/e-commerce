@@ -64,6 +64,9 @@ export interface Product {
   totalSales: number;
   deletedAt: Date | null;
   purgeAfter: Date | null;
+  /** Set when an admin took the product down; hidden from buyers until restored. */
+  removedAt: Date | null;
+  removalReason: string | null;
   createdAt: Date;
   updatedAt: Date;
   images: ProductImage[];
@@ -131,6 +134,7 @@ const PRODUCT_SELECT = `
     p.starting_date AS "startingDate", p.ending_date AS "endingDate",
     p.rating::float8 AS rating, p.review_count AS "reviewCount", p.total_sales AS "totalSales",
     p.deleted_at AS "deletedAt", p.purge_after AS "purgeAfter",
+    p.removed_at AS "removedAt", p.removal_reason AS "removalReason",
     p.created_at AS "createdAt", p.updated_at AS "updatedAt",
     COALESCE((
       SELECT json_agg(json_build_object(
