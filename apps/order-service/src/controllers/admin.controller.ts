@@ -6,6 +6,7 @@ import {
   ValidationError,
 } from "@packages/error-handler";
 import {
+  findAdminOrder,
   getPlatformStats,
   listAllOrders,
   listRefundQueue,
@@ -14,6 +15,7 @@ import {
 import type { OrderStatus } from "@packages/db/repositories/orders";
 import { isUuid } from "@packages/utils/ids";
 import { fromMinorUnits } from "@packages/utils/money";
+import { toApiOrder } from "../utils/order-serializer";
 
 const ORDER_STATUSES: OrderStatus[] = [
   "pending_payment",
@@ -23,6 +25,10 @@ const ORDER_STATUSES: OrderStatus[] = [
   "expired",
 ];
 const MAX_PAGE_SIZE = 100;
+/** Far beyond any real history; keeps the database offset in range. */
+const MAX_PAGE = 100_000;
+// Order numbers look like EB-000123; a search may be any start of one.
+const ORDER_NUMBER_SEARCH = /^[A-Za-z0-9-]{1,20}$/;
 const MAX_NOTE_LENGTH = 500;
 
 const requireAdminId = (req: Request): string => {
@@ -46,24 +52,64 @@ export const adminListOrders = async (
         `status must be one of: ${ORDER_STATUSES.join(", ")}`,
       );
     }
-    const page = Math.max(parseInt(String(req.query.page ?? ""), 10) || 1, 1);
+    const search = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    if (search && !ORDER_NUMBER_SEARCH.test(search)) {
+      throw new ValidationError("Search by order number, for example EB-000123.");
+    }
+    const page = Math.min(Math.max(parseInt(String(req.query.page ?? ""), 10) || 1, 1), MAX_PAGE);
     const limit = Math.min(
       Math.max(parseInt(String(req.query.limit ?? ""), 10) || 25, 1),
       MAX_PAGE_SIZE,
     );
 
-    const orders = await listAllOrders({
+    // One extra row tells whether another page exists.
+    const rows = await listAllOrders({
       status: status as OrderStatus | undefined,
-      limit,
+      orderNumber: search || undefined,
+      limit: limit + 1,
       offset: (page - 1) * limit,
     });
+    const orders = rows.slice(0, limit);
     return res.status(200).json({
       success: true,
       page,
+      hasMore: rows.length > limit,
       orders: orders.map((order) => ({
         ...order,
         total: fromMinorUnits(order.totalMinor, order.currency),
         discount: fromMinorUnits(order.discountMinor, order.currency),
+      })),
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/** One order in full, including each shop's commission and payout. */
+export const adminGetOrder = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    requireAdminId(req);
+    if (!isUuid(req.params.orderId)) throw new NotFoundError("Order not found.");
+    const detail = await findAdminOrder(req.params.orderId);
+    if (!detail) throw new NotFoundError("Order not found.");
+    const { order, buyer, payments } = detail;
+    const money = (minor: number) => fromMinorUnits(minor, order.currency);
+    const apiOrder = toApiOrder(order);
+    return res.status(200).json({
+      success: true,
+      order: {
+        ...apiOrder,
+        shopOrders: order.shopOrders.map((shopOrder, index) => ({
+          ...apiOrder.shopOrders[index],
+          commission: money(shopOrder.commissionMinor),
+          commissionPercent: shopOrder.commissionBps / 100,
+          sellerPayout: money(shopOrder.sellerPayoutMinor),
+        })),
+      },
+      buyer,
+      payments: payments.map((payment) => ({
+        ...payment,
+        amount: fromMinorUnits(payment.amountMinor, payment.currency),
       })),
     });
   } catch (error) {
