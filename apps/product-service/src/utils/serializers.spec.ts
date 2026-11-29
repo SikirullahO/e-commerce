@@ -62,6 +62,14 @@ describe("toApiProduct", () => {
     const { shop: _shop, ...withoutShop } = product;
     expect(toApiProduct(withoutShop)).not.toHaveProperty("Shop");
   });
+
+  it("tells the seller when and why a product was taken down", () => {
+    const removedAt = new Date("2026-02-01T00:00:00Z");
+    expect(toApiProduct({ ...product, removedAt, removalReason: "Counterfeit." })).toMatchObject({
+      removedAt,
+      removalReason: "Counterfeit.",
+    });
+  });
 });
 
 describe("toApiDiscountCode", () => {

@@ -46,6 +46,9 @@ export const toApiProduct = (product: Product | ProductWithShop) => ({
   isDeleted: product.deletedAt !== null,
   // When a deleted product will be permanently removed.
   deletedAt: product.purgeAfter,
+  // Taken down by an admin (always null on products buyers can see).
+  removedAt: product.removedAt,
+  removalReason: product.removalReason,
   discount_codes: product.discountCodeIds,
   images: product.images.map((image) => ({
     id: image.id,
