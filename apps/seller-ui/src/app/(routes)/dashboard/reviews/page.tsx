@@ -14,7 +14,7 @@ interface SellerReview {
   reviewerName: string;
   createdAt: string;
   /** Null for a review of the shop itself. */
-  product: { id: string; title: string; slug: string } | null;
+  product: { id: string; title: string; slug: string; live: boolean } | null;
 }
 
 const PAGE_SIZE = 20;
@@ -97,7 +97,9 @@ const ReviewsPage = () => {
                   </time>
                 </div>
                 <p className="mt-1 text-xs text-slate-400">
-                  {review.product ? (
+                  {review.product && !review.product.live ? (
+                    <>On {review.product.title} (no longer on sale)</>
+                  ) : review.product ? (
                     <>
                       On{" "}
                       <a
