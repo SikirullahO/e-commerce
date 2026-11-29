@@ -1,6 +1,7 @@
 "use client";
 
 import useUser from "apps/user-ui/src/hooks/useUser";
+import NotificationBell from "apps/user-ui/src/shared/modules/notifications/notification-bell";
 import { CartIcon } from "../../../assets/svgs/cart-icon";
 import { ProfileIcon } from "../../../assets/svgs/profile-icon";
 import { navItems } from "../../../configs/constants";
@@ -181,6 +182,7 @@ const HeaderBottom = () => {
                 )}
               </div>
               <div className="flex items-center gap-5">
+                {!isLoading && user && <NotificationBell />}
                 <Link href={"/wishlist"} className="relative">
                   <HeartIcon />
                   <div className="w-6 h-6 border-2 border-white bg-red-500 absolute rounded-full flex items-center justify-center top-[-10px] right-[-10px]">
