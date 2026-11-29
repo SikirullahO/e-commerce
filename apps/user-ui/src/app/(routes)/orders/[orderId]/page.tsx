@@ -212,7 +212,7 @@ const OrderDetails = () => {
                   </span>
                   <span className="text-right">
                     <span className="block font-medium">{money(item.lineTotal)}</span>
-                    {shopOrder.status === "delivered" && item.productId && (
+                    {shopOrder.status === "delivered" && item.productAvailable && (
                       <Link
                         href={`/product/${item.slug}#reviews`}
                         className="text-sm text-brand hover:underline"
