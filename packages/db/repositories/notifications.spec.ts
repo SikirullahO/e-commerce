@@ -90,7 +90,7 @@ const setup = async (stock = 50) => {
   };
   const buyer: Recipient = { type: "user", id: user.id };
   const sellerRecipient: Recipient = { type: "seller", id: seller.id };
-  return { seller, shop, product, user, order, buyer, sellerRecipient };
+  return { seller, shop, product, user, address: address!, order, buyer, sellerRecipient };
 };
 
 const kinds = async (recipient: Recipient) =>
@@ -231,5 +231,44 @@ describe("reading notifications", () => {
         [user.id],
       ),
     ).rejects.toThrow();
+  });
+});
+
+describe("notification safety", () => {
+  it("tells the buyer once about a multi-shop order, and each seller once", async () => {
+    const shops = [await setup(), await setup(), await setup()];
+    const [first] = shops;
+    // The first buyer orders one item from each shop.
+    for (const other of shops) await addToCart(first.user.id, other.product.id, 1);
+    const { order } = await placeOrder({
+      userId: first.user.id,
+      idempotencyKey: `multi-${n}`,
+      paymentMethod: "online",
+      address: first.address,
+      shippingPerShopMinor: 0,
+      commissionBps: 500,
+      reservationMinutes: 30,
+    });
+    expect(order.shopOrders).toHaveLength(3);
+    await startPayment(order.id, first.user.id, `ref-multi-${n}`);
+    await confirmPayment(`ref-multi-${n}`, {
+      status: "success",
+      amountMinor: order.totalMinor,
+      currency: "NGN",
+      payload: {},
+    });
+    expect(await kinds(first.buyer)).toEqual(["payment_received"]);
+    for (const shop of shops) expect(await kinds(shop.sellerRecipient)).toEqual(["new_order"]);
+  });
+
+  it("never blocks a purchase because of a long product title, and keeps creation order", async () => {
+    const { product, order, sellerRecipient } = await setup(1);
+    await query("UPDATE products SET title = $2 WHERE id = $1", [product.id, "L".repeat(300)]);
+    await order("cash_on_delivery", 1); // stock 1 -> 0
+    const notes = await listNotifications(sellerRecipient, { limit: 10, offset: 0 });
+    // Newest first: the stock warning was written after the new-order message.
+    expect(notes.map((x) => x.kind)).toEqual(["low_stock", "new_order"]);
+    expect(notes[0].title.length).toBeLessThanOrEqual(200);
+    expect(notes[0].title).toBe(`${"L".repeat(79)}… is out of stock`);
   });
 });
