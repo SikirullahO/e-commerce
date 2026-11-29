@@ -33,6 +33,18 @@ import {
 import { changeUserPassword } from "../controller/password.controller";
 import { notificationHandlers } from "../controller/notification.controller";
 import {
+  getAdmins,
+  getAuditLog,
+  getPermissions,
+  getRoles,
+  postRole,
+  putAdminRole,
+  putAdminStatus,
+  putRole,
+  removeRole,
+} from "../controller/admin-team.controller";
+import { requirePermission } from "@packages/middleware/authorizeRoles";
+import {
   getPayoutAccount,
   getPayoutBanks,
   savePayoutAccountDetails,
@@ -79,6 +91,18 @@ router.post("/login-admin", loginAdmin);
 router.post("/refresh-token-admin", refreshAdminToken);
 router.post("/logout-admin", logoutAdmin);
 router.get("/logged-in-admin", isAdminAuthenticated, getAdmin);
+
+// admin team, roles and audit log; every route checks the admin's permissions
+const canManageAdmins = [isAdminAuthenticated, requirePermission("manage_admins")];
+router.get("/admin/permissions", ...canManageAdmins, getPermissions);
+router.get("/admin/roles", ...canManageAdmins, getRoles);
+router.post("/admin/roles", ...canManageAdmins, postRole);
+router.put("/admin/roles/:id", ...canManageAdmins, putRole);
+router.delete("/admin/roles/:id", ...canManageAdmins, removeRole);
+router.get("/admin/admins", ...canManageAdmins, getAdmins);
+router.put("/admin/admins/:id/role", ...canManageAdmins, putAdminRole);
+router.put("/admin/admins/:id/status", ...canManageAdmins, putAdminStatus);
+router.get("/admin/audit-log", isAdminAuthenticated, requirePermission("view_audit_log"), getAuditLog);
 
 // seller onboarding
 router.post("/create-shop", isSellerAuthenticated, createShop);
