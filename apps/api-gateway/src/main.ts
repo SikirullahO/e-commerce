@@ -65,6 +65,17 @@ app.get("/gateway-health", (_req, res) => {
 // unreachable, and log the cause for operators.
 const proxyTo = (serviceName: string, target: string) =>
   proxy(target, {
+    // The gateway has already read the body, so the client's
+    // "Expect: 100-continue" handshake is finished here. Passing the header on
+    // makes the service wait for a body that is sent differently, and the
+    // request fails (Windows PowerShell and some HTTP libraries send it).
+    proxyReqOptDecorator: (options) => {
+      if (options.headers) {
+        delete (options.headers as Record<string, unknown>).expect;
+        delete (options.headers as Record<string, unknown>).Expect;
+      }
+      return options;
+    },
     proxyErrorHandler: (error: NodeJS.ErrnoException, res: Response) => {
       console.error(
         `Proxy to ${serviceName} failed:`,
