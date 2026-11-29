@@ -8,6 +8,9 @@ export const resetTables = async () => {
       product_analytics, processed_events, shop_followers, seller_payout_accounts, product_reviews, notifications
     RESTART IDENTITY CASCADE
   `);
+  // Admin data: keep the built-in roles that migrations create.
+  await query("TRUNCATE admins, admin_audit_events RESTART IDENTITY CASCADE");
+  await query("DELETE FROM admin_roles WHERE NOT is_builtin");
 };
 
 export { closePool };

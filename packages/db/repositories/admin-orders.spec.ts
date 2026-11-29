@@ -87,7 +87,8 @@ const setup = async () => {
     ).order;
   };
   const [admin] = await query<{ id: string }>(
-    "INSERT INTO admins (name, email, password_hash) VALUES ('A', $1, 'h') RETURNING id",
+    `INSERT INTO admins (name, email, password_hash, role_id)
+     VALUES ('A', $1, 'h', (SELECT id FROM admin_roles WHERE name = 'Super admin')) RETURNING id`,
     [`admin${n}@example.com`],
   );
   return { buyer, order, adminId: admin.id };
