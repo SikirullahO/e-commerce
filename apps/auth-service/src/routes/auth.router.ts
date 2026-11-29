@@ -31,6 +31,7 @@ import {
   removeAddress,
 } from "../controller/address.controller";
 import { changeUserPassword } from "../controller/password.controller";
+import { notificationHandlers } from "../controller/notification.controller";
 import {
   getPayoutAccount,
   getPayoutBanks,
@@ -86,5 +87,18 @@ router.post("/create-shop", isSellerAuthenticated, createShop);
 router.get("/payout-banks", isSellerAuthenticated, getPayoutBanks);
 router.get("/payout-account", isSellerAuthenticated, getPayoutAccount);
 router.put("/payout-account", isSellerAuthenticated, savePayoutAccountDetails);
+
+// notifications, for the signed-in buyer or seller only
+const buyerNotifications = notificationHandlers("user");
+router.get("/notifications", isUserAuthenticated, buyerNotifications.list);
+router.get("/notifications/unread-count", isUserAuthenticated, buyerNotifications.unreadCount);
+router.post("/notifications/read-all", isUserAuthenticated, buyerNotifications.markAllRead);
+router.post("/notifications/:id/read", isUserAuthenticated, buyerNotifications.markRead);
+
+const sellerNotifications = notificationHandlers("seller");
+router.get("/seller/notifications", isSellerAuthenticated, sellerNotifications.list);
+router.get("/seller/notifications/unread-count", isSellerAuthenticated, sellerNotifications.unreadCount);
+router.post("/seller/notifications/read-all", isSellerAuthenticated, sellerNotifications.markAllRead);
+router.post("/seller/notifications/:id/read", isSellerAuthenticated, sellerNotifications.markRead);
 
 export default router;
