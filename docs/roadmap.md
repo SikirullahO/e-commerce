@@ -32,12 +32,12 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
 
 1. [x] Product and shop reviews and ratings, verified buyers only; seller Reviews page (§3, §4)
 2. [x] Notifications for buyers and sellers, created with each event; 90-day retention (§3, §4, §13)
-3. [ ] Admin app (§5)
-   - [ ] Granular admin roles and permissions (admins currently have one level) (§5, §11)
-   - [ ] Platform stats, order oversight, refund queue screen
-   - [ ] Seller verification and suspension, product moderation, category management
-   - [ ] Marking manual seller payouts as paid; payout and transaction history (§4)
-   - [ ] Audit log access (§5, §26)
+3. [~] Admin app on port 3002 (§5)
+   - [x] 3a: Granular admin roles and permissions, team management, lock-out protection (§5, §11)
+   - [~] Platform stats (3a done); 3b: order oversight and refund queue screens
+   - [ ] 3c: Seller verification and suspension, product moderation, category management
+   - [ ] 3d: Marking manual seller payouts as paid; payout and transaction history (§4)
+   - [x] 3a: Append-only audit log and its page (§5, §26)
 4. [ ] Buyer–seller chat (human first) (§3)
 5. [ ] Cancellation and return requests; disputes (§3, §5)
 6. [ ] Provider-independent payment interface, keeping Paystack as the first provider (§6)
