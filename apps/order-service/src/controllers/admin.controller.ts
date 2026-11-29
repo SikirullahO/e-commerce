@@ -16,6 +16,7 @@ import type { OrderStatus } from "@packages/db/repositories/orders";
 import { isUuid } from "@packages/utils/ids";
 import { fromMinorUnits } from "@packages/utils/money";
 import { toApiOrder } from "../utils/order-serializer";
+import { orderNumberSearch } from "../utils/order-search";
 
 const ORDER_STATUSES: OrderStatus[] = [
   "pending_payment",
@@ -52,10 +53,11 @@ export const adminListOrders = async (
         `status must be one of: ${ORDER_STATUSES.join(", ")}`,
       );
     }
-    const search = typeof req.query.q === "string" ? req.query.q.trim() : "";
-    if (search && !ORDER_NUMBER_SEARCH.test(search)) {
+    const rawSearch = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    if (rawSearch && !ORDER_NUMBER_SEARCH.test(rawSearch)) {
       throw new ValidationError("Search by order number, for example EB-000123.");
     }
+    const search = orderNumberSearch(rawSearch);
     const page = Math.min(Math.max(parseInt(String(req.query.page ?? ""), 10) || 1, 1), MAX_PAGE);
     const limit = Math.min(
       Math.max(parseInt(String(req.query.limit ?? ""), 10) || 25, 1),

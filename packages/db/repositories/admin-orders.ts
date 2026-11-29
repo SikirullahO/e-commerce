@@ -41,7 +41,7 @@ export const listAllOrders = (
             o.created_at AS "createdAt", o.paid_at AS "paidAt"
      FROM orders o JOIN users u ON u.id = o.user_id
      WHERE ($1::text IS NULL OR o.status = $1)
-       AND ($4::text IS NULL OR starts_with(o.order_number, upper($4)))
+       AND ($4::text IS NULL OR o.order_number LIKE upper($4) || '%')
      ORDER BY o.created_at DESC, o.id
      LIMIT $2 OFFSET $3`,
     [options.status ?? null, options.limit, options.offset, options.orderNumber ?? null],
