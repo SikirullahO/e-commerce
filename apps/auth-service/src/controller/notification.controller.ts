@@ -12,6 +12,8 @@ import { isUuid } from "@packages/utils/ids";
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 50;
+/** Far beyond any real history; keeps the database offset in range. */
+const MAX_PAGE = 100_000;
 
 /** The recipient is always the signed-in buyer or seller, never an id from the request. */
 const recipientFor = (role: Recipient["type"]) => (req: Request): Recipient => {
@@ -31,7 +33,7 @@ const toApiNotification = (notification: Notification) => ({
 });
 
 const parsePage = (query: Request["query"]) => {
-  const page = Math.max(parseInt(String(query.page ?? ""), 10) || 1, 1);
+  const page = Math.min(Math.max(parseInt(String(query.page ?? ""), 10) || 1, 1), MAX_PAGE);
   const requested = parseInt(String(query.limit ?? ""), 10) || DEFAULT_PAGE_SIZE;
   const limit = Math.min(Math.max(requested, 1), MAX_PAGE_SIZE);
   return { page, limit, offset: (page - 1) * limit, unreadOnly: query.unread === "true" };

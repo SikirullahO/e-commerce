@@ -23,6 +23,8 @@ import { isUuid } from "@packages/utils/ids";
 import { parseRoleInput } from "../utils/admin-team.validation";
 
 const AUDIT_PAGE_SIZE = 50;
+/** Far beyond any real history; keeps the database offset in range. */
+const MAX_PAGE = 100_000;
 
 /** The acting admin always comes from the session. */
 const actorOf = (req: Request): Actor => {
@@ -128,7 +130,7 @@ export const putAdminStatus = wrap("Admin", async (req, res) => {
 // -------------------------------------------------------------- audit log
 
 export const getAuditLog = wrap("Audit event", async (req, res) => {
-  const page = Math.max(parseInt(String(req.query.page ?? ""), 10) || 1, 1);
+  const page = Math.min(Math.max(parseInt(String(req.query.page ?? ""), 10) || 1, 1), MAX_PAGE);
   const adminId = typeof req.query.adminId === "string" && isUuid(req.query.adminId) ? req.query.adminId : undefined;
   const action =
     typeof req.query.action === "string" && /^[a-z_.]{1,60}$/.test(req.query.action) ? req.query.action : undefined;
