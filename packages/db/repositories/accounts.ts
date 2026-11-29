@@ -49,9 +49,17 @@ export interface Seller {
   phoneNumber: string;
   country: string;
   stripeAccountId: string | null;
+  /** Buyers only see a verified, unsuspended seller's shop. */
+  verificationStatus: SellerVerificationStatus;
+  /** Why the seller was last rejected. */
+  verificationNote: string | null;
+  suspendedAt: Date | null;
+  suspensionReason: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
+
+export type SellerVerificationStatus = "pending" | "verified" | "rejected";
 
 export interface SellerWithShop extends Seller {
   shop: Shop | null;
@@ -78,6 +86,8 @@ const USER_COLUMNS = `
 const SELLER_COLUMNS = `
   s.id, s.name, s.email, s.phone_number AS "phoneNumber", s.country,
   s.stripe_account_id AS "stripeAccountId",
+  s.verification_status AS "verificationStatus", s.verification_note AS "verificationNote",
+  s.suspended_at AS "suspendedAt", s.suspension_reason AS "suspensionReason",
   s.created_at AS "createdAt", s.updated_at AS "updatedAt"`;
 
 export const SHOP_COLUMNS = `

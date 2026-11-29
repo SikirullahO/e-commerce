@@ -1,6 +1,7 @@
 import { query, queryOne, Queryable, withTransaction } from "../index";
 import { Actor, recordAuditEvent } from "./admins";
 import { findOrderById, Order, OrderStatus } from "./orders";
+import { liveProductSql } from "./visibility";
 
 /**
  * Read models and actions for platform administrators. Every function here
@@ -138,6 +139,8 @@ export interface PlatformStats {
   refundsOwed: number;
   buyers: number;
   sellers: number;
+  /** New or resubmitted sellers waiting for an admin to verify them. */
+  sellersAwaitingReview: number;
   liveProducts: number;
 }
 
@@ -156,14 +159,21 @@ export const getPlatformStats = async (db?: Queryable): Promise<PlatformStats> =
       [],
       db,
     ),
-    queryOne<{ refundsOwed: number; buyers: number; sellers: number; liveProducts: number }>(
+    queryOne<{
+      refundsOwed: number;
+      buyers: number;
+      sellers: number;
+      sellersAwaitingReview: number;
+      liveProducts: number;
+    }>(
       `SELECT
          (SELECT count(*)::int FROM payments WHERE requires_refund AND refunded_at IS NULL)
            AS "refundsOwed",
          (SELECT count(*)::int FROM users) AS buyers,
          (SELECT count(*)::int FROM sellers) AS sellers,
-         (SELECT count(*)::int FROM products WHERE deleted_at IS NULL AND status = 'Active')
-           AS "liveProducts"`,
+         (SELECT count(*)::int FROM sellers
+          WHERE verification_status = 'pending' AND suspended_at IS NULL) AS "sellersAwaitingReview",
+         (SELECT count(*)::int FROM products p WHERE ${liveProductSql("p")}) AS "liveProducts"`,
       [],
       db,
     ),
@@ -175,6 +185,7 @@ export const getPlatformStats = async (db?: Queryable): Promise<PlatformStats> =
     refundsOwed: counts?.refundsOwed ?? 0,
     buyers: counts?.buyers ?? 0,
     sellers: counts?.sellers ?? 0,
+    sellersAwaitingReview: counts?.sellersAwaitingReview ?? 0,
     liveProducts: counts?.liveProducts ?? 0,
   };
 };
