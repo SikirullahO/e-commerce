@@ -54,6 +54,15 @@ import {
   isSellerAuthenticated,
   isUserAuthenticated,
 } from "@packages/middleware/isAuthenticated";
+import {
+  getSeller as getSellerForAdmin,
+  getSellers,
+  postReinstateSeller,
+  postRejectSeller,
+  postRequestReview,
+  postSuspendSeller,
+  postVerifySeller,
+} from "../controller/admin-sellers.controller";
 
 const router: Router = express.Router();
 
@@ -82,6 +91,7 @@ router.post("/login-seller", loginSeller);
 router.post("/refresh-token-seller", refreshSellerToken);
 router.post("/logout-seller", logoutSeller);
 router.get("/logged-in-seller", isSellerAuthenticated, getSeller);
+router.post("/seller/request-review", isSellerAuthenticated, postRequestReview);
 router.post("/forgot-password-seller", sellerForgotPassword);
 router.post("/verify-forgot-password-seller", verifySellerForgotPassword);
 router.post("/reset-password-seller", resetSellerPassword);
@@ -103,6 +113,15 @@ router.get("/admin/admins", ...canManageAdmins, getAdmins);
 router.put("/admin/admins/:id/role", ...canManageAdmins, putAdminRole);
 router.put("/admin/admins/:id/status", ...canManageAdmins, putAdminStatus);
 router.get("/admin/audit-log", isAdminAuthenticated, requirePermission("view_audit_log"), getAuditLog);
+
+// seller verification and suspension
+const canManageSellers = [isAdminAuthenticated, requirePermission("manage_sellers")];
+router.get("/admin/sellers", ...canManageSellers, getSellers);
+router.get("/admin/sellers/:id", ...canManageSellers, getSellerForAdmin);
+router.post("/admin/sellers/:id/verify", ...canManageSellers, postVerifySeller);
+router.post("/admin/sellers/:id/reject", ...canManageSellers, postRejectSeller);
+router.post("/admin/sellers/:id/suspend", ...canManageSellers, postSuspendSeller);
+router.post("/admin/sellers/:id/reinstate", ...canManageSellers, postReinstateSeller);
 
 // seller onboarding
 router.post("/create-shop", isSellerAuthenticated, createShop);
