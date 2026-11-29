@@ -166,7 +166,7 @@ const OrderDetailPage = () => {
         <h2 id="payments-heading" className="font-semibold">Payment attempts</h2>
         {payments.length === 0 ? (
           <p className="mt-2 text-sm text-slate-400">
-            {order.paymentMethod === "online" ? "The buyer has not started a payment." : "Paid on delivery; no online payment."}
+            {order.paymentMethod === "online" ? "The buyer has not started a payment." : "Pay on delivery; no online payment."}
           </p>
         ) : (
           <table className="mt-3 w-full text-sm">
