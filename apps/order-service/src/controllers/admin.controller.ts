@@ -111,7 +111,7 @@ export const adminMarkRefunded = async (
 
     const result = await markPaymentRefunded(
       req.params.paymentId,
-      adminId,
+      { id: adminId, email: req.admin!.email },
       note,
     );
     if (result === "not_found") throw new NotFoundError("Refund not found.");

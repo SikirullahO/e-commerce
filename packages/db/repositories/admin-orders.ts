@@ -1,4 +1,5 @@
-import { query, queryOne, Queryable } from "../index";
+import { query, queryOne, Queryable, withTransaction } from "../index";
+import { Actor, recordAuditEvent } from "./admins";
 import type { OrderStatus } from "./orders";
 
 /**
@@ -83,27 +84,37 @@ export type MarkRefundedResult = "refunded" | "not_found" | "already_refunded";
  * Records that an owed refund was paid back (through Paystack or a bank
  * transfer), by whom and with what reference. Each refund is recorded once.
  */
-export const markPaymentRefunded = async (
-  paymentId: string,
-  adminId: string,
-  note: string,
-  db?: Queryable,
-): Promise<MarkRefundedResult> => {
-  const updated = await queryOne<{ id: string }>(
-    `UPDATE payments SET refunded_at = now(), refunded_by = $2, refund_note = $3
-     WHERE id = $1 AND requires_refund AND refunded_at IS NULL
-     RETURNING id`,
-    [paymentId, adminId, note],
-    db,
-  );
-  if (updated) return "refunded";
-  const exists = await queryOne<{ refundedAt: Date | null }>(
-    `SELECT refunded_at AS "refundedAt" FROM payments WHERE id = $1 AND requires_refund`,
-    [paymentId],
-    db,
-  );
-  return exists ? "already_refunded" : "not_found";
-};
+export const markPaymentRefunded = (paymentId: string, actor: Actor, note: string) =>
+  withTransaction(async (client): Promise<MarkRefundedResult> => {
+    const updated = await queryOne<{ id: string; reference: string; amountMinor: number; currency: string }>(
+      `UPDATE payments SET refunded_at = now(), refunded_by = $2, refund_note = $3
+       WHERE id = $1 AND requires_refund AND refunded_at IS NULL
+       RETURNING id, reference, amount_minor::float8 AS "amountMinor", currency`,
+      [paymentId, actor.id, note],
+      client,
+    );
+    if (updated) {
+      // Recorded in the same transaction: no refund without its audit entry.
+      await recordAuditEvent(client, actor, {
+        action: "payment.refund_recorded",
+        targetType: "payment",
+        targetId: paymentId,
+        details: {
+          reference: updated.reference,
+          amountMinor: updated.amountMinor,
+          currency: updated.currency,
+          note,
+        },
+      });
+      return "refunded";
+    }
+    const exists = await queryOne<{ refundedAt: Date | null }>(
+      `SELECT refunded_at AS "refundedAt" FROM payments WHERE id = $1 AND requires_refund`,
+      [paymentId],
+      client,
+    );
+    return exists ? "already_refunded" : "not_found";
+  });
 
 export interface PlatformStats {
   ordersByStatus: Record<string, number>;

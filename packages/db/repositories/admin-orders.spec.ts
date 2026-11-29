@@ -141,10 +141,14 @@ describe("admin orders", () => {
     ]);
     expect((await listRefundQueue())[0].sellerSharesPaidMinor).toBe(90000);
 
-    expect(await markPaymentRefunded(item.paymentId, adminId, "Paystack refund RF-1")).toBe(
-      "refunded",
+    const actor = { id: adminId, email: `admin${n}@example.com` };
+    expect(await markPaymentRefunded(item.paymentId, actor, "Paystack refund RF-1")).toBe("refunded");
+    expect(await markPaymentRefunded(item.paymentId, actor, "again")).toBe("already_refunded");
+    // Exactly one audit entry, for the refund actually recorded.
+    const audit = await query<{ action: string; target_id: string }>(
+      "SELECT action, target_id FROM admin_audit_events",
     );
-    expect(await markPaymentRefunded(item.paymentId, adminId, "again")).toBe("already_refunded");
+    expect(audit).toEqual([{ action: "payment.refund_recorded", target_id: item.paymentId }]);
     expect(await listRefundQueue()).toEqual([]);
   });
 
@@ -159,7 +163,7 @@ describe("admin orders", () => {
       payload: {},
     });
     const [payment] = await query<{ id: string }>("SELECT id FROM payments WHERE reference = 'ref-ok'");
-    expect(await markPaymentRefunded(payment.id, adminId, "x")).toBe("not_found");
+    expect(await markPaymentRefunded(payment.id, { id: adminId, email: "a@example.com" }, "x")).toBe("not_found");
   });
 
   it("reports platform totals from paid and confirmed orders only", async () => {
