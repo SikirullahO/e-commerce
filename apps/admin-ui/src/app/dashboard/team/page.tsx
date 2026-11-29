@@ -85,17 +85,17 @@ const AdminsTable = ({ admins, roles }: { admins: TeamMember[]; roles: Role[] })
   const busy = changeRole.isPending || changeStatus.isPending;
 
   return (
-    <section aria-labelledby="admins-heading" className="rounded-lg bg-white ring-1 ring-slate-200">
-      <div className="border-b border-slate-200 p-4">
+    <section aria-labelledby="admins-heading" className="rounded-lg border border-slate-800 bg-slate-900">
+      <div className="border-b border-slate-800 p-4">
         <h2 id="admins-heading" className="font-semibold">Admins</h2>
-        <p className="text-sm text-slate-500">
-          New admins are added with <code className="rounded bg-slate-100 px-1">npm run admin:create</code> for now.
+        <p className="text-sm text-slate-400">
+          New admins are added with <code className="rounded bg-slate-800 px-1">npm run admin:create</code> for now.
         </p>
       </div>
-      {error && <p role="alert" className="m-4 rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="m-4 rounded-md bg-red-950 p-3 text-sm text-red-200">{error}</p>}
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-left text-slate-500">
+          <thead className="text-left text-slate-400">
             <tr>
               <th scope="col" className="p-4 font-medium">Name</th>
               <th scope="col" className="p-4 font-medium">Role</th>
@@ -107,10 +107,10 @@ const AdminsTable = ({ admins, roles }: { admins: TeamMember[]; roles: Role[] })
             {admins.map((member) => {
               const self = member.id === me?.id;
               return (
-                <tr key={member.id} className={`border-t border-slate-100 ${member.isActive ? "" : "text-slate-400"}`}>
+                <tr key={member.id} className={`border-t border-slate-800 ${member.isActive ? "" : "text-slate-400"}`}>
                   <td className="p-4">
                     <span className="block font-medium">{member.name}{self && " (you)"}</span>
-                    <span className="block text-xs text-slate-500">{member.email}</span>
+                    <span className="block text-xs text-slate-400">{member.email}</span>
                   </td>
                   <td className="p-4">
                     <label className="sr-only" htmlFor={`role-${member.id}`}>Role for {member.name}</label>
@@ -119,7 +119,7 @@ const AdminsTable = ({ admins, roles }: { admins: TeamMember[]; roles: Role[] })
                       value={member.roleId}
                       disabled={self || busy}
                       onChange={(event) => changeRole.mutate({ id: member.id, roleId: event.target.value })}
-                      className="rounded-md border border-slate-300 bg-white px-2 py-1 disabled:opacity-60"
+                      className="rounded-md border border-slate-700 bg-slate-950 text-white px-2 py-1 disabled:opacity-60"
                     >
                       {roles.map((role) => (
                         <option key={role.id} value={role.id}>{role.name}</option>
@@ -129,7 +129,7 @@ const AdminsTable = ({ admins, roles }: { admins: TeamMember[]; roles: Role[] })
                   <td className="p-4">{formatDate(member.lastLoginAt)}</td>
                   <td className="p-4">
                     {self ? (
-                      <span className="text-slate-500">Active</span>
+                      <span className="text-slate-400">Active</span>
                     ) : (
                       <button
                         type="button"
@@ -141,7 +141,7 @@ const AdminsTable = ({ admins, roles }: { admins: TeamMember[]; roles: Role[] })
                           }
                         }}
                         className={`rounded-md border px-3 py-1 text-xs disabled:opacity-60 ${
-                          member.isActive ? "border-red-200 text-red-700 hover:bg-red-50" : "border-slate-300 hover:bg-slate-50"
+                          member.isActive ? "border-red-900 text-red-300 hover:bg-red-950" : "border-slate-700 hover:bg-slate-800"
                         }`}
                       >
                         {member.isActive ? "Turn off access" : "Turn on access"}
@@ -198,20 +198,20 @@ const RoleForm = ({
     });
 
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-lg border border-indigo-200 bg-indigo-50/40 p-4">
+    <form onSubmit={submit} className="space-y-3 rounded-lg border border-sky-900 bg-sky-500/5 p-4">
       <h3 className="font-semibold">{role ? `Edit ${role.name}` : "New role"}</h3>
       <div>
-        <label htmlFor="role-name" className="mb-1 block text-sm text-slate-700">Name</label>
+        <label htmlFor="role-name" className="mb-1 block text-sm text-slate-300">Name</label>
         <input id="role-name" maxLength={60} required value={name} onChange={(e) => setName(e.target.value)}
-          className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm" />
+          className="w-full rounded-md border border-slate-700 bg-slate-950 text-white px-3 py-2 text-sm" />
       </div>
       <div>
-        <label htmlFor="role-description" className="mb-1 block text-sm text-slate-700">Description (optional)</label>
+        <label htmlFor="role-description" className="mb-1 block text-sm text-slate-300">Description (optional)</label>
         <input id="role-description" maxLength={300} value={description} onChange={(e) => setDescription(e.target.value)}
-          className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm" />
+          className="w-full rounded-md border border-slate-700 bg-slate-950 text-white px-3 py-2 text-sm" />
       </div>
       <fieldset>
-        <legend className="mb-1 text-sm text-slate-700">Permissions</legend>
+        <legend className="mb-1 text-sm text-slate-300">Permissions</legend>
         <ul className="grid gap-1 sm:grid-cols-2">
           {permissions.map((permission) => (
             <li key={permission.code}>
@@ -224,13 +224,13 @@ const RoleForm = ({
         </ul>
       </fieldset>
       {save.isError && (
-        <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">
+        <p role="alert" className="rounded-md bg-red-950 p-3 text-sm text-red-200">
           {errorMessage(save.error, "The role could not be saved.")}
         </p>
       )}
       <div className="flex gap-3">
         <button type="submit" disabled={save.isPending || !name.trim()}
-          className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-60">
+          className="rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-60">
           {save.isPending ? "Saving…" : role ? "Save role" : "Create role"}
         </button>
         <button type="button" onClick={onDone} className="text-sm underline">Cancel</button>
@@ -253,12 +253,12 @@ const RolesSection = ({ roles, permissions }: { roles: Role[]; permissions: Perm
       : codes.map((code) => permissions.find((p) => p.code === code)?.description ?? code).join(" · ");
 
   return (
-    <section aria-labelledby="roles-heading" className="rounded-lg bg-white ring-1 ring-slate-200">
-      <div className="flex items-center justify-between border-b border-slate-200 p-4">
+    <section aria-labelledby="roles-heading" className="rounded-lg border border-slate-800 bg-slate-900">
+      <div className="flex items-center justify-between border-b border-slate-800 p-4">
         <h2 id="roles-heading" className="font-semibold">Roles</h2>
         {editing === null && (
           <button type="button" onClick={() => setEditing("new")}
-            className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-3 py-1.5 text-sm text-white hover:bg-indigo-500">
+            className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-3 py-1.5 text-sm text-white hover:bg-sky-500">
             <Plus size={15} aria-hidden="true" /> New role
           </button>
         )}
@@ -268,31 +268,31 @@ const RolesSection = ({ roles, permissions }: { roles: Role[]; permissions: Perm
           <RoleForm role={editing === "new" ? null : editing} permissions={permissions} onDone={() => setEditing(null)} />
         )}
         {remove.isError && (
-          <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">
+          <p role="alert" className="rounded-md bg-red-950 p-3 text-sm text-red-200">
             {errorMessage(remove.error, "The role could not be deleted.")}
           </p>
         )}
-        <ul className="divide-y divide-slate-100">
+        <ul className="divide-y divide-slate-800">
           {roles.map((role) => (
             <li key={role.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
               <div className="min-w-0">
                 <p className="flex items-center gap-2 font-medium">
                   {role.name}
                   {role.isBuiltin && (
-                    <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 text-xs text-slate-500">
+                    <span className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 text-xs text-slate-400">
                       <Lock size={11} aria-hidden="true" /> Built-in
                     </span>
                   )}
-                  <span className="text-xs font-normal text-slate-500">
+                  <span className="text-xs font-normal text-slate-400">
                     {role.adminCount} {role.adminCount === 1 ? "admin" : "admins"}
                   </span>
                 </p>
-                {role.description && <p className="text-sm text-slate-600">{role.description}</p>}
-                <p className="mt-1 text-xs text-slate-500">{describe(role.permissions)}</p>
+                {role.description && <p className="text-sm text-slate-300">{role.description}</p>}
+                <p className="mt-1 text-xs text-slate-400">{describe(role.permissions)}</p>
               </div>
               {!role.isBuiltin && (
                 <div className="flex gap-2">
-                  <button type="button" onClick={() => setEditing(role)} className="rounded-md border border-slate-300 p-1.5 hover:bg-slate-50">
+                  <button type="button" onClick={() => setEditing(role)} className="rounded-md border border-slate-700 bg-slate-950 text-white p-1.5 hover:bg-slate-800">
                     <Pencil size={14} aria-hidden="true" />
                     <span className="sr-only">Edit {role.name}</span>
                   </button>
@@ -302,7 +302,7 @@ const RolesSection = ({ roles, permissions }: { roles: Role[]; permissions: Perm
                     onClick={() => {
                       if (window.confirm(`Delete the ${role.name} role?`)) remove.mutate(role.id);
                     }}
-                    className="rounded-md border border-red-200 p-1.5 text-red-700 hover:bg-red-50 disabled:opacity-60"
+                    className="rounded-md border border-red-900 p-1.5 text-red-300 hover:bg-red-950 disabled:opacity-60"
                   >
                     <Trash2 size={14} aria-hidden="true" />
                     <span className="sr-only">Delete {role.name}</span>
@@ -323,19 +323,19 @@ const TeamPage = () => {
   const { admins, roles, permissions } = useTeamData();
 
   if (!can("manage_admins")) {
-    return <p className="text-slate-600">Your role does not include managing admins.</p>;
+    return <p className="text-slate-300">Your role does not include managing admins.</p>;
   }
   const failed = admins.isError || roles.isError || permissions.isError;
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold">Team & roles</h1>
-        <p className="mt-1 text-sm text-slate-500">
+        <p className="mt-1 text-sm text-slate-400">
           Every change here is recorded in the audit log. At least one active admin must always be able to manage admins.
         </p>
       </div>
       {failed ? (
-        <p role="alert" className="text-red-600">The team could not be loaded.</p>
+        <p role="alert" className="text-red-400">The team could not be loaded.</p>
       ) : !admins.data || !roles.data || !permissions.data ? (
         <Loader2 className="animate-spin text-slate-400" aria-label="Loading team" />
       ) : (

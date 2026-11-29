@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import React, { FormEvent, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AxiosError } from "axios";
-import { Eye, EyeOff, Loader2, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
+import LogoMark from "apps/admin-ui/src/shared/logo-mark";
 import axiosInstance from "apps/admin-ui/src/utils/axiosInstance";
 import { ADMIN_QUERY_KEY } from "apps/admin-ui/src/hooks/useAdmin";
 
@@ -37,16 +38,16 @@ const LoginPage = () => {
 
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
-      <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
+      <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-xl border border-slate-800 bg-slate-900 p-8">
         <div className="text-center">
-          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
-            <ShieldCheck aria-hidden="true" />
+          <span className="flex justify-center">
+            <LogoMark size={48} />
           </span>
-          <h1 className="mt-3 text-xl font-semibold">Ebuy Admin</h1>
-          <p className="mt-1 text-sm text-slate-500">Sign in with your admin account.</p>
+          <h1 className="mt-3 font-Poppins text-xl font-semibold">Ebuy Admin</h1>
+          <p className="mt-1 text-sm text-slate-400">Sign in with your admin account.</p>
         </div>
         <div>
-          <label htmlFor="email" className="mb-1 block text-sm text-slate-700">Email</label>
+          <label htmlFor="email" className="mb-1 block text-sm text-slate-300">Email</label>
           <input
             id="email"
             type="email"
@@ -54,11 +55,11 @@ const LoginPage = () => {
             required
             value={email}
             onChange={(event) => setEmail(event.target.value)}
-            className="w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-indigo-500"
+            className="w-full rounded-md border border-slate-700 bg-slate-950 text-white px-3 py-2 outline-none focus:border-sky-500"
           />
         </div>
         <div>
-          <label htmlFor="password" className="mb-1 block text-sm text-slate-700">Password</label>
+          <label htmlFor="password" className="mb-1 block text-sm text-slate-300">Password</label>
           <div className="relative">
             <input
               id="password"
@@ -67,7 +68,7 @@ const LoginPage = () => {
               required
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              className="w-full rounded-md border border-slate-300 px-3 py-2 pr-10 outline-none focus:border-indigo-500"
+              className="w-full rounded-md border border-slate-700 bg-slate-950 text-white px-3 py-2 pr-10 outline-none focus:border-sky-500"
             />
             <button
               type="button"
@@ -79,11 +80,11 @@ const LoginPage = () => {
             </button>
           </div>
         </div>
-        {error && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+        {error && <p role="alert" className="rounded-md bg-red-950 p-3 text-sm text-red-200">{error}</p>}
         <button
           type="submit"
           disabled={login.isPending || !email || !password}
-          className="flex w-full items-center justify-center gap-2 rounded-md bg-indigo-600 py-2.5 font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
+          className="flex w-full items-center justify-center gap-2 rounded-md bg-sky-600 py-2.5 font-medium text-white hover:bg-sky-500 disabled:opacity-60"
         >
           {login.isPending && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
           {login.isPending ? "Signing in…" : "Sign in"}

@@ -27,8 +27,8 @@ const money = (amount: number, currency: string) =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency }).format(amount);
 
 const Figure = ({ label, value }: { label: string; value: string }) => (
-  <div className="rounded-lg bg-white p-5 ring-1 ring-slate-200">
-    <dt className="text-sm text-slate-500">{label}</dt>
+  <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">
+    <dt className="text-sm text-slate-400">{label}</dt>
     <dd className="mt-1 text-2xl font-semibold">{value}</dd>
   </div>
 );
@@ -39,7 +39,7 @@ const Stats = () => {
     queryKey: ["admin-stats"],
     queryFn: async () => (await axiosInstance.get<{ stats: PlatformStats }>("/order/api/admin/stats")).data.stats,
   });
-  if (stats.isError) return <p role="alert" className="text-red-600">Platform figures could not be loaded.</p>;
+  if (stats.isError) return <p role="alert" className="text-red-400">Platform figures could not be loaded.</p>;
   if (!stats.data) return <Loader2 className="animate-spin text-slate-400" aria-label="Loading figures" />;
   const s = stats.data;
   return (
@@ -57,12 +57,12 @@ const Stats = () => {
         <Figure label="Live products" value={s.liveProducts.toLocaleString("en-NG")} />
         <Figure label="Refunds owed" value={s.refundsOwed.toLocaleString("en-NG")} />
       </dl>
-      <section aria-labelledby="orders-heading" className="mt-6 rounded-lg bg-white p-5 ring-1 ring-slate-200">
+      <section aria-labelledby="orders-heading" className="mt-6 rounded-lg border border-slate-800 bg-slate-900 p-5">
         <h2 id="orders-heading" className="font-semibold">Orders by status</h2>
         <dl className="mt-3 grid grid-cols-2 gap-y-2 text-sm sm:grid-cols-5">
           {Object.entries(s.ordersByStatus).map(([status, count]) => (
             <div key={status}>
-              <dt className="text-slate-500">{ORDER_STATUS_TEXT[status] ?? status}</dt>
+              <dt className="text-slate-400">{ORDER_STATUS_TEXT[status] ?? status}</dt>
               <dd className="font-semibold">{count}</dd>
             </div>
           ))}
@@ -77,13 +77,13 @@ const OverviewPage = () => {
   return (
     <div>
       <h1 className="text-2xl font-semibold">Welcome, {admin?.name.split(" ")[0]}</h1>
-      <p className="mt-1 text-sm text-slate-500">
+      <p className="mt-1 text-sm text-slate-400">
         You are signed in with the {admin?.roleName} role.
       </p>
       {can("view_dashboard") ? (
         <Stats />
       ) : (
-        <p className="mt-6 rounded-lg bg-white p-5 text-sm text-slate-600 ring-1 ring-slate-200">
+        <p className="mt-6 rounded-lg border border-slate-800 bg-slate-900 p-5 text-sm text-slate-300">
           Your role does not include platform figures. Use the menu for the areas you can work in.
         </p>
       )}

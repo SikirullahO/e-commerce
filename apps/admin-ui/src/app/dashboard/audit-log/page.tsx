@@ -99,7 +99,7 @@ const AuditLogPage = () => {
   });
 
   if (!can("view_audit_log")) {
-    return <p className="text-slate-600">Your role does not include the audit log.</p>;
+    return <p className="text-slate-300">Your role does not include the audit log.</p>;
   }
 
   return (
@@ -107,17 +107,17 @@ const AuditLogPage = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Audit log</h1>
-          <p className="mt-1 text-sm text-slate-500">Every administrative change, newest first. Entries cannot be edited.</p>
+          <p className="mt-1 text-sm text-slate-400">Every administrative change, newest first. Entries cannot be edited.</p>
         </div>
         <label className="text-sm">
-          <span className="mr-2 text-slate-600">Show</span>
+          <span className="mr-2 text-slate-300">Show</span>
           <select
             value={action}
             onChange={(event) => {
               setAction(event.target.value);
               setPage(1);
             }}
-            className="rounded-md border border-slate-300 bg-white px-2 py-1"
+            className="rounded-md border border-slate-700 bg-slate-950 text-white px-2 py-1"
           >
             {FILTERS.map((filter) => (
               <option key={filter.value} value={filter.value}>{filter.label}</option>
@@ -126,16 +126,16 @@ const AuditLogPage = () => {
         </label>
       </div>
 
-      <section aria-label="Audit events" className="mt-6 overflow-x-auto rounded-lg bg-white ring-1 ring-slate-200">
+      <section aria-label="Audit events" className="mt-6 overflow-x-auto rounded-lg border border-slate-800 bg-slate-900">
         {events.isError ? (
-          <p role="alert" className="p-4 text-red-600">The audit log could not be loaded.</p>
+          <p role="alert" className="p-4 text-red-400">The audit log could not be loaded.</p>
         ) : !events.data ? (
           <div className="p-4"><Loader2 className="animate-spin text-slate-400" aria-label="Loading audit log" /></div>
         ) : events.data.events.length === 0 ? (
-          <p className="p-6 text-sm text-slate-500">Nothing recorded yet.</p>
+          <p className="p-6 text-sm text-slate-400">Nothing recorded yet.</p>
         ) : (
           <table className="w-full text-sm">
-            <thead className="text-left text-slate-500">
+            <thead className="text-left text-slate-400">
               <tr>
                 <th scope="col" className="p-4 font-medium">When (Lagos time)</th>
                 <th scope="col" className="p-4 font-medium">Admin</th>
@@ -145,11 +145,11 @@ const AuditLogPage = () => {
             </thead>
             <tbody>
               {events.data.events.map((event) => (
-                <tr key={event.id} className="border-t border-slate-100 align-top">
+                <tr key={event.id} className="border-t border-slate-800 align-top">
                   <td className="whitespace-nowrap p-4"><time dateTime={event.createdAt}>{formatTime(event.createdAt)}</time></td>
                   <td className="p-4">{event.adminEmail}</td>
                   <td className="p-4">{ACTION_TEXT[event.action] ?? event.action}</td>
-                  <td className="p-4 text-slate-600">{summary(event)}</td>
+                  <td className="p-4 text-slate-300">{summary(event)}</td>
                 </tr>
               ))}
             </tbody>
@@ -160,10 +160,10 @@ const AuditLogPage = () => {
       {events.data && (page > 1 || events.data.hasMore) && (
         <nav aria-label="Audit log pages" className="mt-4 flex items-center gap-3 text-sm">
           <button type="button" disabled={page <= 1 || events.isFetching} onClick={() => setPage((p) => p - 1)}
-            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 disabled:opacity-40">Newer</button>
+            className="rounded-md border border-slate-700 bg-slate-950 text-white px-3 py-1.5 disabled:opacity-40">Newer</button>
           <span>Page {page}</span>
           <button type="button" disabled={!events.data.hasMore || events.isFetching} onClick={() => setPage((p) => p + 1)}
-            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 disabled:opacity-40">Older</button>
+            className="rounded-md border border-slate-700 bg-slate-950 text-white px-3 py-1.5 disabled:opacity-40">Older</button>
         </nav>
       )}
     </div>
