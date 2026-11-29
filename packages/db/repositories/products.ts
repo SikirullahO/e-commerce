@@ -1,5 +1,6 @@
 import { PoolClient } from "pg";
 import { effectivePriceSql, liveProductSql, offerOpenSql } from "./visibility";
+import { lockListedCategory } from "./categories";
 import { isPgError, PG_ERROR, query, queryOne, Queryable, withTransaction } from "../index";
 
 export type ProductStatus = "Active" | "Pending" | "Draft";
@@ -205,6 +206,8 @@ const insertProduct = async (client: PoolClient, input: CreateProductInput) => {
 export const createProduct = async (input: CreateProductInput): Promise<Product> => {
   try {
     return await withTransaction(async (client) => {
+      // Only listed categories; held until commit so an admin rename waits.
+      await lockListedCategory(client, input.category, input.subCategory);
       const productId = await insertProduct(client, input);
 
       if (input.images.length > 0) {

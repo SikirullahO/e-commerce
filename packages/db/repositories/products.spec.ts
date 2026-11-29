@@ -285,7 +285,7 @@ describe("browseLiveProducts", () => {
     const { shop } = await newShop();
     const { shop: other } = await newShop();
     await item(shop.id, "Cheap Red", { colors: ["red"], sizes: ["S"], salePriceMinor: 100000, regularPriceMinor: 100000 });
-    await item(shop.id, "Mid Blue", { colors: ["blue"], sizes: ["M", "L"], salePriceMinor: 300000, regularPriceMinor: 300000, category: "Electronics" });
+    await item(shop.id, "Mid Blue", { colors: ["blue"], sizes: ["M", "L"], salePriceMinor: 300000, regularPriceMinor: 300000, category: "Electronics", subCategory: "Mobiles" });
     await item(other.id, "Dear Red", { colors: ["red", "blue"], sizes: ["L"], salePriceMinor: 900000, regularPriceMinor: 900000 });
     await item(shop.id, "Dollar Item", { currency: "USD", salePriceMinor: 2000, regularPriceMinor: 2000 });
     await item(shop.id, "On Offer", { startingDate: new Date(Date.now() - day), endingDate: new Date(Date.now() + day) });

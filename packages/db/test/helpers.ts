@@ -18,6 +18,22 @@ export const resetTables = async () => {
     COMMIT;
   `);
   await query("DELETE FROM admin_roles WHERE NOT is_builtin");
+  // Categories go back to the list the migration seeds.
+  await query(`
+    DELETE FROM product_categories WHERE parent_id IS NOT NULL;
+    DELETE FROM product_categories;
+    INSERT INTO product_categories (name)
+      VALUES ('Electronics'), ('Fashion'), ('Home & Kitchen'), ('Sports & Fitness');
+    INSERT INTO product_categories (parent_id, name)
+    SELECT top.id, sub.name
+    FROM product_categories top
+    JOIN (VALUES ('Electronics', 'Mobiles'), ('Electronics', 'Laptops'), ('Electronics', 'Accessories'),
+                 ('Electronics', 'Gaming'), ('Fashion', 'Men'), ('Fashion', 'Women'), ('Fashion', 'Kids'),
+                 ('Fashion', 'Footwear'), ('Home & Kitchen', 'Furniture'), ('Home & Kitchen', 'Appliances'),
+                 ('Home & Kitchen', 'Decor'), ('Sports & Fitness', 'Gym Equipment'),
+                 ('Sports & Fitness', 'Outdoor Sports'), ('Sports & Fitness', 'Wearables'))
+         AS sub(parent, name) ON sub.parent = top.name;
+  `);
 };
 
 /**

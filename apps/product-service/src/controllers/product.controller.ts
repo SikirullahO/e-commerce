@@ -30,7 +30,7 @@ import {
   SlugTakenError,
   softDeleteShopProduct,
 } from "@packages/db/repositories/products";
-import { getSiteConfig } from "@packages/db/repositories/site-config";
+import { CategoryNotListedError, getCategoryLists } from "@packages/db/repositories/categories";
 import type { AuthenticatedSeller } from "@packages/middleware/types";
 import { isUuid } from "@packages/utils/ids";
 import { Request, Response, NextFunction } from "express";
@@ -92,14 +92,10 @@ export const getCategories = async (
   next: NextFunction,
 ) => {
   try {
-    const config = await getSiteConfig();
-    if (!config) {
-      throw new NotFoundError("Categories not found");
-    }
-
+    const lists = await getCategoryLists();
     return res.status(200).json({
-      categories: config.categories,
-      subCategories: config.subCategories,
+      categories: lists.categories,
+      subCategories: lists.subCategories,
     });
   } catch (error) {
     return next(error);
@@ -273,6 +269,9 @@ export const createProduct = async (
     }
     if (error instanceof ImageAlreadyUsedError) {
       return next(new ConflictError("An image is already used by another product."));
+    }
+    if (error instanceof CategoryNotListedError) {
+      return next(new ValidationError(error.message));
     }
     return next(error);
   }

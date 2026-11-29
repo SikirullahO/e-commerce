@@ -36,7 +36,7 @@ const setup = async () => {
     shopId: shop.id,
     title: "Mug",
     slug: "mug",
-    category: "Home",
+    category: "Home & Kitchen",
     subCategory: "Decor",
     shortDescription: "A mug",
     detailedDescription: "",

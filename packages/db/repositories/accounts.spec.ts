@@ -11,7 +11,6 @@ import {
   findUserCredentialsByEmail,
   updateUserPassword,
 } from "./accounts";
-import { getSiteConfig } from "./site-config";
 
 beforeEach(resetTables);
 afterAll(closePool);
@@ -79,10 +78,3 @@ describe("sellers", () => {
   });
 });
 
-describe("site config", () => {
-  it("returns the seeded categories", async () => {
-    const config = await getSiteConfig();
-    expect(config?.categories).toContain("Electronics");
-    expect(config?.subCategories.Fashion).toContain("Men");
-  });
-});
