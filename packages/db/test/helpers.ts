@@ -8,8 +8,15 @@ export const resetTables = async () => {
       product_analytics, processed_events, shop_followers, seller_payout_accounts, product_reviews, notifications
     RESTART IDENTITY CASCADE
   `);
-  // Admin data: keep the built-in roles that migrations create.
-  await query("TRUNCATE admins, admin_audit_events RESTART IDENTITY CASCADE");
+  // Admin data: keep the built-in roles that migrations create. The audit log
+  // refuses TRUNCATE through its triggers, so the test database bypasses
+  // them for this one statement (needs the superuser test connection).
+  await query(`
+    BEGIN;
+    SET LOCAL session_replication_role = replica;
+    TRUNCATE admins, admin_audit_events RESTART IDENTITY CASCADE;
+    COMMIT;
+  `);
   await query("DELETE FROM admin_roles WHERE NOT is_builtin");
 };
 
