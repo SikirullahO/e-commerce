@@ -1,0 +1,96 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import React, { FormEvent, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { AxiosError } from "axios";
+import { Eye, EyeOff, Loader2, ShieldCheck } from "lucide-react";
+import axiosInstance from "apps/admin-ui/src/utils/axiosInstance";
+import { ADMIN_QUERY_KEY } from "apps/admin-ui/src/hooks/useAdmin";
+
+/** Admin sign-in. Admin accounts are created by another admin or the setup script. */
+const LoginPage = () => {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [visible, setVisible] = useState(false);
+
+  const login = useMutation({
+    mutationFn: async () => (await axiosInstance.post("/api/login-admin", { email, password })).data,
+    onSuccess: () => {
+      // Forget any "not signed in" answer from before.
+      queryClient.removeQueries({ queryKey: ADMIN_QUERY_KEY });
+      router.push("/dashboard");
+    },
+  });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!login.isPending) login.mutate();
+  };
+
+  const error = login.isError
+    ? (login.error instanceof AxiosError && login.error.response?.data?.message) ||
+      "Sign-in failed. Please try again."
+    : null;
+
+  return (
+    <main className="flex min-h-screen items-center justify-center p-6">
+      <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
+        <div className="text-center">
+          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+            <ShieldCheck aria-hidden="true" />
+          </span>
+          <h1 className="mt-3 text-xl font-semibold">Ebuy Admin</h1>
+          <p className="mt-1 text-sm text-slate-500">Sign in with your admin account.</p>
+        </div>
+        <div>
+          <label htmlFor="email" className="mb-1 block text-sm text-slate-700">Email</label>
+          <input
+            id="email"
+            type="email"
+            autoComplete="username"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            className="w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-indigo-500"
+          />
+        </div>
+        <div>
+          <label htmlFor="password" className="mb-1 block text-sm text-slate-700">Password</label>
+          <div className="relative">
+            <input
+              id="password"
+              type={visible ? "text" : "password"}
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              className="w-full rounded-md border border-slate-300 px-3 py-2 pr-10 outline-none focus:border-indigo-500"
+            />
+            <button
+              type="button"
+              onClick={() => setVisible((shown) => !shown)}
+              className="absolute inset-y-0 right-2 flex items-center text-slate-400"
+              aria-label={visible ? "Hide password" : "Show password"}
+            >
+              {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
+          </div>
+        </div>
+        {error && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+        <button
+          type="submit"
+          disabled={login.isPending || !email || !password}
+          className="flex w-full items-center justify-center gap-2 rounded-md bg-indigo-600 py-2.5 font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
+        >
+          {login.isPending && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
+          {login.isPending ? "Signing in…" : "Sign in"}
+        </button>
+      </form>
+    </main>
+  );
+};
+
+export default LoginPage;
