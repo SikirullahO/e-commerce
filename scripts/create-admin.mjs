@@ -50,17 +50,6 @@ if (!email || !EMAIL_PATTERN.test(email)) fail("Provide a valid --email.");
 if (!name) fail("Provide --name.");
 if (!process.env.POSTGRES_URL) fail("POSTGRES_URL is not configured.");
 
-let password = process.env.ADMIN_PASSWORD;
-if (!password) {
-  if (!process.stdin.isTTY) fail("Set ADMIN_PASSWORD when not running interactively.");
-  password = await promptHidden("Password: ");
-  const confirmation = await promptHidden("Confirm password: ");
-  if (password !== confirmation) fail("Passwords do not match.");
-}
-if (password.length < MIN_PASSWORD_LENGTH) {
-  fail(`The password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
-}
-
 const client = new pg.Client({ connectionString: process.env.POSTGRES_URL });
 try {
   await client.connect();
@@ -69,6 +58,18 @@ try {
   if (!roleName) fail('Provide --role (for example --role "Super admin"). Roles are listed in the admin app.');
   const { rows: roles } = await client.query("SELECT id FROM admin_roles WHERE name = $1", [roleName]);
   if (roles.length === 0) fail(`There is no admin role called "${roleName}".`);
+
+  // Asked only once the role is known to be valid.
+  let password = process.env.ADMIN_PASSWORD;
+  if (!password) {
+    if (!process.stdin.isTTY) fail("Set ADMIN_PASSWORD when not running interactively.");
+    password = await promptHidden("Password: ");
+    const confirmation = await promptHidden("Confirm password: ");
+    if (password !== confirmation) fail("Passwords do not match.");
+  }
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    fail(`The password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+  }
 
   const passwordHash = await bcrypt.hash(password, 12);
   const { rows } = await client.query(
