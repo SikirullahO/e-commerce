@@ -2,6 +2,7 @@ import SidebarWrapper from "apps/seller-ui/src/shared/components/sidebar/sidebar
 import React from "react";
 import SellerGuard from "apps/seller-ui/src/shared/components/seller-guard";
 import ClosedShopBanner from "apps/seller-ui/src/shared/modules/shop/closed-shop-banner";
+import AccountStatusBanner from "apps/seller-ui/src/shared/modules/shop/account-status-banner";
 
 const Layout = ({ children }: { children: React.ReactNode }) => {
   return (
@@ -14,6 +15,7 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
         {/* Main Content */}
         <main className="min-w-0 flex-1">
           <ClosedShopBanner />
+          <AccountStatusBanner />
           <div className="overflow-auto">{children}</div>
         </main>
       </div>
