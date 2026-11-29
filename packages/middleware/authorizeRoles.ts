@@ -1,4 +1,5 @@
-import { ForbiddenError } from "@packages/error-handler";
+import { AuthError, ForbiddenError } from "@packages/error-handler";
+import type { AdminPermission } from "@packages/db/repositories/admins";
 import { NextFunction, Request, Response } from "express";
 
 export const isSeller = (req: Request, _res: Response, next: NextFunction) => {
@@ -22,3 +23,21 @@ export const hasShop = (req: Request, _res: Response, next: NextFunction) => {
   }
   next();
 };
+
+/**
+ * Requires the signed-in admin's role to include every listed permission.
+ * Use after isAdminAuthenticated, which loads the admin with their current
+ * permissions from the database on each request.
+ */
+export const requirePermission =
+  (...permissions: AdminPermission[]) =>
+  (req: Request, _res: Response, next: NextFunction) => {
+    if (req.role !== "admin" || !req.admin) {
+      return next(new AuthError());
+    }
+    const granted = new Set(req.admin.permissions);
+    if (!permissions.every((permission) => granted.has(permission))) {
+      return next(new ForbiddenError("Your admin role does not allow this."));
+    }
+    next();
+  };
