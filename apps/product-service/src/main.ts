@@ -8,6 +8,7 @@ import cookieParser from "cookie-parser";
 import router from "./routes/product.routes";
 import shopRouter from "./routes/shop.routes";
 import reviewRouter from "./routes/review.routes";
+import adminRouter from "./routes/admin.routes";
 
 import swaggerUi from "swagger-ui-express";
 const swaggerDocument = require("./swagger-output.json");
@@ -42,6 +43,7 @@ app.get("/docs-json", (req, res) => {
 app.use("/api", router);
 app.use("/api", shopRouter);
 app.use("/api", reviewRouter);
+app.use("/api", adminRouter);
 
 app.use(notFoundHandler);
 app.use(errorMiddleware);
