@@ -4,6 +4,20 @@ module.exports = {
     "./src/**/*.{ts,tsx,js,jsx}",
     "!./src/**/*.{stories,spec}.{ts,tsx,js,jsx}",
   ],
-  theme: { extend: {} },
+  theme: {
+    extend: {
+      fontFamily: {
+        Poppins: ["var(--font-poppins)"],
+      },
+      colors: {
+        // Ebuy teal, shared with the storefront.
+        brand: {
+          DEFAULT: "#115061",
+          dark: "#0d3f4d",
+          light: "#17697d",
+        },
+      },
+    },
+  },
   plugins: [],
 };
