@@ -161,6 +161,15 @@ describe("confirmPayment", () => {
       failureReason: "amount_mismatch",
       requiresRefund: true,
     });
+    // What actually arrived is kept, because that is what must be refunded.
+    const received = await query<{ reference: string; amount: number; currency: string }>(
+      `SELECT reference, received_amount_minor::float8 AS amount, received_currency AS currency
+       FROM payments WHERE reference IN ('ref-low', 'ref-usd') ORDER BY reference`,
+    );
+    expect(received).toEqual([
+      { reference: "ref-low", amount: order.totalMinor - 1, currency: "NGN" },
+      { reference: "ref-usd", amount: order.totalMinor, currency: "USD" },
+    ]);
   });
 
   it("records failed and abandoned attempts without touching the order", async () => {

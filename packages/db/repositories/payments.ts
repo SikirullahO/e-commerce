@@ -171,9 +171,11 @@ export const confirmPayment = (reference: string, verification: ProviderVerifica
     if (!amountMatches) {
       await client.query(
         `UPDATE payments SET status = 'failed', provider_payload = $2::jsonb, verified_at = now(),
-           failure_reason = 'amount_mismatch', requires_refund = true
+           failure_reason = 'amount_mismatch', requires_refund = true,
+           -- What actually arrived: that is what must be refunded.
+           received_amount_minor = $3, received_currency = upper($4)
          WHERE id = $1`,
-        [payment.id, payload],
+        [payment.id, payload, verification.amountMinor, verification.currency],
       );
       return "amount_mismatch";
     }
