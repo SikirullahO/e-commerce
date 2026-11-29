@@ -2,7 +2,10 @@
 /**
  * Creates a platform administrator.
  *
- *   npm run admin:create -- --email admin@example.com --name "Ada Admin"
+ *   npm run admin:create -- --email admin@example.com --name "Ada Admin" [--role "Support"]
+ *
+ * The very first admin gets the built-in "Super admin" role. Later admins
+ * need an explicit --role, so nobody receives every permission by accident.
  *
  * The password is prompted for without echoing it, so it never appears in
  * shell history or process listings. For non-interactive setups (e.g. a
@@ -61,15 +64,21 @@ if (password.length < MIN_PASSWORD_LENGTH) {
 const client = new pg.Client({ connectionString: process.env.POSTGRES_URL });
 try {
   await client.connect();
+  const { rows: existing } = await client.query("SELECT 1 FROM admins LIMIT 1");
+  const roleName = argument("role")?.trim() || (existing.length === 0 ? "Super admin" : undefined);
+  if (!roleName) fail('Provide --role (for example --role "Super admin"). Roles are listed in the admin app.');
+  const { rows: roles } = await client.query("SELECT id FROM admin_roles WHERE name = $1", [roleName]);
+  if (roles.length === 0) fail(`There is no admin role called "${roleName}".`);
+
   const passwordHash = await bcrypt.hash(password, 12);
   const { rows } = await client.query(
-    `INSERT INTO admins (name, email, password_hash) VALUES ($1, $2, $3)
+    `INSERT INTO admins (name, email, password_hash, role_id) VALUES ($1, $2, $3, $4)
      ON CONFLICT (email) DO NOTHING
      RETURNING id`,
-    [name, email, passwordHash],
+    [name, email, passwordHash, roles[0].id],
   );
   if (rows.length === 0) fail(`An admin with email ${email} already exists.`);
-  console.log(`Created admin ${email}.`);
+  console.log(`Created admin ${email} with the "${roleName}" role.`);
 } catch (error) {
   fail(`Could not create the admin: ${error.message}`);
 } finally {
