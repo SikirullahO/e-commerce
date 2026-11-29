@@ -6,6 +6,7 @@ import cookieParser from "cookie-parser";
 import { errorMiddleware, notFoundHandler } from "@packages/error-handler/error-middleware";
 import { orderConfig } from "./config";
 import "./jobs/reservation-expiry.job";
+import "./jobs/notification-retention.job";
 import cartRouter from "./routes/cart.routes";
 import orderRouter from "./routes/order.routes";
 import paymentRouter, { webhookRouter } from "./routes/payment.routes";
