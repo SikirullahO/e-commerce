@@ -116,7 +116,7 @@ const ProductList = () => {
               ? `${row.original.title.substring(0, 25)}...`
               : row.original.title;
 
-          return (
+          const link = (
             <Link
               href={`${process.env.NEXT_PUBLIC_USER_UI_LINK}/product/${row.original.slug}`}
               className=" text-blue-600 hover:underline"
@@ -125,6 +125,18 @@ const ProductList = () => {
               {truncatedTitle}
             </Link>
           );
+          // An admin took it down: buyers cannot see it until Ebuy restores it.
+          if (row.original.removedAt) {
+            return (
+              <div>
+                {link}
+                <span className="mt-1 block max-w-xs text-xs text-red-400">
+                  Taken down by Ebuy: {row.original.removalReason}
+                </span>
+              </div>
+            );
+          }
+          return link;
         },
       },
       {
