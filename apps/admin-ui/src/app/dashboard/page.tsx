@@ -12,6 +12,7 @@ interface PlatformStats {
   refundsOwed: number;
   buyers: number;
   sellers: number;
+  sellersAwaitingReview: number;
   liveProducts: number;
 }
 
@@ -54,6 +55,7 @@ const Stats = () => {
         )}
         <Figure label="Buyers" value={s.buyers.toLocaleString("en-NG")} />
         <Figure label="Sellers" value={s.sellers.toLocaleString("en-NG")} />
+        <Figure label="Sellers awaiting review" value={s.sellersAwaitingReview.toLocaleString("en-NG")} />
         <Figure label="Live products" value={s.liveProducts.toLocaleString("en-NG")} />
         <Figure label="Refunds owed" value={s.refundsOwed.toLocaleString("en-NG")} />
       </dl>

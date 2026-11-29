@@ -39,7 +39,7 @@ const SECTIONS: { title?: string; items: NavItem[] }[] = [
     items: [
       { href: "/dashboard/orders", label: "Orders", icon: ClipboardList, permission: "view_orders" },
       { href: "/dashboard/refunds", label: "Refunds", icon: ReceiptText, permission: "manage_refunds" },
-      { href: "/dashboard/sellers", label: "Sellers", icon: Store, permission: "manage_sellers", soon: true },
+      { href: "/dashboard/sellers", label: "Sellers", icon: Store, permission: "manage_sellers" },
       { href: "/dashboard/products", label: "Products", icon: PackageSearch, permission: "moderate_products", soon: true },
       { href: "/dashboard/categories", label: "Categories", icon: FolderTree, permission: "manage_categories", soon: true },
       { href: "/dashboard/payouts", label: "Payouts", icon: Banknote, permission: "manage_payouts", soon: true },

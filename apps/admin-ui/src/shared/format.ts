@@ -39,6 +39,18 @@ export const PAYMENT_STATUS: Record<string, string> = {
   abandoned: "Abandoned",
 };
 
+/** A seller's standing; suspension overrides verification. */
+export const sellerStatus = (seller: { verificationStatus: string; suspendedAt: string | null }) =>
+  seller.suspendedAt
+    ? { text: "Suspended", style: "bg-red-500/15 text-red-300" }
+    : (
+        {
+          pending: { text: "Awaiting review", style: "bg-amber-500/15 text-amber-300" },
+          verified: { text: "Verified", style: "bg-emerald-500/15 text-emerald-300" },
+          rejected: { text: "Needs changes", style: "bg-slate-500/20 text-slate-300" },
+        } as Record<string, { text: string; style: string }>
+      )[seller.verificationStatus] ?? { text: seller.verificationStatus, style: "bg-slate-800 text-slate-300" };
+
 /** Why a payment is owed back, in plain words. */
 export const REFUND_REASON: Record<string, string> = {
   amount_mismatch: "The amount paid did not match the order",
