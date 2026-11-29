@@ -26,6 +26,19 @@ const ACTION_TEXT: Record<string, string> = {
   "payment.refund_recorded": "Recorded a refund",
 };
 
+const PERMISSION_TEXT: Record<string, string> = {
+  view_dashboard: "platform figures",
+  view_orders: "all orders",
+  manage_refunds: "refunds",
+  manage_sellers: "sellers",
+  moderate_products: "product moderation",
+  manage_categories: "categories",
+  manage_payouts: "payouts",
+  view_audit_log: "audit log",
+  manage_admins: "managing admins",
+};
+const permissionText = (code: string) => PERMISSION_TEXT[code] ?? code;
+
 const FILTERS = [
   { value: "", label: "All actions" },
   { value: "admin.", label: "Team and roles" },
@@ -49,8 +62,18 @@ const summary = (event: AuditEvent) => {
     case "admin.role_created":
     case "admin.role_deleted":
       return String(d.name ?? "");
-    case "admin.role_updated":
-      return `${d.before?.name} → ${d.after?.name}`;
+    case "admin.role_updated": {
+      const before: string[] = d.before?.permissions ?? [];
+      const after: string[] = d.after?.permissions ?? [];
+      const added = after.filter((p) => !before.includes(p));
+      const removed = before.filter((p) => !after.includes(p));
+      const name = d.before?.name === d.after?.name ? d.after?.name : `${d.before?.name} → ${d.after?.name}`;
+      const changes = [
+        added.length ? `added ${added.map(permissionText).join(", ")}` : "",
+        removed.length ? `removed ${removed.map(permissionText).join(", ")}` : "",
+      ].filter(Boolean);
+      return changes.length ? `${name}: ${changes.join("; ")}` : String(name);
+    }
     case "payment.refund_recorded":
       return `${d.reference} · ${d.note}`;
     default:
