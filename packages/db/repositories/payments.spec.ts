@@ -1,4 +1,4 @@
-import { closePool, resetTables } from "../test/helpers";
+import { closePool, resetTables, verifySeller } from "../test/helpers";
 import { query } from "../index";
 import { createSeller, createUser } from "./accounts";
 import { createShop } from "./shops";
@@ -29,6 +29,7 @@ const unpaidOrder = async (paymentMethod: "online" | "cash_on_delivery" = "onlin
     phoneNumber: "1",
     country: "NG",
   });
+  await verifySeller(seller.id);
   const shop = await createShop({
     sellerId: seller.id,
     name: `Shop ${n}`,

@@ -1,4 +1,4 @@
-import { closePool, resetTables } from "../test/helpers";
+import { closePool, resetTables, verifySeller } from "../test/helpers";
 import { query } from "../index";
 import { createSeller, createUser, Shop } from "./accounts";
 import { createShop } from "./shops";
@@ -33,6 +33,7 @@ const setup = async () => {
       phoneNumber: "1",
       country: "NG",
     });
+    await verifySeller(seller.id);
     shops.push(
       await createShop({
         sellerId: seller.id,

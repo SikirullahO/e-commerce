@@ -20,4 +20,19 @@ export const resetTables = async () => {
   await query("DELETE FROM admin_roles WHERE NOT is_builtin");
 };
 
+/**
+ * New sellers wait for an admin's review and are hidden from buyers until
+ * then; tests that need a trading shop verify the seller first.
+ */
+export const verifySeller = async (sellerId: string) => {
+  if (!/^[0-9a-f-]{36}$/.test(sellerId)) throw new Error("not a seller id");
+  // Triggers are skipped so tests do not get an "approved" notification.
+  await query(`
+    BEGIN;
+    SET LOCAL session_replication_role = replica;
+    UPDATE sellers SET verification_status = 'verified', verified_at = now() WHERE id = '${sellerId}';
+    COMMIT;
+  `);
+};
+
 export { closePool };
