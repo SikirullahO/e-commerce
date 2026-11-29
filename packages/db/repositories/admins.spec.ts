@@ -126,10 +126,12 @@ describe("admin roles and permissions", () => {
     await setAdminActive(manager, boss.id, false);
     expect(await findActiveAdminById(boss.id)).toBeNull();
 
-    // Removing manage_admins from their own role would leave nobody: refused and rolled back.
+    // Admins cannot edit their own role, so the last safety net is reached by
+    // an actor outside the role (for example a future automated job).
+    const outsider = { id: "00000000-0000-4000-8000-000000000001", email: "job@example.invalid" };
     expect(
       await errorCode(
-        updateAdminRole(manager, managersRole, { name: "Managers", description: null, permissions: ["view_dashboard"] }),
+        updateAdminRole(outsider, managersRole, { name: "Managers", description: null, permissions: ["view_dashboard"] }),
       ),
     ).toBe("last_admin_manager");
     expect((await findActiveAdminById(manager.id))?.permissions).toContain("manage_admins");
@@ -149,5 +151,64 @@ describe("admin roles and permissions", () => {
     );
     await expect(query("DELETE FROM admin_audit_events")).rejects.toThrow(/cannot be changed/);
     expect(await listAuditEvents({ limit: 10, offset: 0, adminId: boss.id, actionPrefix: "admin." })).toHaveLength(1);
+  });
+});
+
+describe("admin safeguards", () => {
+  it("stops an admin widening their own access by editing the role they hold", async () => {
+    const boss = await admin();
+    const managersRole = await createAdminRole(boss, {
+      name: "Managers",
+      description: null,
+      permissions: ["manage_admins"],
+    });
+    const manager = await admin(managersRole);
+    expect(
+      await errorCode(
+        updateAdminRole(manager, managersRole, {
+          name: "Managers",
+          description: null,
+          permissions: ["manage_admins", "manage_payouts"],
+        }),
+      ),
+    ).toBe("self_change");
+    // Another admin may still edit it.
+    await updateAdminRole(boss, managersRole, {
+      name: "Managers",
+      description: null,
+      permissions: ["manage_admins", "view_dashboard"],
+    });
+    expect((await findActiveAdminById(manager.id))?.permissions).toEqual(["manage_admins", "view_dashboard"]);
+  });
+
+  it("refuses emptying the audit log in one go", async () => {
+    await expect(query("TRUNCATE admin_audit_events")).rejects.toThrow(/cannot be changed/);
+  });
+
+  it("records nothing when a change changes nothing", async () => {
+    const boss = await admin();
+    const other = await admin();
+    await setAdminActive(boss, other.id, false);
+    await setAdminActive(boss, other.id, false);
+    await setAdminRole(boss, other.id, await superRoleId());
+    expect((await listAuditEvents({ limit: 10, offset: 0 })).map((e) => e.action)).toEqual([
+      "admin.deactivated",
+    ]);
+  });
+
+  it("filters the log by an exact action prefix", async () => {
+    const boss = await admin();
+    const other = await admin();
+    await setAdminActive(boss, other.id, false);
+    expect(await listAuditEvents({ limit: 10, offset: 0, actionPrefix: "admin_" })).toEqual([]);
+    expect(await listAuditEvents({ limit: 10, offset: 0, actionPrefix: "admin." })).toHaveLength(1);
+  });
+
+  it("treats role names that differ only in letter case as the same", async () => {
+    const boss = await admin();
+    await createAdminRole(boss, { name: "Support", description: null, permissions: [] });
+    expect(
+      await errorCode(createAdminRole(boss, { name: "support", description: null, permissions: [] })),
+    ).toBe("duplicate_name");
   });
 });

@@ -45,6 +45,7 @@ export interface AdminRole {
 }
 
 export interface AuditEvent {
+  /** A bigint in the database; read as a number by the shared type parser. */
   id: number;
   adminId: string;
   adminEmail: string;
@@ -118,11 +119,11 @@ export const listAuditEvents = (
   db?: Queryable,
 ) =>
   query<AuditEvent>(
-    `SELECT id::int AS id, admin_id AS "adminId", admin_email AS "adminEmail", action,
+    `SELECT id, admin_id AS "adminId", admin_email AS "adminEmail", action,
             target_type AS "targetType", target_id AS "targetId", details,
             created_at AS "createdAt"
      FROM admin_audit_events
-     WHERE ($3::uuid IS NULL OR admin_id = $3) AND ($4::text IS NULL OR action LIKE $4 || '%')
+     WHERE ($3::uuid IS NULL OR admin_id = $3) AND ($4::text IS NULL OR starts_with(action, $4))
      ORDER BY created_at DESC, id DESC
      LIMIT $1 OFFSET $2`,
     [options.limit, options.offset, options.adminId ?? null, options.actionPrefix ?? null],
@@ -237,6 +238,13 @@ export const updateAdminRole = (actor: Actor, roleId: string, input: RoleInput) 
     );
     if (!current) throw new AdminChangeError("not_found");
     if (current.isBuiltin) throw new AdminChangeError("builtin_role");
+    // Editing the role you hold would change your own access.
+    const own = await queryOne<{ roleId: string }>(
+      `SELECT role_id AS "roleId" FROM admins WHERE id = $1`,
+      [actor.id],
+      client,
+    );
+    if (own?.roleId === roleId) throw new AdminChangeError("self_change");
     try {
       await client.query("UPDATE admin_roles SET name = $2, description = $3 WHERE id = $1", [
         roleId,
@@ -292,6 +300,8 @@ export const setAdminRole = (actor: Actor, adminId: string, roleId: string) =>
     if (!before) throw new AdminChangeError("not_found");
     const role = await queryOne<{ name: string }>("SELECT name FROM admin_roles WHERE id = $1", [roleId], client);
     if (!role) throw new AdminChangeError("not_found");
+    // Nothing changes, so nothing is recorded.
+    if (before.roleName === role.name) return;
     await client.query("UPDATE admins SET role_id = $2 WHERE id = $1", [adminId, roleId]);
     await recordAuditEvent(client, actor, {
       action: "admin.role_assigned",
@@ -306,11 +316,16 @@ export const setAdminActive = (actor: Actor, adminId: string, active: boolean) =
   adminChange(async (client) => {
     if (adminId === actor.id) throw new AdminChangeError("self_change");
     const target = await queryOne<{ email: string }>(
-      "UPDATE admins SET is_active = $2 WHERE id = $1 RETURNING email",
+      "UPDATE admins SET is_active = $2 WHERE id = $1 AND is_active IS DISTINCT FROM $2 RETURNING email",
       [adminId, active],
       client,
     );
-    if (!target) throw new AdminChangeError("not_found");
+    if (!target) {
+      // Either no such admin, or already in that state (nothing to record).
+      const exists = await queryOne("SELECT 1 FROM admins WHERE id = $1", [adminId], client);
+      if (!exists) throw new AdminChangeError("not_found");
+      return;
+    }
     await recordAuditEvent(client, actor, {
       action: active ? "admin.reactivated" : "admin.deactivated",
       targetType: "admin",
