@@ -24,6 +24,16 @@ const ACTION_TEXT: Record<string, string> = {
   "admin.deactivated": "Turned off an admin's access",
   "admin.reactivated": "Turned on an admin's access",
   "payment.refund_recorded": "Recorded a refund",
+  "seller.verified": "Verified a seller",
+  "seller.rejected": "Asked a seller for changes",
+  "seller.suspended": "Suspended a seller",
+  "seller.reinstated": "Lifted a seller's suspension",
+  "product.taken_down": "Took a product down",
+  "product.restored": "Restored a product",
+  "category.created": "Added a category",
+  "category.renamed": "Renamed a category",
+  "category.deleted": "Deleted a category",
+  "category.products_moved": "Moved products to a category",
 };
 
 const PERMISSION_TEXT: Record<string, string> = {
@@ -43,6 +53,9 @@ const FILTERS = [
   { value: "", label: "All actions" },
   { value: "admin.", label: "Team and roles" },
   { value: "payment.", label: "Refunds" },
+  { value: "seller.", label: "Sellers" },
+  { value: "product.", label: "Products" },
+  { value: "category.", label: "Categories" },
 ];
 
 const formatTime = (iso: string) =>
@@ -76,6 +89,24 @@ const summary = (event: AuditEvent) => {
     }
     case "payment.refund_recorded":
       return `${d.reference} · ${d.note}`;
+    case "seller.verified":
+    case "seller.reinstated":
+    case "seller.rejected":
+    case "seller.suspended": {
+      const who = d.seller ? `${d.seller} (${d.email})` : "";
+      return [who, d.reason].filter(Boolean).join(": ");
+    }
+    case "product.taken_down":
+      return `${d.title}: ${d.reason}`;
+    case "product.restored":
+      return String(d.title ?? "");
+    case "category.created":
+    case "category.deleted":
+      return d.parent ? `${d.parent} / ${d.name}` : String(d.name ?? "");
+    case "category.renamed":
+      return `${d.parent ? `${d.parent} / ` : ""}${d.from} → ${d.to} (${d.productsUpdated} products)`;
+    case "category.products_moved":
+      return `${d.products} from ${d.from?.category} / ${d.from?.subCategory} to ${d.to?.category} / ${d.to?.subCategory}`;
     default:
       return "";
   }

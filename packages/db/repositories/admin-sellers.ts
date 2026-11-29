@@ -180,8 +180,8 @@ export const reviewSeller = (
   decision: { verify: true } | { reject: string },
 ) =>
   withTransaction(async (client): Promise<ReviewSellerResult> => {
-    const current = await queryOne<{ status: SellerVerificationStatus; hasShop: boolean }>(
-      `SELECT verification_status AS status,
+    const current = await queryOne<{ status: SellerVerificationStatus; hasShop: boolean; name: string; email: string }>(
+      `SELECT verification_status AS status, name, email,
               EXISTS (SELECT 1 FROM shops WHERE seller_id = sellers.id) AS "hasShop"
        FROM sellers WHERE id = $1 FOR UPDATE`,
       [sellerId],
@@ -202,7 +202,7 @@ export const reviewSeller = (
         action: "seller.verified",
         targetType: "seller",
         targetId: sellerId,
-        details: { previousStatus: current.status },
+        details: { seller: current.name, email: current.email, previousStatus: current.status },
       });
       return "verified";
     }
@@ -216,7 +216,7 @@ export const reviewSeller = (
       action: "seller.rejected",
       targetType: "seller",
       targetId: sellerId,
-      details: { reason: decision.reject },
+      details: { seller: current.name, email: current.email, reason: decision.reject },
     });
     return "rejected";
   });
@@ -237,12 +237,12 @@ export const setSellerSuspension = (
   withTransaction(async (client): Promise<SuspensionResult> => {
     await client.query("SELECT id FROM shops WHERE seller_id = $1 FOR UPDATE", [sellerId]);
     const suspend = "suspend" in change;
-    const updated = await queryOne<{ id: string }>(
+    const updated = await queryOne<{ name: string; email: string }>(
       suspend
         ? `UPDATE sellers SET suspended_at = now(), suspension_reason = $2
-           WHERE id = $1 AND suspended_at IS NULL RETURNING id`
+           WHERE id = $1 AND suspended_at IS NULL RETURNING name, email`
         : `UPDATE sellers SET suspended_at = NULL, suspension_reason = NULL
-           WHERE id = $1 AND suspended_at IS NOT NULL RETURNING id`,
+           WHERE id = $1 AND suspended_at IS NOT NULL RETURNING name, email`,
       suspend ? [sellerId, change.suspend] : [sellerId],
       client,
     );
@@ -254,7 +254,11 @@ export const setSellerSuspension = (
       action: suspend ? "seller.suspended" : "seller.reinstated",
       targetType: "seller",
       targetId: sellerId,
-      details: suspend ? { reason: change.suspend } : {},
+      details: {
+        seller: updated.name,
+        email: updated.email,
+        ...(suspend ? { reason: change.suspend } : {}),
+      },
     });
     return "done";
   });
