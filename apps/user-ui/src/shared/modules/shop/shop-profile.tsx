@@ -57,9 +57,18 @@ const ProductGrid = ({ shopId, offersOnly }: { shopId: string; offersOnly: boole
 const ShopProfile = ({ shopId }: { shopId: string }) => {
   const hydrated = useHydrated();
   const [tab, setTab] = useState<Tab>("Products");
-  // A link to /shop/<id>#reviews opens the Reviews tab.
+  // A link to /shop/<id>#reviews opens the Reviews tab and scrolls to it once shown.
+  const [scrollToReviews, setScrollToReviews] = useState(false);
   useEffect(() => {
-    if (window.location.hash === "#reviews") setTab("Reviews");
+    const openFromHash = () => {
+      if (window.location.hash === "#reviews") {
+        setTab("Reviews");
+        setScrollToReviews(true);
+      }
+    };
+    openFromHash();
+    window.addEventListener("hashchange", openFromHash);
+    return () => window.removeEventListener("hashchange", openFromHash);
   }, []);
   const shopQuery = useQuery({
     queryKey: ["shop", shopId],
@@ -186,7 +195,10 @@ const ShopProfile = ({ shopId }: { shopId: string }) => {
               id={`tab-${name}`}
               aria-selected={tab === name}
               aria-controls={`panel-${name}`}
-              onClick={() => setTab(name)}
+              onClick={() => {
+                setTab(name);
+                setScrollToReviews(false);
+              }}
               className={`-mb-px border-b-2 px-1 pb-3 text-sm font-semibold ${
                 tab === name
                   ? "border-blue-600 text-blue-700"
@@ -205,6 +217,7 @@ const ShopProfile = ({ shopId }: { shopId: string }) => {
               target={{ kind: "shop", id: shop.id }}
               rating={shop.rating}
               reviewCount={shop.reviewCount}
+              scrollIntoViewOnLoad={scrollToReviews}
             />
           ) : (
             <ProductGrid shopId={shop.id} offersOnly={tab === "Offers"} />
