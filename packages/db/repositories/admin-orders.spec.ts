@@ -114,6 +114,31 @@ describe("admin orders", () => {
     expect((await listAllOrders({ orderNumber: prefix, limit: 10, offset: 0 })).map((o) => o.id)).toContain(placed.id);
     expect(await listAllOrders({ orderNumber: placed.orderNumber, limit: 10, offset: 0 })).toHaveLength(1);
     expect(await listAllOrders({ orderNumber: "EB-999999", limit: 10, offset: 0 })).toEqual([]);
+    // Only the start of the number matches, not a digit in the middle.
+    const middle = placed.orderNumber.slice(4);
+    expect(await listAllOrders({ orderNumber: middle, limit: 10, offset: 0 })).toEqual([]);
+  });
+
+  it("queues the amount Paystack actually received when it differs from the order", async () => {
+    const { buyer, order } = await setup();
+    const placed = await order("online");
+    await startPayment(placed.id, buyer.id, "ref-short");
+    await confirmPayment("ref-short", {
+      status: "success",
+      amountMinor: placed.totalMinor - 500,
+      currency: "ngn",
+      payload: {},
+    });
+
+    const [item] = await listRefundQueue();
+    expect(item).toMatchObject({
+      reference: "ref-short",
+      reason: "amount_mismatch",
+      amountMinor: placed.totalMinor - 500,
+      currency: "NGN",
+      chargedAmountMinor: placed.totalMinor,
+      chargedCurrency: "NGN",
+    });
   });
 
   it("shows one order with its buyer, shop parts and every payment attempt", async () => {

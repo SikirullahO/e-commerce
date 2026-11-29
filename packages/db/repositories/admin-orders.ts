@@ -51,8 +51,12 @@ export const listAllOrders = (
 export interface RefundQueueItem {
   paymentId: string;
   reference: string;
+  /** What must be returned: the amount Paystack actually received. */
   amountMinor: number;
   currency: string;
+  /** What the order asked for, when it differs from what was received. */
+  chargedAmountMinor: number;
+  chargedCurrency: string;
   reason: string | null;
   orderId: string;
   orderNumber: string;
@@ -70,7 +74,11 @@ export interface RefundQueueItem {
 /** Payments that were taken but must be returned to the buyer. */
 export const listRefundQueue = (db?: Queryable) =>
   query<RefundQueueItem>(
-    `SELECT p.id AS "paymentId", p.reference, p.amount_minor AS "amountMinor", p.currency,
+    `SELECT p.id AS "paymentId", p.reference,
+            -- The refund is what Paystack received (it differs on an amount mismatch).
+            COALESCE(p.received_amount_minor, p.amount_minor) AS "amountMinor",
+            COALESCE(p.received_currency, p.currency) AS currency,
+            p.amount_minor AS "chargedAmountMinor", p.currency AS "chargedCurrency",
             p.failure_reason AS reason, o.id AS "orderId", o.order_number AS "orderNumber",
             o.status AS "orderStatus", u.email AS "buyerEmail", p.verified_at AS "paidAt",
             COALESCE((SELECT sum((share->>'shareMinor')::bigint)
@@ -181,6 +189,9 @@ export interface AdminPaymentAttempt {
   requiresRefund: boolean;
   refundedAt: Date | null;
   refundNote: string | null;
+  /** Set on an amount mismatch: what Paystack actually received. */
+  receivedAmountMinor: number | null;
+  receivedCurrency: string | null;
   verifiedAt: Date | null;
   createdAt: Date;
 }
@@ -205,6 +216,7 @@ export const findAdminOrder = async (orderId: string, db?: Queryable): Promise<A
       `SELECT id, reference, amount_minor AS "amountMinor", currency, status,
               failure_reason AS "failureReason", requires_refund AS "requiresRefund",
               refunded_at AS "refundedAt", refund_note AS "refundNote",
+              received_amount_minor AS "receivedAmountMinor", received_currency AS "receivedCurrency",
               verified_at AS "verifiedAt", created_at AS "createdAt"
        FROM payments WHERE order_id = $1
        ORDER BY created_at, id`,

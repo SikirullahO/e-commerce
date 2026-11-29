@@ -11,8 +11,12 @@ import { errorMessage, formatDateTime, money, REFUND_REASON } from "apps/admin-u
 interface OwedRefund {
   paymentId: string;
   reference: string;
+  /** What to pay back: the amount Paystack actually received. */
   amount: number;
   currency: string;
+  /** What the order asked for; differs from `amount` on an amount mismatch. */
+  chargedAmount: number;
+  chargedCurrency: string;
   reason: string | null;
   orderId: string;
   orderNumber: string;
@@ -113,6 +117,12 @@ const RefundsPage = () => {
                   <p className="text-sm text-slate-300">
                     {REFUND_REASON[refund.reason ?? ""] ?? refund.reason ?? "Refund owed"}
                   </p>
+                  {(refund.chargedAmount !== refund.amount || refund.chargedCurrency !== refund.currency) && (
+                    <p className="text-xs text-slate-400">
+                      Received {money(refund.amount, refund.currency)}; the order asked for{" "}
+                      {money(refund.chargedAmount, refund.chargedCurrency)}.
+                    </p>
+                  )}
                   <p className="mt-1 text-xs text-slate-400">
                     Order{" "}
                     <Link href={`/dashboard/orders/${refund.orderId}`} className="font-mono text-sky-400 hover:underline">
@@ -132,7 +142,7 @@ const RefundsPage = () => {
               {refund.sellerSharesPaid > 0 && (
                 <p role="note" className="mt-3 flex items-start gap-2 rounded-md bg-amber-500/10 p-3 text-sm text-amber-200">
                   <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-                  {money(refund.sellerSharesPaid, refund.currency)} of this payment was already paid to sellers through the
+                  {money(refund.sellerSharesPaid, refund.chargedCurrency)} of this payment was already paid to sellers through the
                   Paystack split. Reclaim it from their next payouts.
                 </p>
               )}

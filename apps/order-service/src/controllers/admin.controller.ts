@@ -107,9 +107,13 @@ export const adminGetOrder = async (req: Request, res: Response, next: NextFunct
         })),
       },
       buyer,
-      payments: payments.map((payment) => ({
+      payments: payments.map(({ receivedAmountMinor, ...payment }) => ({
         ...payment,
         amount: fromMinorUnits(payment.amountMinor, payment.currency),
+        received:
+          receivedAmountMinor === null || payment.receivedCurrency === null
+            ? null
+            : fromMinorUnits(receivedAmountMinor, payment.receivedCurrency),
       })),
     });
   } catch (error) {
@@ -130,7 +134,9 @@ export const adminRefundQueue = async (
       refunds: queue.map((item) => ({
         ...item,
         amount: fromMinorUnits(item.amountMinor, item.currency),
-        sellerSharesPaid: fromMinorUnits(item.sellerSharesPaidMinor, item.currency),
+        chargedAmount: fromMinorUnits(item.chargedAmountMinor, item.chargedCurrency),
+        // Split shares were paid out of the charged amount, in its currency.
+        sellerSharesPaid: fromMinorUnits(item.sellerSharesPaidMinor, item.chargedCurrency),
       })),
     });
   } catch (error) {

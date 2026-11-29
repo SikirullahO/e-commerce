@@ -57,6 +57,9 @@ interface OrderDetail {
     requiresRefund: boolean;
     refundedAt: string | null;
     refundNote: string | null;
+    /** Set on an amount mismatch: what Paystack actually received. */
+    received: number | null;
+    receivedCurrency: string | null;
     createdAt: string;
   }[];
 }
@@ -181,16 +184,28 @@ const OrderDetailPage = () => {
                   <td className="py-2 font-mono text-xs">{payment.reference}</td>
                   <td className="py-2">{formatDateTime(payment.createdAt)}</td>
                   <td className="py-2">
-                    {PAYMENT_STATUS[payment.status] ?? payment.status}
+                    {/* Money was taken even though the order was not paid by it. */}
+                    {payment.requiresRefund
+                      ? payment.refundedAt
+                        ? "Payment taken, refunded"
+                        : "Payment taken, refund owed"
+                      : PAYMENT_STATUS[payment.status] ?? payment.status}
                     {payment.requiresRefund && (
                       <span className="block text-xs text-amber-300">
-                        {payment.refundedAt
-                          ? `Refunded ${formatDateTime(payment.refundedAt)}`
-                          : `Refund owed: ${REFUND_REASON[payment.failureReason ?? ""] ?? payment.failureReason}`}
+                        {REFUND_REASON[payment.failureReason ?? ""] ?? payment.failureReason}
+                        {payment.refundedAt && ` · refunded ${formatDateTime(payment.refundedAt)}`}
+                        {payment.refundNote && ` · ${payment.refundNote}`}
                       </span>
                     )}
                   </td>
-                  <td className="py-2 text-right">{money(payment.amount, payment.currency)}</td>
+                  <td className="py-2 text-right">
+                    {money(payment.amount, payment.currency)}
+                    {payment.received !== null && payment.receivedCurrency && (
+                      <span className="block text-xs text-amber-300">
+                        received {money(payment.received, payment.receivedCurrency)}
+                      </span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
