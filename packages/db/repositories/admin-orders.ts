@@ -1,6 +1,6 @@
 import { query, queryOne, Queryable, withTransaction } from "../index";
 import { Actor, recordAuditEvent } from "./admins";
-import type { OrderStatus } from "./orders";
+import { findOrderById, Order, OrderStatus } from "./orders";
 
 /**
  * Read models and actions for platform administrators. Every function here
@@ -23,7 +23,13 @@ export interface AdminOrderSummary {
 }
 
 export const listAllOrders = (
-  options: { status?: OrderStatus; limit: number; offset: number },
+  options: {
+    status?: OrderStatus;
+    /** Matches the start of the order number, e.g. "EB-0000". */
+    orderNumber?: string;
+    limit: number;
+    offset: number;
+  },
   db?: Queryable,
 ) =>
   query<AdminOrderSummary>(
@@ -35,9 +41,10 @@ export const listAllOrders = (
             o.created_at AS "createdAt", o.paid_at AS "paidAt"
      FROM orders o JOIN users u ON u.id = o.user_id
      WHERE ($1::text IS NULL OR o.status = $1)
+       AND ($4::text IS NULL OR starts_with(o.order_number, upper($4)))
      ORDER BY o.created_at DESC, o.id
      LIMIT $2 OFFSET $3`,
-    [options.status ?? null, options.limit, options.offset],
+    [options.status ?? null, options.limit, options.offset, options.orderNumber ?? null],
     db,
   );
 
@@ -162,4 +169,48 @@ export const getPlatformStats = async (db?: Queryable): Promise<PlatformStats> =
     sellers: counts?.sellers ?? 0,
     liveProducts: counts?.liveProducts ?? 0,
   };
+};
+
+export interface AdminPaymentAttempt {
+  id: string;
+  reference: string;
+  amountMinor: number;
+  currency: string;
+  status: string;
+  failureReason: string | null;
+  requiresRefund: boolean;
+  refundedAt: Date | null;
+  refundNote: string | null;
+  verifiedAt: Date | null;
+  createdAt: Date;
+}
+
+export interface AdminOrderDetail {
+  order: Order;
+  buyer: { id: string; name: string; email: string };
+  payments: AdminPaymentAttempt[];
+}
+
+/** One order with its buyer and every payment attempt, for order oversight. */
+export const findAdminOrder = async (orderId: string, db?: Queryable): Promise<AdminOrderDetail | null> => {
+  const order = await findOrderById(orderId, db);
+  if (!order) return null;
+  const [buyer, payments] = await Promise.all([
+    queryOne<{ id: string; name: string; email: string }>(
+      "SELECT id, name, email FROM users WHERE id = $1",
+      [order.userId],
+      db,
+    ),
+    query<AdminPaymentAttempt>(
+      `SELECT id, reference, amount_minor AS "amountMinor", currency, status,
+              failure_reason AS "failureReason", requires_refund AS "requiresRefund",
+              refunded_at AS "refundedAt", refund_note AS "refundNote",
+              verified_at AS "verifiedAt", created_at AS "createdAt"
+       FROM payments WHERE order_id = $1
+       ORDER BY created_at, id`,
+      [orderId],
+      db,
+    ),
+  ]);
+  return { order, buyer: buyer!, payments };
 };

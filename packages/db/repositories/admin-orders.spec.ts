@@ -8,6 +8,7 @@ import { createUserAddress } from "./addresses";
 import { expireUnpaidOrders, placeOrder } from "./orders";
 import { confirmPayment, startPayment } from "./payments";
 import {
+  findAdminOrder,
   getPlatformStats,
   listAllOrders,
   listRefundQueue,
@@ -104,6 +105,33 @@ describe("admin orders", () => {
     const confirmed = await listAllOrders({ status: "confirmed", limit: 10, offset: 0 });
     expect(confirmed).toHaveLength(1);
     expect(confirmed[0]).toMatchObject({ buyerName: "Bola", shopCount: 1, totalMinor: 100000 });
+  });
+
+  it("finds orders by the start of the order number, in any letter case", async () => {
+    const { order } = await setup();
+    const placed = await order("cash_on_delivery");
+    const prefix = placed.orderNumber.slice(0, 7).toLowerCase();
+    expect((await listAllOrders({ orderNumber: prefix, limit: 10, offset: 0 })).map((o) => o.id)).toContain(placed.id);
+    expect(await listAllOrders({ orderNumber: placed.orderNumber, limit: 10, offset: 0 })).toHaveLength(1);
+    expect(await listAllOrders({ orderNumber: "EB-999999", limit: 10, offset: 0 })).toEqual([]);
+  });
+
+  it("shows one order with its buyer, shop parts and every payment attempt", async () => {
+    const { buyer, order } = await setup();
+    const placed = await order("online");
+    await startPayment(placed.id, buyer.id, "ref-detail-1");
+    await confirmPayment("ref-detail-1", { status: "failed", amountMinor: 0, currency: "NGN", payload: {} });
+    await startPayment(placed.id, buyer.id, "ref-detail-2");
+
+    const detail = await findAdminOrder(placed.id);
+    expect(detail?.buyer).toMatchObject({ id: buyer.id, name: "Bola" });
+    expect(detail?.order.shopOrders).toHaveLength(1);
+    expect(detail?.order.shopOrders[0].statusHistory.map((e) => e.status)).toEqual(["awaiting_payment"]);
+    expect(detail?.payments.map((p) => [p.reference, p.status])).toEqual([
+      ["ref-detail-1", "failed"],
+      ["ref-detail-2", "initialized"],
+    ]);
+    expect(await findAdminOrder("00000000-0000-4000-8000-000000000000")).toBeNull();
   });
 
   it("queues late payments for refund and records the refund once", async () => {

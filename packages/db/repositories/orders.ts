@@ -163,7 +163,8 @@ const toOrder = (row: OrderRow): Order => ({
   })),
 });
 
-const findOrderById = async (id: string, db: Queryable) => {
+/** Any order by id. Only for admin-authenticated routes; buyers use findUserOrder. */
+export const findOrderById = async (id: string, db?: Queryable) => {
   const row = await queryOne<OrderRow>(`${ORDER_SELECT} WHERE o.id = $1`, [id], db);
   return row ? toOrder(row) : null;
 };
