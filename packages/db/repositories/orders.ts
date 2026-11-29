@@ -32,6 +32,8 @@ export interface OrderItem {
   unitPriceMinor: number;
   quantity: number;
   lineTotalMinor: number;
+  /** Whether buyers can still see the product (so it can be opened and reviewed). */
+  productLive: boolean;
 }
 
 export interface ShopOrder {
@@ -103,7 +105,9 @@ const ITEMS_JSON = `
       'id', oi.id, 'productId', oi.product_id, 'title', oi.title, 'slug', oi.slug,
       'imageUrl', oi.image_url, 'selectedColor', oi.selected_color,
       'selectedSize', oi.selected_size, 'unitPriceMinor', oi.unit_price_minor,
-      'quantity', oi.quantity, 'lineTotalMinor', oi.line_total_minor
+      'quantity', oi.quantity, 'lineTotalMinor', oi.line_total_minor,
+      'productLive', EXISTS (SELECT 1 FROM products p WHERE p.id = oi.product_id
+                             AND ${liveProductSql("p")})
     ) ORDER BY oi.created_at, oi.id)
     FROM order_items oi WHERE oi.shop_order_id = so.id
   ), '[]'::json)`;

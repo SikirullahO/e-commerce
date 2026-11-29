@@ -65,6 +65,8 @@ export interface OrderItem {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  /** Whether the product can still be opened (and reviewed). */
+  productAvailable: boolean;
 }
 
 export type ShopOrderStatus =

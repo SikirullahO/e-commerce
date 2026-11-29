@@ -23,6 +23,7 @@ const toApiShopOrder = (shopOrder: ShopOrder, currency: string) => ({
     quantity: item.quantity,
     unitPrice: money(item.unitPriceMinor, currency),
     lineTotal: money(item.lineTotalMinor, currency),
+    productAvailable: item.productLive,
   })),
   statusHistory: shopOrder.statusHistory,
 });
