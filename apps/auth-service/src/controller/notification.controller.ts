@@ -44,12 +44,13 @@ export const notificationHandlers = (role: Recipient["type"]) => {
   const list = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { page, limit, offset, unreadOnly } = parsePage(req.query);
-      const items = await listNotifications(recipient(req), { limit, offset, unreadOnly });
+      // One extra row tells whether another page exists.
+      const items = await listNotifications(recipient(req), { limit: limit + 1, offset, unreadOnly });
       return res.status(200).json({
         success: true,
-        notifications: items.map(toApiNotification),
+        notifications: items.slice(0, limit).map(toApiNotification),
         page,
-        hasMore: items.length === limit,
+        hasMore: items.length > limit,
       });
     } catch (error) {
       return next(error);
