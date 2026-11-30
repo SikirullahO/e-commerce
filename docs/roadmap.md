@@ -32,11 +32,11 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
 
 1. [x] Product and shop reviews and ratings, verified buyers only; seller Reviews page (§3, §4)
 2. [x] Notifications for buyers and sellers, created with each event; 90-day retention (§3, §4, §13)
-3. [~] Admin app on port 3002 (§5)
+3. [x] Admin app on port 3002 (§5)
    - [x] 3a: Granular admin roles and permissions, team management, lock-out protection (§5, §11)
    - [x] Platform stats (3a); 3b: order oversight (search, detail) and refund queue screens
    - [x] 3c: Seller verification (hidden until verified) and suspension, product takedowns, category management
-   - [ ] 3d: Marking manual seller payouts as paid; payout and transaction history (§4)
+   - [x] 3d: Recording manual seller payouts (after delivery and a hold); seller earnings and transfer history (§4)
    - [x] 3a: Append-only audit log and its page (§5, §26)
 4. [ ] Buyer–seller chat (human first) (§3)
 5. [ ] Cancellation and return requests; disputes (§3, §5)
