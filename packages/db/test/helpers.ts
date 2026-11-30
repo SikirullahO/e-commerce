@@ -2,19 +2,18 @@ import { closePool, query } from "../index";
 
 /** Empties every application table between tests. */
 export const resetTables = async () => {
-  await query(`
-    TRUNCATE users, user_addresses, cart_items, orders, shop_orders, order_items, payments, sellers, shops, shop_reviews, discount_codes, products,
-      product_images, product_discount_codes, user_analytics, user_actions,
-      product_analytics, processed_events, shop_followers, seller_payout_accounts, product_reviews, notifications
-    RESTART IDENTITY CASCADE
-  `);
-  // Admin data: keep the built-in roles that migrations create. The audit log
-  // refuses TRUNCATE through its triggers, so the test database bypasses
-  // them for this one statement (needs the superuser test connection).
+  // The audit log and seller payouts refuse TRUNCATE through their triggers
+  // (they are append-only), so the test database bypasses triggers for this
+  // one transaction (needs the superuser test connection). Admin data keeps
+  // the built-in roles that migrations create.
   await query(`
     BEGIN;
     SET LOCAL session_replication_role = replica;
-    TRUNCATE admins, admin_audit_events RESTART IDENTITY CASCADE;
+    TRUNCATE users, user_addresses, cart_items, orders, shop_orders, order_items, payments, sellers, shops, shop_reviews, discount_codes, products,
+      product_images, product_discount_codes, user_analytics, user_actions,
+      product_analytics, processed_events, shop_followers, seller_payout_accounts, product_reviews, notifications,
+      seller_payouts, seller_payout_items, admins, admin_audit_events
+    RESTART IDENTITY CASCADE;
     COMMIT;
   `);
   await query("DELETE FROM admin_roles WHERE NOT is_builtin");
