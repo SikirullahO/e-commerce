@@ -146,6 +146,8 @@ describe("product moderation", () => {
     expect(await titles({ search: "SANDAL", ...page })).toEqual(["Leather sandals"]);
     expect(await titles({ search: unverified.shop.name, ...page })).toEqual(["Beaded necklace"]);
     expect(await titles({ search: "_", ...page })).toEqual([]);
+    await query("UPDATE products SET title = '50% off sandals' WHERE id = $1", [live.product.id]);
+    expect(await titles({ search: "50%", ...page })).toEqual(["50% off sandals"]);
 
     const [row] = await listProductsForAdmin({ filter: "live", ...page });
     expect(row).toMatchObject({ live: true, shopName: live.shop.name, salePriceMinor: 500000, removedAt: null });

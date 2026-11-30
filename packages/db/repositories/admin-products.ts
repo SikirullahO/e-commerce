@@ -32,7 +32,7 @@ export interface AdminProductSummary {
   createdAt: Date;
 }
 
-const escapeLike = (term: string) => term.replace(/[\%_]/g, (char) => `\${char}`);
+const escapeLike = (term: string) => term.replace(/[\\%_]/g, (char) => `\\${char}`);
 
 const FILTER_SQL: Record<ModerationFilter, string> = {
   live: liveProductSql("p"),
