@@ -34,6 +34,7 @@ const ACTION_TEXT: Record<string, string> = {
   "category.renamed": "Renamed a category",
   "category.deleted": "Deleted a category",
   "category.products_moved": "Moved products to a category",
+  "payout.recorded": "Recorded a seller payout",
 };
 
 const PERMISSION_TEXT: Record<string, string> = {
@@ -56,6 +57,7 @@ const FILTERS = [
   { value: "seller.", label: "Sellers" },
   { value: "product.", label: "Products" },
   { value: "category.", label: "Categories" },
+  { value: "payout.", label: "Payouts" },
 ];
 
 const formatTime = (iso: string) =>
@@ -105,6 +107,8 @@ const summary = (event: AuditEvent) => {
       return d.parent ? `${d.parent} / ${d.name}` : String(d.name ?? "");
     case "category.renamed":
       return `${d.parent ? `${d.parent} / ` : ""}${d.from} → ${d.to} (${d.productsUpdated} products)`;
+    case "payout.recorded":
+      return `${d.seller ? `${d.seller}: ` : ""}${d.currency} ${(Number(d.amountMinor) / 100).toLocaleString("en-NG", { minimumFractionDigits: 2 })} · ${d.reference} · ${(d.orderNumbers ?? []).join(", ")}`;
     case "category.products_moved":
       return `${d.products} from ${d.from?.category} / ${d.from?.subCategory} to ${d.to?.category} / ${d.to?.subCategory}`;
     default:
