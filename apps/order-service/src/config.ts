@@ -32,4 +32,6 @@ export const orderConfig = {
   shippingPerShopMinor: amountSetting("SHIPPING_FLAT_FEE_PER_SHOP", DEFAULT_CURRENCY),
   /** Minutes stock stays reserved for an unpaid online order. */
   reservationMinutes: integerSetting("ORDER_RESERVATION_MINUTES", 30, 5, 24 * 60),
+  /** Days after delivery before a seller's held share is due (time for the buyer to report a problem). */
+  payoutHoldDays: integerSetting("PAYOUT_HOLD_DAYS", 3, 0, 60),
 };
