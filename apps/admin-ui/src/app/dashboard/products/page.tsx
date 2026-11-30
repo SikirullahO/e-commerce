@@ -271,7 +271,11 @@ const ProductsPage = () => {
                       <>
                         <span className="rounded-full bg-slate-500/20 px-2 py-0.5 text-xs text-slate-300">Not visible</span>
                         <span className="mt-1 block text-xs text-slate-400">
-                          {product.status !== "Active" ? "Draft" : "Shop closed, unverified or suspended"}
+                          {product.status === "Draft"
+                            ? "Draft"
+                            : product.status === "Pending"
+                              ? "Pending"
+                              : "Shop closed, unverified or suspended"}
                         </span>
                       </>
                     )}
