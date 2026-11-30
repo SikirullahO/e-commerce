@@ -23,6 +23,7 @@ afterAll(closePool);
 let n = 0;
 const actor = { id: "00000000-0000-4000-8000-0000000000bb", email: "finance@example.com" };
 const HOLD = 3;
+const GTBANK = { bankName: "GTBank", accountNumberLast4: "1234" };
 
 /** A verified seller with one product, and a buyer ready to check out. */
 const marketplace = async (withBank = true) => {
@@ -197,7 +198,7 @@ describe("manual payouts", () => {
 
     const [owed] = await listOwedSellers(HOLD);
     expect(owed).toMatchObject({ sellerId: m.seller.id, dueMinor: 2200000, dueOrders: 2, bankName: "GTBank" });
-    expect((await listOwedShopOrders(m.seller.id, HOLD)).map((o) => o.orderNumber)).toEqual(
+    expect((await listOwedShopOrders(m.seller.id, { holdDays: HOLD })).map((o) => o.orderNumber)).toEqual(
       [a.orderNumber, b.orderNumber].sort(),
     );
 
@@ -209,8 +210,9 @@ describe("manual payouts", () => {
         reference: "TRF-001",
         note: null,
         holdDays: HOLD,
+        paidTo: GTBANK,
       }),
-    ).toEqual({ status: "not_due", orderNumbers: [notYet.orderNumber] });
+    ).toEqual({ status: "not_due", orderNumbers: [notYet.orderNumber], unknownCount: 0 });
 
     const recorded = await recordSellerPayout(actor, {
       sellerId: m.seller.id,
@@ -218,6 +220,7 @@ describe("manual payouts", () => {
       reference: "TRF-001",
       note: "GTBank transfer",
       holdDays: HOLD,
+      paidTo: GTBANK,
     });
     expect(recorded).toMatchObject({ status: "recorded", amountMinor: 2200000, currency: "NGN" });
 
@@ -229,8 +232,9 @@ describe("manual payouts", () => {
         reference: "TRF-002",
         note: null,
         holdDays: HOLD,
+        paidTo: GTBANK,
       }),
-    ).toEqual({ status: "not_due", orderNumbers: [a.orderNumber] });
+    ).toEqual({ status: "not_due", orderNumbers: [a.orderNumber], unknownCount: 0 });
 
     expect(await listOwedSellers(HOLD)).toEqual([]);
     expect((await settlements(m.seller.id))[a.orderNumber]).toBe("paid_out");
@@ -251,6 +255,10 @@ describe("manual payouts", () => {
       [m.seller.id],
     );
     expect(note.body).toBe("Ebuy sent NGN 22,000.00 to your GTBank account ending 1234. Transfer reference: TRF-001.");
+    const [formats] = await query<{ jpy: string; kwd: string }>(
+      "SELECT format_minor_amount(5000, 'JPY') AS jpy, format_minor_amount(1234, 'KWD') AS kwd",
+    );
+    expect(formats).toEqual({ jpy: "JPY 5,000", kwd: "KWD 1.234" });
     const audit = await query<{ action: string }>("SELECT action FROM admin_audit_events");
     expect(audit).toEqual([{ action: "payout.recorded" }]);
   });
@@ -266,11 +274,26 @@ describe("manual payouts", () => {
       await deliveredDaysAgo(o.shopOrderId, 5);
     }
     const pay = (sellerId: string, shopOrderIds: string[]) =>
-      recordSellerPayout(actor, { sellerId, shopOrderIds, reference: "TRF-9", note: null, holdDays: HOLD });
+      recordSellerPayout(actor, { sellerId, shopOrderIds, reference: "TRF-9", note: null, holdDays: HOLD, paidTo: GTBANK });
 
-    expect(await pay(m.seller.id, [theirs.shopOrderId])).toEqual({ status: "not_due", orderNumbers: [theirs.orderNumber] });
-    expect(await pay(m.seller.id, [split.shopOrderId])).toEqual({ status: "not_due", orderNumbers: [split.orderNumber] });
+    expect(await pay(m.seller.id, [theirs.shopOrderId])).toEqual({ status: "not_due", orderNumbers: [theirs.orderNumber], unknownCount: 0 });
+    expect(await pay(m.seller.id, [split.shopOrderId])).toEqual({ status: "not_due", orderNumbers: [split.orderNumber], unknownCount: 0 });
     expect(await pay(other.seller.id, [theirs.shopOrderId])).toEqual({ status: "no_bank_account" });
+    expect(await pay(m.seller.id, ["00000000-0000-4000-8000-000000000000"])).toEqual({
+      status: "not_due",
+      orderNumbers: [],
+      unknownCount: 1,
+    });
+    // The seller changed bank after the admin saw (and paid) the old one.
+    await savePayoutAccount({
+      sellerId: m.seller.id,
+      bankCode: "044",
+      bankName: "Access Bank",
+      accountName: "Ada Obi",
+      accountNumberLast4: "9876",
+      paystackSubaccountCode: null,
+    });
+    expect(await pay(m.seller.id, [mine.shopOrderId])).toEqual({ status: "account_changed" });
     expect(await query("SELECT 1 FROM seller_payouts")).toEqual([]);
   });
 
@@ -279,7 +302,7 @@ describe("manual payouts", () => {
     const o = await m.order();
     await m.deliver(o.shopOrderId);
     await deliveredDaysAgo(o.shopOrderId, 5);
-    await recordSellerPayout(actor, { sellerId: m.seller.id, shopOrderIds: [o.shopOrderId], reference: "TRF-1", note: null, holdDays: HOLD });
+    await recordSellerPayout(actor, { sellerId: m.seller.id, shopOrderIds: [o.shopOrderId], reference: "TRF-1", note: null, holdDays: HOLD, paidTo: GTBANK });
 
     await expect(query("UPDATE seller_payouts SET amount_minor = 1")).rejects.toThrow(/cannot be changed/);
     await expect(query("DELETE FROM seller_payout_items")).rejects.toThrow(/cannot be changed/);

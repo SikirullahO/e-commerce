@@ -27,10 +27,11 @@ export type Settlement =
 
 /**
  * One row per settled-or-settling shop order: paid online orders and
- * confirmed pay-on-delivery orders, not cancelled. `$hold` is the parameter
- * holding the hold period in days.
+ * confirmed pay-on-delivery orders, not cancelled. `hold` is the parameter
+ * holding the hold period in days; `narrow` adds conditions applied before the
+ * per-order lookups (see OWED_ONLY).
  */
-const settlementSql = (hold: string) => `
+const settlementSql = (hold: string, narrow = "") => `
   SELECT so.id AS shop_order_id, so.shop_id, sh.seller_id, o.order_number, o.currency,
          o.payment_method, so.status, so.total_minor, so.commission_minor,
          so.seller_payout_minor, so.created_at, delivered.at AS delivered_at,
@@ -64,7 +65,16 @@ const settlementSql = (hold: string) => `
   LEFT JOIN seller_payout_items item ON item.shop_order_id = so.id
   WHERE so.status <> 'cancelled'
     AND ((o.payment_method = 'online' AND o.status = 'paid')
-         OR (o.payment_method = 'cash_on_delivery' AND o.status = 'confirmed'))`;
+         OR (o.payment_method = 'cash_on_delivery' AND o.status = 'confirmed'))
+    ${narrow}`;
+
+/**
+ * Only orders that can still be owed: delivered, paid online, not yet in a
+ * payout. Keeps the owed lists from re-deriving every settled order.
+ */
+const OWED_ONLY = `
+    AND so.status = 'delivered' AND o.payment_method = 'online' AND so.seller_payout_minor > 0
+    AND NOT EXISTS (SELECT 1 FROM seller_payout_items paid WHERE paid.shop_order_id = so.id)`;
 
 // ------------------------------------------------------------------ seller
 
@@ -182,7 +192,7 @@ export const listPayouts = (
      JOIN sellers se ON se.id = sp.seller_id
      LEFT JOIN shops sh ON sh.seller_id = sp.seller_id
      WHERE ($1::uuid IS NULL OR sp.seller_id = $1)
-     ORDER BY sp.paid_at DESC, sp.id
+     ORDER BY sp.paid_at DESC, sp.id DESC
      LIMIT $2 OFFSET $3`,
     [options.sellerId ?? null, options.limit, options.offset],
     db,
@@ -211,7 +221,7 @@ export interface OwedSeller {
 /** Sellers Ebuy owes money to (due now or on hold), longest-waiting first. */
 export const listOwedSellers = (holdDays: number, db?: Queryable) =>
   query<OwedSeller>(
-    `WITH t AS (${settlementSql("$1")})
+    `WITH t AS (${settlementSql("$1", OWED_ONLY)})
      SELECT t.seller_id AS "sellerId", se.name AS "sellerName", se.email AS "sellerEmail",
             sh.name AS "shopName", t.currency,
             COALESCE(sum(t.seller_payout_minor) FILTER (WHERE t.settlement = 'due'), 0)::float8 AS "dueMinor",
@@ -242,23 +252,30 @@ export interface OwedShopOrder {
   settlement: "due" | "on_hold";
 }
 
-/** One seller's shop orders Ebuy still has to pay, oldest delivery first. */
-export const listOwedShopOrders = (sellerId: string, holdDays: number, db?: Queryable) =>
+/** One seller's shop orders Ebuy still has to pay (in one currency, if given), oldest delivery first. */
+export const listOwedShopOrders = (
+  sellerId: string,
+  options: { holdDays: number; currency?: string },
+  db?: Queryable,
+) =>
   query<OwedShopOrder>(
-    `WITH t AS (${settlementSql("$2")})
+    `WITH t AS (${settlementSql("$2", OWED_ONLY)})
      SELECT shop_order_id AS "shopOrderId", order_number AS "orderNumber", currency,
             seller_payout_minor AS "amountMinor", delivered_at AS "deliveredAt", settlement
      FROM t
-     WHERE seller_id = $1 AND settlement IN ('due', 'on_hold') AND seller_payout_minor > 0
+     WHERE seller_id = $1 AND settlement IN ('due', 'on_hold')
+       AND ($3::text IS NULL OR currency = $3)
      ORDER BY delivered_at, order_number`,
-    [sellerId, holdDays],
+    [sellerId, options.holdDays, options.currency ?? null],
     db,
   );
 
 export type RecordPayoutResult =
   | { status: "recorded"; payoutId: string; amountMinor: number; currency: string }
-  /** Some shop order is not this seller's, not due, or already paid. */
-  | { status: "not_due"; orderNumbers: string[] }
+  /** Some shop order is not this seller's, not due, or already paid; unknown ids are counted. */
+  | { status: "not_due"; orderNumbers: string[]; unknownCount: number }
+  /** The seller's bank account is not the one the admin saw and paid. */
+  | { status: "account_changed" }
   | { status: "mixed_currency" }
   | { status: "no_bank_account" };
 
@@ -270,14 +287,22 @@ export type RecordPayoutResult =
  */
 export const recordSellerPayout = (
   actor: Actor,
-  input: { sellerId: string; shopOrderIds: string[]; reference: string; note: string | null; holdDays: number },
+  input: {
+    sellerId: string;
+    shopOrderIds: string[];
+    reference: string;
+    note: string | null;
+    holdDays: number;
+    /** The account shown to the admin when they made the transfer. */
+    paidTo: { bankName: string; accountNumberLast4: string };
+  },
 ) =>
   withTransaction(async (client): Promise<RecordPayoutResult> => {
     const ids = [...new Set(input.shopOrderIds)].sort();
     await client.query("SELECT id FROM shop_orders WHERE id = ANY ($1::uuid[]) ORDER BY id FOR UPDATE", [ids]);
 
     const due = await query<{ shopOrderId: string; orderNumber: string; amountMinor: number; currency: string }>(
-      `WITH t AS (${settlementSql("$3")})
+      `WITH t AS (${settlementSql("$3", OWED_ONLY)})
        SELECT shop_order_id AS "shopOrderId", order_number AS "orderNumber",
               seller_payout_minor AS "amountMinor", currency
        FROM t
@@ -294,7 +319,12 @@ export const recordSellerPayout = (
         [ids.filter((id) => !dueIds.has(id))],
         client,
       );
-      return { status: "not_due", orderNumbers: missing.map((row) => row.orderNumber) };
+      const notDue = ids.length - dueIds.size;
+      return {
+        status: "not_due",
+        orderNumbers: missing.map((row) => row.orderNumber),
+        unknownCount: notDue - missing.length,
+      };
     }
     const currencies = new Set(due.map((row) => row.currency));
     if (currencies.size !== 1) return { status: "mixed_currency" };
@@ -309,6 +339,10 @@ export const recordSellerPayout = (
       client,
     );
     if (!account) return { status: "no_bank_account" };
+    // The record and the seller's message must name the account actually paid.
+    if (account.bankName !== input.paidTo.bankName || account.last4 !== input.paidTo.accountNumberLast4) {
+      return { status: "account_changed" };
+    }
 
     const amountMinor = due.reduce((sum, row) => sum + row.amountMinor, 0);
     const payout = await queryOne<{ id: string }>(

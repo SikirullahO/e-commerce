@@ -63,7 +63,9 @@ export const adminOwedPayouts = wrap(async (req, res) => {
 export const adminOwedShopOrders = wrap(async (req, res) => {
   actorOf(req);
   if (!isUuid(req.params.sellerId)) throw new NotFoundError("Seller not found.");
-  const orders = await listOwedShopOrders(req.params.sellerId, orderConfig.payoutHoldDays);
+  const currency = typeof req.query.currency === "string" && req.query.currency ? req.query.currency : undefined;
+  if (currency && !/^[A-Z]{3}$/.test(currency)) throw new ValidationError("currency must be a three-letter code.");
+  const orders = await listOwedShopOrders(req.params.sellerId, { holdDays: orderConfig.payoutHoldDays, currency });
   res.status(200).json({
     success: true,
     orders: orders.map(({ amountMinor, ...order }) => ({ ...order, amount: fromMinorUnits(amountMinor, order.currency) })),
@@ -76,9 +78,16 @@ export const adminRecordPayout = wrap(async (req, res) => {
   const input = parsePayoutInput(req.body);
   const result = await recordSellerPayout(actor, { ...input, holdDays: orderConfig.payoutHoldDays });
   switch (result.status) {
-    case "not_due":
+    case "not_due": {
+      const named = [
+        ...result.orderNumbers,
+        ...(result.unknownCount ? [`${result.unknownCount} unknown ${result.unknownCount === 1 ? "order" : "orders"}`] : []),
+      ];
+      throw new ConflictError(`These orders are not due for payout or were already paid: ${named.join(", ")}.`);
+    }
+    case "account_changed":
       throw new ConflictError(
-        `These orders are not due for payout or were already paid: ${result.orderNumbers.join(", ")}.`,
+        "The seller's bank account has changed since this page loaded. Reload, check where the money went, and record it again.",
       );
     case "mixed_currency":
       throw new ValidationError("Record one payout per currency.");

@@ -10,6 +10,8 @@ export interface PayoutInput {
   shopOrderIds: string[];
   reference: string;
   note: string | null;
+  /** The account the admin saw and sent the transfer to. */
+  paidTo: { bankName: string; accountNumberLast4: string };
 }
 
 /**
@@ -36,5 +38,18 @@ export const parsePayoutInput = (body: unknown): PayoutInput => {
     throw new ValidationError("The note can be up to 500 characters.");
   }
 
-  return { sellerId: input.sellerId, shopOrderIds: [...new Set(ids)], reference, note: rawNote || null };
+  const paidTo = (input.paidTo ?? {}) as Record<string, unknown>;
+  const bankName = typeof paidTo.bankName === "string" ? paidTo.bankName : "";
+  const accountNumberLast4 = typeof paidTo.accountNumberLast4 === "string" ? paidTo.accountNumberLast4 : "";
+  if (!bankName || bankName.length > 100 || !/^[0-9]{4}$/.test(accountNumberLast4)) {
+    throw new ValidationError("Say which bank account the transfer was sent to.");
+  }
+
+  return {
+    sellerId: input.sellerId,
+    shopOrderIds: [...new Set(ids)],
+    reference,
+    note: rawNote || null,
+    paidTo: { bankName, accountNumberLast4 },
+  };
 };
