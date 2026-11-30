@@ -199,16 +199,21 @@ export const renameCategory = (actor: Actor, categoryId: string, name: string) =
 /** Deletes a category no product uses (and, for a top-level one, with no subcategories). */
 export const deleteCategory = (actor: Actor, categoryId: string) =>
   withTransaction(async (client) => {
-    const current = await queryOne<{ name: string; parentName: string | null; subs: number }>(
-      `SELECT c.name, parent.name AS "parentName",
-              (SELECT count(*)::int FROM product_categories s WHERE s.parent_id = c.id) AS subs
+    const current = await queryOne<{ name: string; parentName: string | null }>(
+      `SELECT c.name, parent.name AS "parentName"
        FROM product_categories c LEFT JOIN product_categories parent ON parent.id = c.parent_id
        WHERE c.id = $1 FOR UPDATE OF c`,
       [categoryId],
       client,
     );
     if (!current) throw new CategoryChangeError("not_found");
-    if (current.subs > 0) throw new CategoryChangeError("has_subcategories");
+    // A separate statement after the lock sees subcategories added meanwhile.
+    const subs = await queryOne<{ n: number }>(
+      "SELECT count(*)::int AS n FROM product_categories WHERE parent_id = $1",
+      [categoryId],
+      client,
+    );
+    if (subs && subs.n > 0) throw new CategoryChangeError("has_subcategories");
 
     const usage = await queryOne<{ n: number }>(
       current.parentName === null
@@ -219,7 +224,10 @@ export const deleteCategory = (actor: Actor, categoryId: string) =>
     );
     if (usage && usage.n > 0) throw new CategoryChangeError("in_use", usage.n);
 
-    await client.query("DELETE FROM product_categories WHERE id = $1", [categoryId]);
+    await client.query("DELETE FROM product_categories WHERE id = $1", [categoryId]).catch((error) => {
+      if (isPgError(error, PG_ERROR.FOREIGN_KEY_VIOLATION)) throw new CategoryChangeError("has_subcategories");
+      throw error;
+    });
     await recordAuditEvent(client, actor, {
       action: "category.deleted",
       targetType: "category",
