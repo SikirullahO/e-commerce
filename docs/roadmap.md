@@ -35,7 +35,7 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
 3. [~] Admin app on port 3002 (§5)
    - [x] 3a: Granular admin roles and permissions, team management, lock-out protection (§5, §11)
    - [x] Platform stats (3a); 3b: order oversight (search, detail) and refund queue screens
-   - [ ] 3c: Seller verification and suspension, product moderation, category management
+   - [x] 3c: Seller verification (hidden until verified) and suspension, product takedowns, category management
    - [ ] 3d: Marking manual seller payouts as paid; payout and transaction history (§4)
    - [x] 3a: Append-only audit log and its page (§5, §26)
 4. [ ] Buyer–seller chat (human first) (§3)
