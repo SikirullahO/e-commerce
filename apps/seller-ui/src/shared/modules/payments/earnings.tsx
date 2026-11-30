@@ -94,6 +94,7 @@ const Figure = ({ label, value, hint }: { label: string; value: string; hint?: s
 /** The seller's earnings: totals, how each order is paid, and the transfers received from Ebuy. */
 const Earnings = () => {
   const [page, setPage] = useState(1);
+  const [payoutPage, setPayoutPage] = useState(1);
   const earnings = useQuery({
     queryKey: ["seller-earnings", page],
     queryFn: async () =>
@@ -106,8 +107,14 @@ const Earnings = () => {
     placeholderData: keepPreviousData,
   });
   const payouts = useQuery({
-    queryKey: ["seller-payouts"],
-    queryFn: async () => (await axiosInstance.get<{ payouts: Payout[] }>("/order/api/seller/payouts")).data.payouts,
+    queryKey: ["seller-payouts", payoutPage],
+    queryFn: async () =>
+      (
+        await axiosInstance.get<{ payouts: Payout[]; hasMore: boolean }>("/order/api/seller/payouts", {
+          params: { page: payoutPage },
+        })
+      ).data,
+    placeholderData: keepPreviousData,
   });
 
   if (earnings.isError) {
@@ -191,11 +198,11 @@ const Earnings = () => {
           <p role="alert" className="mt-2 text-sm text-red-400">{errorText(payouts.error, "Transfers could not be loaded.")}</p>
         ) : !payouts.data ? (
           <Loader2 className="mt-2 animate-spin text-slate-400" aria-label="Loading transfers" />
-        ) : payouts.data.length === 0 ? (
+        ) : payouts.data.payouts.length === 0 ? (
           <p className="mt-2 text-sm text-slate-400">No transfers yet.</p>
         ) : (
           <ul className="mt-3 divide-y divide-slate-800 rounded-lg border border-slate-800 bg-slate-900 text-sm text-slate-200">
-            {payouts.data.map((payout) => (
+            {payouts.data.payouts.map((payout) => (
               <li key={payout.id} className="flex flex-wrap items-start justify-between gap-3 p-3">
                 <div>
                   <p>{formatDate(payout.paidAt)} · to {payout.bankName} ···{payout.accountNumberLast4}</p>
@@ -208,6 +215,15 @@ const Earnings = () => {
               </li>
             ))}
           </ul>
+        )}
+        {payouts.data && (payoutPage > 1 || payouts.data.hasMore) && (
+          <nav aria-label="Transfer pages" className="mt-3 flex items-center gap-3 text-sm text-slate-300">
+            <button type="button" disabled={payoutPage <= 1 || payouts.isFetching} onClick={() => setPayoutPage((p) => p - 1)}
+              className="rounded-md border border-slate-700 px-3 py-1.5 disabled:opacity-40">Newer</button>
+            <span>Page {payoutPage}</span>
+            <button type="button" disabled={!payouts.data.hasMore || payouts.isFetching} onClick={() => setPayoutPage((p) => p + 1)}
+              className="rounded-md border border-slate-700 px-3 py-1.5 disabled:opacity-40">Older</button>
+          </nav>
         )}
       </section>
     </div>
