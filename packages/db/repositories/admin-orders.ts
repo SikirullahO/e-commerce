@@ -172,7 +172,8 @@ export const getPlatformStats = async (db?: Queryable): Promise<PlatformStats> =
          (SELECT count(*)::int FROM users) AS buyers,
          (SELECT count(*)::int FROM sellers) AS sellers,
          (SELECT count(*)::int FROM sellers
-          WHERE verification_status = 'pending' AND suspended_at IS NULL) AS "sellersAwaitingReview",
+          WHERE verification_status = 'pending' AND suspended_at IS NULL
+            AND EXISTS (SELECT 1 FROM shops WHERE shops.seller_id = sellers.id)) AS "sellersAwaitingReview",
          (SELECT count(*)::int FROM products p WHERE ${liveProductSql("p")}) AS "liveProducts"`,
       [],
       db,

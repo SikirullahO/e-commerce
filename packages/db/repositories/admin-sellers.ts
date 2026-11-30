@@ -55,7 +55,9 @@ export const listSellersForAdmin = (
      FROM sellers se LEFT JOIN shops sh ON sh.seller_id = se.id
      WHERE ($1::text IS NULL
             OR ($1 = 'suspended' AND se.suspended_at IS NOT NULL)
-            OR ($1 <> 'suspended' AND se.verification_status = $1 AND se.suspended_at IS NULL))
+            OR ($1 <> 'suspended' AND se.verification_status = $1 AND se.suspended_at IS NULL
+                -- The review queue holds sellers with a shop to review.
+                AND ($1 <> 'pending' OR sh.id IS NOT NULL)))
        AND ($2::text IS NULL OR se.name ILIKE $2 OR se.email ILIKE $2 OR sh.name ILIKE $2)
      ORDER BY CASE WHEN $1 = 'pending' THEN se.created_at END ASC,
               se.created_at DESC, se.id
@@ -142,7 +144,8 @@ export const findSellerForAdmin = async (
          (SELECT count(*)::int FROM products p JOIN shops sh ON sh.id = p.shop_id
           WHERE sh.seller_id = $1 AND p.deleted_at IS NULL) AS products,
          (SELECT count(*)::int FROM products p JOIN shops sh ON sh.id = p.shop_id
-          WHERE sh.seller_id = $1 AND p.deleted_at IS NULL AND p.status = 'Active') AS "liveProducts",
+          WHERE sh.seller_id = $1 AND p.deleted_at IS NULL AND p.status = 'Active'
+            AND p.removed_at IS NULL) AS "liveProducts",
          (SELECT count(*)::int FROM shop_orders so JOIN shops sh ON sh.id = so.shop_id
           WHERE sh.seller_id = $1) AS orders,
          (SELECT count(*)::int FROM shop_orders so JOIN shops sh ON sh.id = so.shop_id

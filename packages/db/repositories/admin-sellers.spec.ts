@@ -4,6 +4,7 @@ import { createSeller, findSellerWithShopById } from "./accounts";
 import { createShop } from "./shops";
 import { createProduct, countLiveProducts } from "./products";
 import { findPublicShop } from "./shop-directory";
+import { getPlatformStats } from "./admin-orders";
 import {
   findSellerForAdmin,
   listSellersForAdmin,
@@ -123,6 +124,10 @@ describe("seller verification", () => {
     const actor = await admin();
     const { seller } = await newSeller("Bisi", false);
     expect(await reviewSeller(seller.id, actor, { verify: true })).toBe("no_shop");
+    // Not in the review queue (nothing to review yet), but listed under All.
+    expect(await listSellersForAdmin({ status: "pending", limit: 10, offset: 0 })).toEqual([]);
+    expect((await listSellersForAdmin({ limit: 10, offset: 0 })).map((s) => s.name)).toEqual(["Bisi"]);
+    expect((await getPlatformStats()).sellersAwaitingReview).toBe(0);
     expect(await reviewSeller("00000000-0000-4000-8000-000000000000", actor, { verify: true })).toBe(
       "not_found",
     );
@@ -131,6 +136,16 @@ describe("seller verification", () => {
 });
 
 describe("seller suspension", () => {
+  it("does not tell a suspended seller that buyers can see their shop when verified", async () => {
+    const actor = await admin();
+    const { seller } = await newSeller();
+    await setSellerSuspension(seller.id, actor, { suspend: "Under investigation." });
+    expect(await reviewSeller(seller.id, actor, { verify: true })).toBe("verified");
+    const verified = (await sellerNotifications(seller.id)).find((x) => x.kind === "seller_verified");
+    expect(verified?.body).toContain("stays hidden from buyers while your shop is suspended");
+    expect(await countLiveProducts()).toBe(0);
+  });
+
   it("hides a verified seller at once and brings them back when lifted", async () => {
     const actor = await admin();
     const { seller, shop } = await newSeller();
