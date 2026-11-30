@@ -129,7 +129,7 @@ const ProductList = () => {
           if (row.original.removedAt) {
             return (
               <div>
-                {link}
+                <span title={row.original.title}>{truncatedTitle}</span>
                 <span className="mt-1 block max-w-xs text-xs text-red-400">
                   Taken down by Ebuy: {row.original.removalReason}
                 </span>
