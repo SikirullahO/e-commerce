@@ -5,6 +5,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import axiosInstance from "apps/admin-ui/src/utils/axiosInstance";
 import useAdmin from "apps/admin-ui/src/hooks/useAdmin";
+import { moneyFromMinor } from "apps/admin-ui/src/shared/format";
 
 interface AuditEvent {
   id: number;
@@ -108,7 +109,7 @@ const summary = (event: AuditEvent) => {
     case "category.renamed":
       return `${d.parent ? `${d.parent} / ` : ""}${d.from} → ${d.to} (${d.productsUpdated} products)`;
     case "payout.recorded":
-      return `${d.seller ? `${d.seller}: ` : ""}${d.currency} ${(Number(d.amountMinor) / 100).toLocaleString("en-NG", { minimumFractionDigits: 2 })} · ${d.reference} · ${(d.orderNumbers ?? []).join(", ")}`;
+      return `${d.seller ? `${d.seller}: ` : ""}${moneyFromMinor(Number(d.amountMinor), String(d.currency))} · ${d.reference} · ${(d.orderNumbers ?? []).join(", ")}`;
     case "category.products_moved":
       return `${d.products} from ${d.from?.category} / ${d.from?.subCategory} to ${d.to?.category} / ${d.to?.subCategory}`;
     default:

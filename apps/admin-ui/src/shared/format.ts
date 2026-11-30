@@ -3,6 +3,14 @@ import { AxiosError } from "axios";
 export const money = (amount: number, currency = "NGN") =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency }).format(amount);
 
+/** Decimal places a currency uses (NGN 2, JPY 0, KWD 3). */
+export const currencyDigits = (currency: string) =>
+  new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+
+/** An amount stored in minor units (e.g. kobo), shown in the currency. */
+export const moneyFromMinor = (amountMinor: number, currency: string) =>
+  money(amountMinor / 10 ** currencyDigits(currency), currency);
+
 /** Dates from the API are UTC; the team works in Lagos time. */
 export const formatDateTime = (iso: string | null) =>
   iso

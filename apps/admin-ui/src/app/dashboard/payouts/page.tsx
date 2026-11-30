@@ -1,11 +1,11 @@
 "use client";
 
-import React, { FormEvent, useEffect, useMemo, useState } from "react";
+import React, { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, TriangleAlert } from "lucide-react";
 import axiosInstance from "apps/admin-ui/src/utils/axiosInstance";
 import useAdmin from "apps/admin-ui/src/hooks/useAdmin";
-import { errorMessage, formatDateTime, money } from "apps/admin-ui/src/shared/format";
+import { currencyDigits, errorMessage, formatDateTime, money } from "apps/admin-ui/src/shared/format";
 
 interface OwedSeller {
   sellerId: string;
@@ -51,26 +51,45 @@ const OWED_KEY = ["admin-payouts-owed"];
 const HISTORY_KEY = ["admin-payouts"];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Adds amounts in whole kobo so the shown total has no rounding drift. */
-const sumAmounts = (amounts: number[]) => amounts.reduce((sum, amount) => sum + Math.round(amount * 100), 0) / 100;
+/** Adds amounts in whole minor units (kobo for NGN) so the shown total has no rounding drift. */
+const sumAmounts = (amounts: number[], currency: string) => {
+  const scale = 10 ** currencyDigits(currency);
+  return amounts.reduce((sum, amount) => sum + Math.round(amount * scale), 0) / scale;
+};
 
 /** Choose the delivered orders the bank transfer covers and record it with its reference. */
 const RecordPayout = ({ seller, holdDays, onDone }: { seller: OwedSeller; holdDays: number; onDone: () => void }) => {
   const queryClient = useQueryClient();
   const orders = useQuery({
-    queryKey: ["admin-payout-orders", seller.sellerId],
+    queryKey: ["admin-payout-orders", seller.sellerId, seller.currency],
+    // One payout per currency: only this card's currency.
     queryFn: async () =>
-      (await axiosInstance.get<{ orders: OwedOrder[] }>(`/order/api/admin/payouts/owed/${seller.sellerId}`)).data.orders,
+      (
+        await axiosInstance.get<{ orders: OwedOrder[] }>(`/order/api/admin/payouts/owed/${seller.sellerId}`, {
+          params: { currency: seller.currency },
+        })
+      ).data.orders,
   });
   const dueOrders = useMemo(() => (orders.data ?? []).filter((order) => order.settlement === "due"), [orders.data]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
 
-  // Every due order is selected when the list loads.
+  // Every due order is selected when the list first loads. Later reloads
+  // (e.g. coming back from the bank app) never add orders to the selection:
+  // they only drop ones that are no longer due, so the payout matches the
+  // transfer the admin actually made.
+  const initialised = useRef(false);
   useEffect(() => {
-    setSelected(new Set(dueOrders.map((order) => order.shopOrderId)));
-  }, [dueOrders]);
+    if (!orders.data) return;
+    const dueIds = new Set(dueOrders.map((order) => order.shopOrderId));
+    if (!initialised.current) {
+      initialised.current = true;
+      setSelected(dueIds);
+    } else {
+      setSelected((current) => new Set([...current].filter((id) => dueIds.has(id))));
+    }
+  }, [orders.data, dueOrders]);
 
   const record = useMutation({
     mutationFn: () =>
@@ -79,6 +98,8 @@ const RecordPayout = ({ seller, holdDays, onDone }: { seller: OwedSeller; holdDa
         shopOrderIds: [...selected],
         reference: reference.trim(),
         note: note.trim() || undefined,
+        // The account shown here; refused if the seller has changed it since.
+        paidTo: { bankName: seller.bankName, accountNumberLast4: seller.accountNumberLast4 },
       }),
     onSuccess: onDone,
     // Reload either way: another admin may have paid some of these meanwhile.
@@ -89,7 +110,10 @@ const RecordPayout = ({ seller, holdDays, onDone }: { seller: OwedSeller; holdDa
     },
   });
 
-  const total = sumAmounts(dueOrders.filter((order) => selected.has(order.shopOrderId)).map((order) => order.amount));
+  const total = sumAmounts(
+    dueOrders.filter((order) => selected.has(order.shopOrderId)).map((order) => order.amount),
+    seller.currency,
+  );
   const toggle = (id: string) =>
     setSelected((current) => {
       const next = new Set(current);
