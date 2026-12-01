@@ -101,7 +101,9 @@ export const findConversationWith = async (
   const row = await queryOne<{ id: string }>(
     p.side === "buyer" && "shopId" in other
       ? "SELECT id FROM conversations WHERE user_id = $1 AND shop_id = $2"
-      : `SELECT c.id FROM conversations c JOIN orders o ON o.user_id = c.user_id
+      : `SELECT c.id FROM conversations c
+         JOIN orders o ON o.user_id = c.user_id
+         JOIN shop_orders so ON so.order_id = o.id AND so.shop_id = c.shop_id
          WHERE c.shop_id = $1 AND o.id = $2`,
     [ownerId(p), "shopId" in other ? other.shopId : other.orderId],
     db,
@@ -174,6 +176,10 @@ const insertMessage = async (
   side: ChatSide,
   message: NewMessage,
 ): Promise<SendResult> => {
+  await lockSender(client, side, side === "buyer" ? conversation.userId : conversation.shopId);
+  // Messages in one conversation commit one at a time, so their ids arrive in
+  // order and a client polling "after the last id" never skips one.
+  await queryOne("SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE", [conversation.id], client);
   const recent = await queryOne<{ n: number }>(
     `SELECT count(*)::int AS n FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id
      WHERE ${side === "buyer" ? "c.user_id = $1" : "c.shop_id = $1"} AND m.sender = $2
@@ -210,13 +216,23 @@ const insertMessage = async (
   return { status: "sent", conversationId: conversation.id, messageId: inserted!.id };
 };
 
-/** Gets or creates the conversation between a buyer and a shop. */
-const openConversation = async (client: Queryable, userId: string, shopId: string) =>
+// Advisory lock namespaces (two-key form), one per kind of sender.
+const SENDER_LOCKS: Record<ChatSide, number> = { buyer: 4_022_032, seller: 4_022_033 };
+
+/**
+ * One send at a time per buyer or shop, so the per-minute and per-day limits
+ * are checked against every earlier send, not raced by parallel requests.
+ */
+const lockSender = (client: Queryable, side: ChatSide, id: string) =>
+  queryOne("SELECT pg_advisory_xact_lock($1, hashtext($2))", [SENDER_LOCKS[side], id], client);
+
+/** Gets or creates the conversation between a buyer and a shop, noting who started it. */
+const openConversation = async (client: Queryable, userId: string, shopId: string, startedBy: ChatSide) =>
   (await queryOne<{ id: string; created: boolean }>(
-    `INSERT INTO conversations (user_id, shop_id) VALUES ($1, $2)
+    `INSERT INTO conversations (user_id, shop_id, started_by) VALUES ($1, $2, $3)
      ON CONFLICT (user_id, shop_id) DO UPDATE SET user_id = EXCLUDED.user_id
      RETURNING id, (xmax = 0) AS created`,
-    [userId, shopId],
+    [userId, shopId, startedBy],
     client,
   ))!;
 
@@ -226,6 +242,7 @@ const openConversation = async (client: Queryable, userId: string, shopId: strin
  */
 export const sendBuyerMessageToShop = (userId: string, shopId: string, message: NewMessage) =>
   withTransaction(async (client): Promise<SendResult> => {
+    await lockSender(client, "buyer", userId);
     const existing = await queryOne<{ id: string }>(
       "SELECT id FROM conversations WHERE user_id = $1 AND shop_id = $2",
       [userId, shopId],
@@ -235,13 +252,14 @@ export const sendBuyerMessageToShop = (userId: string, shopId: string, message: 
       const open = await queryOne(`SELECT 1 FROM shops s WHERE s.id = $1 AND ${openShopSql("s")}`, [shopId], client);
       if (!open) return { status: "unavailable" };
       const today = await queryOne<{ n: number }>(
-        "SELECT count(*)::int AS n FROM conversations WHERE user_id = $1 AND created_at > now() - interval '1 day'",
+        `SELECT count(*)::int AS n FROM conversations
+         WHERE user_id = $1 AND started_by = 'buyer' AND created_at > now() - interval '1 day'`,
         [userId],
         client,
       );
       if ((today?.n ?? 0) >= NEW_CONVERSATIONS_PER_DAY) return { status: "rate_limited" };
     }
-    const conversation = existing ?? (await openConversation(client, userId, shopId));
+    const conversation = existing ?? (await openConversation(client, userId, shopId, "buyer"));
     return insertMessage(client, { id: conversation.id, userId, shopId }, "buyer", message);
   });
 
@@ -258,7 +276,7 @@ export const sendSellerMessageAboutOrder = (shopId: string, orderId: string, mes
       client,
     );
     if (!order) return { status: "unavailable" };
-    const conversation = await openConversation(client, order.userId, shopId);
+    const conversation = await openConversation(client, order.userId, shopId, "seller");
     return insertMessage(client, { id: conversation.id, userId: order.userId, shopId }, "seller", {
       ...message,
       orderId: message.orderId ?? orderId,
@@ -351,8 +369,10 @@ export const listChatReports = (options: { resolved: boolean; limit: number; off
     db,
   );
 
-/** At most this many messages are shown with a report (the latest ones). */
+/** A report shows up to this many messages before it (the reported ones)... */
 export const REPORT_MESSAGE_LIMIT = 500;
+/** ...and up to this many sent after it. */
+export const REPORT_FOLLOW_UP_LIMIT = 100;
 
 /**
  * One report with its conversation, for the admin handling it. Reading a
@@ -375,13 +395,19 @@ export const openChatReport = (reportId: string, actor: Actor) =>
       client,
     );
     if (!report) return null;
-    const messages = (
-      await query<ChatMessage>(
-        `${MESSAGE_SELECT} WHERE m.conversation_id = $1 ORDER BY m.id DESC LIMIT $2`,
-        [report.conversationId, REPORT_MESSAGE_LIMIT],
+    const [upTo, after] = await Promise.all([
+      query<ChatMessage>(
+        `${MESSAGE_SELECT} WHERE m.conversation_id = $1 AND m.id <= $2 ORDER BY m.id DESC LIMIT $3`,
+        [report.conversationId, report.upToMessageId, REPORT_MESSAGE_LIMIT],
         client,
-      )
-    ).reverse();
+      ),
+      query<ChatMessage>(
+        `${MESSAGE_SELECT} WHERE m.conversation_id = $1 AND m.id > $2 ORDER BY m.id ASC LIMIT $3`,
+        [report.conversationId, report.upToMessageId, REPORT_FOLLOW_UP_LIMIT],
+        client,
+      ),
+    ]);
+    const messages = [...upTo.reverse(), ...after];
     await recordAuditEvent(client, actor, {
       action: "chat.report_viewed",
       targetType: "conversation",

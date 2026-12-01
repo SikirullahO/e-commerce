@@ -16,6 +16,7 @@ import {
   listMessages,
   markConversationRead,
   MESSAGES_PER_MINUTE,
+  NEW_CONVERSATIONS_PER_DAY,
   openChatReport,
   Participant,
   reportConversation,
@@ -198,11 +199,43 @@ describe("privacy and limits", () => {
     expect(await sendBuyerMessageToShop(b.user.id, s.shop.id, { body: "one more" })).toEqual({ status: "rate_limited" });
   });
 
-  it("keeps messages unchangeable", async () => {
+  it("keeps messages unchangeable, but lets a removed product or order drop off", async () => {
     const s = await shop();
     const b = await buyer();
-    await sendBuyerMessageToShop(b.user.id, s.shop.id, { body: "Hello" });
+    await sendBuyerMessageToShop(b.user.id, s.shop.id, { body: "Hello", productId: s.product.id });
     await expect(query("UPDATE conversation_messages SET body = 'edited'")).rejects.toThrow(/cannot be changed/);
+    await expect(query("DELETE FROM conversation_messages")).rejects.toThrow(/cannot be changed/);
+
+    // Purging a deleted product clears the link; the message stays.
+    await query("DELETE FROM products WHERE id = $1", [s.product.id]);
+    const [message] = await query<{ body: string; product_id: string | null }>(
+      "SELECT body, product_id FROM conversation_messages",
+    );
+    expect(message).toEqual({ body: "Hello", product_id: null });
+
+    // Deleting the whole conversation removes its messages.
+    await query("DELETE FROM conversations");
+    expect(await query("SELECT 1 FROM conversation_messages")).toEqual([]);
+  });
+
+  it("counts only chats the buyer started towards their daily limit", async () => {
+    const b = await buyer();
+    for (let i = 0; i < NEW_CONVERSATIONS_PER_DAY; i += 1) {
+      const s = await shop(`Shop ${i}`);
+      const order = await codOrder(b.user.id, s.product.id);
+      expect((await sendSellerMessageAboutOrder(s.shop.id, order.id, { body: "Thanks for your order" })).status).toBe("sent");
+    }
+    const fresh = await shop("New shop");
+    expect((await sendBuyerMessageToShop(b.user.id, fresh.shop.id, { body: "Hello" })).status).toBe("sent");
+  });
+
+  it("does not let a seller find a conversation through another shop's order", async () => {
+    const s = await shop();
+    const other = await shop("Other shop");
+    const b = await buyer();
+    await sendBuyerMessageToShop(b.user.id, s.shop.id, { body: "Hello" });
+    const otherOrder = await codOrder(b.user.id, other.product.id);
+    expect(await findConversationWith(s.as, { orderId: otherOrder.id })).toBeNull();
   });
 });
 
