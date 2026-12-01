@@ -25,21 +25,61 @@ import { formatOrderDate } from "./order-status";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Which requests the buyer can start now (the server makes the final check). */
-const availableKinds = (order: Order, shopOrder: ShopOrder, policy: CasePolicy): CaseKind[] => {
+const within = (iso: string | null | undefined, days: number) =>
+  iso ? new Date(iso).getTime() + days * DAY_MS > Date.now() : false;
+
+/** How many of each item can still be returned (bought less completed returns). */
+const returnableQuantities = (shopOrder: ShopOrder, cases: OrderCase[]) => {
+  const left = new Map(shopOrder.items.map((item) => [item.id, item.quantity]));
+  for (const item of cases) {
+    if (item.kind !== "return" || item.status !== "completed") continue;
+    for (const line of item.items ?? []) left.set(line.orderItemId, (left.get(line.orderItemId) ?? 0) - line.quantity);
+  }
+  return left;
+};
+
+/** Which requests the buyer can start now. Mirrors the server's rules; it makes the final check. */
+const availableKinds = (order: Order, shopOrder: ShopOrder, cases: OrderCase[], policy: CasePolicy): CaseKind[] => {
+  if (order.status !== "paid" && order.status !== "confirmed") return [];
+  const decided = cases.some((item) => item.kind === "dispute" && item.status === "resolved");
   const kinds: CaseKind[] = [];
   if (order.paymentMethod === "online" && order.status === "paid" && ["processing", "packed"].includes(shopOrder.status)) {
     kinds.push("cancellation");
   }
   const deliveredAt = [...shopOrder.statusHistory].reverse().find((event) => event.status === "delivered")?.at;
-  const inWindow = deliveredAt ? new Date(deliveredAt).getTime() + policy.returnWindowDays * DAY_MS > Date.now() : false;
-  if (shopOrder.status === "delivered" && inWindow) kinds.push("return");
-  if (order.status === "paid" || order.status === "confirmed") kinds.push("dispute");
+  const recentlyDelivered = shopOrder.status === "delivered" && within(deliveredAt, policy.returnWindowDays);
+  const anyLeft = [...returnableQuantities(shopOrder, cases).values()].some((quantity) => quantity > 0);
+  if (recentlyDelivered && !decided && anyLeft) kinds.push("return");
+  const latest = cases[0];
+  const recentlyDeclined = latest?.status === "declined" && within(latest.closedAt, policy.escalationDays);
+  const sent = ["shipped", "out_for_delivery"].includes(shopOrder.status);
+  if (!decided && shopOrder.status !== "cancelled" && (sent || recentlyDelivered || recentlyDeclined)) kinds.push("dispute");
   return kinds;
 };
 
+/** An open request the shop has had time to act on, which the buyer can take to Ebuy. */
+const overdueRequest = (cases: OrderCase[], policy: CasePolicy) => {
+  const open = cases.find((item) => OPEN_CASE_STATUSES.includes(item.status));
+  if (!open || open.kind === "dispute") return null;
+  const since = open.status === "approved" ? open.updatedAt : open.createdAt;
+  return within(since, policy.answerDays) ? null : open;
+};
+
 /** Start a cancellation request, a return or a dispute. */
-const NewCase = ({ order, shopOrder, kinds, onDone }: { order: Order; shopOrder: ShopOrder; kinds: CaseKind[]; onDone: () => void }) => {
+const NewCase = ({
+  order,
+  shopOrder,
+  kinds,
+  returnable,
+  onDone,
+}: {
+  order: Order;
+  shopOrder: ShopOrder;
+  kinds: CaseKind[];
+  /** How many of each item can still be returned. */
+  returnable: Map<string, number>;
+  onDone: () => void;
+}) => {
   const [kind, setKind] = useState<CaseKind>(kinds[0]);
   const [reason, setReason] = useState(REASONS[kinds[0]][0]);
   const [details, setDetails] = useState("");
@@ -95,7 +135,7 @@ const NewCase = ({ order, shopOrder, kinds, onDone }: { order: Order; shopOrder:
         <fieldset>
           <legend className="font-medium text-gray-800">Which items?</legend>
           <ul className="mt-2 space-y-2">
-            {shopOrder.items.map((item) => (
+            {shopOrder.items.filter((item) => (returnable.get(item.id) ?? 0) > 0).map((item) => (
               <li key={item.id} className="flex items-center justify-between gap-3">
                 <label htmlFor={`${idPrefix}-qty-${item.id}`}>{item.title}</label>
                 <select
@@ -104,7 +144,7 @@ const NewCase = ({ order, shopOrder, kinds, onDone }: { order: Order; shopOrder:
                   onChange={(event) => setQuantities((current) => ({ ...current, [item.id]: Number(event.target.value) }))}
                   className="rounded border border-gray-300 px-2 py-1"
                 >
-                  {Array.from({ length: item.quantity + 1 }, (_, quantity) => (
+                  {Array.from({ length: (returnable.get(item.id) ?? 0) + 1 }, (_, quantity) => (
                     <option key={quantity} value={quantity}>{quantity}</option>
                   ))}
                 </select>
@@ -240,15 +280,24 @@ const OrderHelp = ({ order, shopOrder, cases, policy }: { order: Order; shopOrde
   const [starting, setStarting] = useState(false);
   const mine = cases.filter((item) => item.shopOrderId === shopOrder.id);
   const hasOpen = mine.some((item) => OPEN_CASE_STATUSES.includes(item.status));
-  const kinds = availableKinds(order, shopOrder, policy);
+  const overdue = overdueRequest(mine, policy);
+  // While a request is open, the only new step is taking an overdue one to Ebuy.
+  const kinds: CaseKind[] = hasOpen ? (overdue ? ["dispute"] : []) : availableKinds(order, shopOrder, mine, policy);
+  const returnable = returnableQuantities(shopOrder, mine);
 
   return (
     <div className="mt-5 border-t border-gray-100 pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-gray-700">Problem with this order?</h3>
-        {!hasOpen && !starting && kinds.length > 0 && (
+        {!starting && kinds.length > 0 && (
           <button type="button" onClick={() => setStarting(true)} className="text-sm text-brand hover:underline">
-            {kinds.includes("cancellation") ? "Cancel, return or get help" : kinds.includes("return") ? "Return items or get help" : "Get help from Ebuy"}
+            {overdue
+              ? "The shop has not acted: ask Ebuy to step in"
+              : kinds.includes("cancellation")
+                ? "Cancel, return or get help"
+                : kinds.includes("return")
+                  ? "Return items or get help"
+                  : "Get help from Ebuy"}
           </button>
         )}
       </div>
@@ -257,6 +306,7 @@ const OrderHelp = ({ order, shopOrder, cases, policy }: { order: Order; shopOrde
           order={order}
           shopOrder={shopOrder}
           kinds={kinds}
+          returnable={returnable}
           onDone={() => {
             setStarting(false);
             queryClient.invalidateQueries({ queryKey: caseKeys.forOrder(order.id) });

@@ -28,6 +28,8 @@ export interface OrderCase {
   outcomeNote: string | null;
   refund: { amount: number; refundedAt: string | null } | null;
   createdAt: string;
+  /** Last change (for an approved return: when it was approved). */
+  updatedAt: string;
   closedAt: string | null;
 }
 
