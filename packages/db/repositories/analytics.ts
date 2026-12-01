@@ -115,8 +115,17 @@ export const applyAnalyticsEvent = (event: AnalyticsEvent): Promise<boolean> =>
     );
     if (!claimed) return false;
 
-    await recordUserProfile(client, event);
-    await recordUserAction(client, event);
+    // A buyer who turned personalisation off has no activity or profile kept;
+    // the product's anonymous counters still count.
+    const person = await queryOne<{ enabled: boolean }>(
+      "SELECT personalization_enabled AS enabled FROM users WHERE id = $1",
+      [event.userId],
+      client,
+    );
+    if (person?.enabled) {
+      await recordUserProfile(client, event);
+      await recordUserAction(client, event);
+    }
     await recordProductCounters(client, event);
     return true;
   });

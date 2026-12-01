@@ -3,10 +3,10 @@ import { NextFunction, Request, Response } from "express";
 import {
   AuthError,
   NotFoundError,
-  ServiceUnavailableError,
   ValidationError,
 } from "@packages/error-handler";
 import { findProductShopId } from "@packages/db/repositories/products";
+import { applyAnalyticsEvent } from "@packages/db/repositories/analytics";
 import { isUuid } from "@packages/utils/ids";
 import {
   CLIENT_USER_EVENT_ACTIONS,
@@ -33,9 +33,6 @@ export const trackUserEvent = async (
 ) => {
   try {
     if (!req.user) throw new AuthError();
-    if (!isKafkaConfigured) {
-      throw new ServiceUnavailableError("Analytics is not configured.");
-    }
 
     const { action, productId } = req.body;
     if (!isClientAction(action)) {
@@ -59,6 +56,13 @@ export const trackUserEvent = async (
       device: optionalText(req.body.device),
       occurredAt: new Date().toISOString(),
     };
+
+    // Without Kafka (e.g. local development) the event is applied directly,
+    // through the same exactly-once function the Kafka consumer uses.
+    if (!isKafkaConfigured) {
+      await applyAnalyticsEvent({ ...event, occurredAt: new Date(event.occurredAt) });
+      return res.status(202).json({ success: true });
+    }
 
     const producer = await getProducer();
     await producer.send({
