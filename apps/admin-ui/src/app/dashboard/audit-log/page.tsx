@@ -36,6 +36,8 @@ const ACTION_TEXT: Record<string, string> = {
   "category.deleted": "Deleted a category",
   "category.products_moved": "Moved products to a category",
   "payout.recorded": "Recorded a seller payout",
+  "chat.report_viewed": "Read a reported chat",
+  "chat.report_resolved": "Resolved a chat report",
 };
 
 const PERMISSION_TEXT: Record<string, string> = {
@@ -46,6 +48,7 @@ const PERMISSION_TEXT: Record<string, string> = {
   moderate_products: "product moderation",
   manage_categories: "categories",
   manage_payouts: "payouts",
+  moderate_chats: "reported chats",
   view_audit_log: "audit log",
   manage_admins: "managing admins",
 };
@@ -59,6 +62,7 @@ const FILTERS = [
   { value: "product.", label: "Products" },
   { value: "category.", label: "Categories" },
   { value: "payout.", label: "Payouts" },
+  { value: "chat.", label: "Reported chats" },
 ];
 
 const formatTime = (iso: string) =>
@@ -108,6 +112,10 @@ const summary = (event: AuditEvent) => {
       return d.parent ? `${d.parent} / ${d.name}` : String(d.name ?? "");
     case "category.renamed":
       return `${d.parent ? `${d.parent} / ` : ""}${d.from} → ${d.to} (${d.productsUpdated} products)`;
+    case "chat.report_viewed":
+      return `${d.buyer} and ${d.shop}`;
+    case "chat.report_resolved":
+      return String(d.note ?? "");
     case "payout.recorded":
       return `${d.seller ? `${d.seller}: ` : ""}${moneyFromMinor(Number(d.amountMinor), String(d.currency))} · ${d.reference} · ${(d.orderNumbers ?? []).join(", ")}`;
     case "category.products_moved":
