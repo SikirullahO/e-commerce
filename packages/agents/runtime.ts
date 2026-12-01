@@ -88,7 +88,15 @@ export interface ApprovalGateway {
     sessionId: string;
     taskId: string;
     signal: AbortSignal;
-  }): Promise<{ id: string; summary: string; approver: "actor" | "admin"; expiresAt: Date; reused: boolean }>;
+  }): Promise<{
+    id: string;
+    summary: string;
+    /** The exact before and after, for the person to check before confirming. */
+    changes?: { field: string; from: unknown; to: unknown }[];
+    approver: "actor" | "admin";
+    expiresAt: Date;
+    reused: boolean;
+  }>;
 }
 
 /**
@@ -161,7 +169,13 @@ export interface RunResult {
   taskId: string | null;
   status: RunStatus;
   /** Requests this run created (or reused) for the person to approve. */
-  approvals: { id: string; summary: string; approver: "actor" | "admin"; expiresAt: Date }[];
+  approvals: {
+    id: string;
+    summary: string;
+    changes: { field: string; from: unknown; to: unknown }[];
+    approver: "actor" | "admin";
+    expiresAt: Date;
+  }[];
   reply: string;
   toolCalls: { name: string; decision: ToolDecision }[];
 }
@@ -333,7 +347,13 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
         );
         await record("needs_approval", parsed, { approvalId: proposal.id, approver: proposal.approver }, now() - toolStarted);
         if (!approvals.some((approval) => approval.id === proposal.id)) {
-          approvals.push({ id: proposal.id, summary: proposal.summary, approver: proposal.approver, expiresAt: proposal.expiresAt });
+          approvals.push({
+            id: proposal.id,
+            summary: proposal.summary,
+            changes: proposal.changes ?? [],
+            approver: proposal.approver,
+            expiresAt: proposal.expiresAt,
+          });
         }
         await store.recordAuditEvent(actor, taskId, "approval_requested", { tool: tool.name, approvalId: proposal.id });
         return JSON.stringify({

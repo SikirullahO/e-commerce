@@ -183,7 +183,14 @@ export const createApprovalService = (registry: ToolRegistry) => {
       await cancelApprovalRequestBySystem(request.id, "The assistant stopped before it could tell you about this request.");
       throw new Error("timed out while the request was made");
     }
-    return { id: request.id, summary: request.summary, approver: request.approver, expiresAt: request.expiresAt, reused };
+    return {
+      id: request.id,
+      summary: request.summary,
+      changes: request.changes,
+      approver: request.approver,
+      expiresAt: request.expiresAt,
+      reused,
+    };
   };
 
   /** Re-checks everything, then executes and completes in one transaction. Never throws. */

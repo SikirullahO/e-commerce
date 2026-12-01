@@ -174,7 +174,7 @@ describe("agent runtime", () => {
     expect(result.toolCalls).toEqual([{ name: "change_something", decision: "needs_approval" }]);
     // The service gets the request to show the person a confirm button.
     expect(result.approvals).toEqual([
-      { id: "approval-1", summary: "Change it to 5.", approver: "actor", expiresAt: new Date("2026-12-01T10:30:00Z") },
+      { id: "approval-1", summary: "Change it to 5.", changes: [], approver: "actor", expiresAt: new Date("2026-12-01T10:30:00Z") },
     ]);
     expect(changeSomething.execute).not.toHaveBeenCalled();
     // The validated input and the session's actor are proposed, with the run's ids.

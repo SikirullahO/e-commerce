@@ -367,6 +367,66 @@ export const setShopProductStock = async (
     )
   ).length === 1;
 
+/**
+ * Sets a product's prices only if both are still what the seller reviewed.
+ * False if they changed, or the product is not this shop's.
+ */
+export const setShopProductPrices = async (
+  input: {
+    shopId: string;
+    productId: string;
+    expected: { saleMinor: number; regularMinor: number };
+    saleMinor: number;
+    regularMinor: number;
+  },
+  db?: Queryable,
+) =>
+  (
+    await query(
+      `UPDATE products SET sale_price_minor = $5, regular_price_minor = $6
+       WHERE id = $1 AND shop_id = $2 AND deleted_at IS NULL AND sale_price_minor = $3 AND regular_price_minor = $4
+       RETURNING id`,
+      [input.productId, input.shopId, input.expected.saleMinor, input.expected.regularMinor, input.saleMinor, input.regularMinor],
+      db,
+    )
+  ).length === 1;
+
+/** Sets a product's short description only if it is still `expected`. */
+export const setShopProductShortDescription = async (
+  input: { shopId: string; productId: string; expected: string; text: string },
+  db?: Queryable,
+) =>
+  (
+    await query(
+      `UPDATE products SET short_description = $4
+       WHERE id = $1 AND shop_id = $2 AND deleted_at IS NULL AND short_description = $3
+       RETURNING id`,
+      [input.productId, input.shopId, input.expected, input.text],
+      db,
+    )
+  ).length === 1;
+
+/** Publishes a draft of this shop that has at least one image. False otherwise. */
+export const publishShopDraft = async (input: { shopId: string; productId: string }, db?: Queryable) =>
+  (
+    await query(
+      `UPDATE products p SET status = 'Active'
+       WHERE p.id = $1 AND p.shop_id = $2 AND p.deleted_at IS NULL AND p.status = 'Draft'
+         AND EXISTS (SELECT 1 FROM product_images i WHERE i.product_id = p.id)
+       RETURNING p.id`,
+      [input.productId, input.shopId],
+      db,
+    )
+  ).length === 1;
+
+/** One of the shop's products (drafts too, not deleted), in full; null if not theirs. */
+export const findShopProductDetails = (shopId: string, productId: string, db?: Queryable) =>
+  queryOne<Product>(
+    `${PRODUCT_SELECT} FROM products p WHERE p.id = $1 AND p.shop_id = $2 AND p.deleted_at IS NULL`,
+    [productId, shopId],
+    db,
+  );
+
 export type LiveProductOrder = "latest" | "top_sales";
 
 const ORDER_BY: Record<LiveProductOrder, string> = {
