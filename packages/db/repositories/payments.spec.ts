@@ -85,7 +85,7 @@ const unpaidOrder = async (paymentMethod: "online" | "cash_on_delivery" = "onlin
 };
 
 const success = (amountMinor: number, currency = "NGN") => ({
-  status: "success",
+  status: "success" as const,
   amountMinor,
   currency,
   payload: { gateway_response: "Approved" },
@@ -186,7 +186,8 @@ describe("confirmPayment", () => {
   it("leaves a payment that is still in progress untouched", async () => {
     const { user, order } = await unpaidOrder();
     await startPayment(order.id, user.id, "ref-1");
-    for (const status of ["ongoing", "pending", "processing", "queued"]) {
+    // Providers map their own in-progress statuses to "pending" (see packages/payments).
+    for (const status of ["pending"] as const) {
       expect(
         await confirmPayment("ref-1", { status, amountMinor: 0, currency: "NGN", payload: {} }),
       ).toBe("pending");
@@ -242,11 +243,11 @@ describe("confirmPayment", () => {
 describe("payment splits", () => {
   it("finds each shop's payout and connected subaccount, and records the split", async () => {
     const { user, order } = await unpaidOrder();
-    const [part] = await findOrderSplitParts(order.id);
+    const [part] = await findOrderSplitParts(order.id, "paystack");
     expect(part).toEqual({
       shopOrderId: order.shopOrders[0].id,
       sellerPayoutMinor: order.shopOrders[0].sellerPayoutMinor,
-      subaccountCode: null,
+      providerAccountCode: null,
     });
 
     const [{ sellerId }] = await query<{ sellerId: string }>(
@@ -260,9 +261,10 @@ describe("payment splits", () => {
       bankName: "Zenith Bank",
       accountName: "S",
       accountNumberLast4: "1234",
-      paystackSubaccountCode: "ACCT_test",
+      provider: "paystack",
+      providerAccountCode: "ACCT_test",
     });
-    expect((await findOrderSplitParts(order.id))[0].subaccountCode).toBe("ACCT_test");
+    expect((await findOrderSplitParts(order.id, "paystack"))[0].providerAccountCode).toBe("ACCT_test");
 
     await startPayment(order.id, user.id, "ref-split");
     await setPaymentSplit("ref-split", { platformMinor: 1 });

@@ -2,10 +2,13 @@ import { query, queryOne, Queryable, withTransaction } from "../index";
 
 export type PaymentStatus = "initialized" | "succeeded" | "failed" | "abandoned";
 
+/** Payment providers (see packages/payments); stored on each payment. */
+export type PaymentProviderId = "paystack";
+
 export interface Payment {
   id: string;
   orderId: string;
-  provider: "paystack";
+  provider: PaymentProviderId;
   reference: string;
   amountMinor: number;
   currency: string;
@@ -32,7 +35,7 @@ export type StartPaymentResult =
  * Records a new payment attempt for one of the buyer's unpaid online
  * orders. The amount always comes from the order, never from the client.
  */
-export const startPayment = (orderId: string, userId: string, reference: string) =>
+export const startPayment = (orderId: string, userId: string, reference: string, provider: PaymentProviderId = "paystack") =>
   withTransaction(async (client): Promise<StartPaymentResult> => {
     const order = await queryOne<{
       status: string;
@@ -65,9 +68,9 @@ export const startPayment = (orderId: string, userId: string, reference: string)
 
     const payment = await queryOne<Payment>(
       `INSERT INTO payments (order_id, provider, reference, amount_minor, currency, status)
-       VALUES ($1, 'paystack', $2, $3, $4, 'initialized')
+       VALUES ($1, $5, $2, $3, $4, 'initialized')
        RETURNING ${COLUMNS}`,
-      [orderId, reference, order.totalMinor, order.currency],
+      [orderId, reference, order.totalMinor, order.currency, provider],
       client,
     );
     return {
@@ -101,8 +104,11 @@ export const markPaymentFailed = async (reference: string, reason: string, db?: 
 };
 
 export interface ProviderVerification {
-  /** Provider status, e.g. "success", "failed", "abandoned". */
-  status: string;
+  /**
+   * The provider-neutral outcome (see packages/payments): "pending" leaves
+   * the payment as it is, anything but "success" records a failed attempt.
+   */
+  status: "success" | "failed" | "abandoned" | "pending";
   amountMinor: number;
   currency: string;
   payload: unknown;
@@ -121,7 +127,7 @@ export type ConfirmResult =
  * Provider statuses for a transaction that has not finished yet. They are not
  * failures: the buyer may still be paying or the bank is still processing.
  */
-const IN_PROGRESS_STATUSES = new Set(["ongoing", "pending", "processing", "queued"]);
+const IN_PROGRESS_STATUSES = new Set<ProviderVerification["status"]>(["pending"]);
 
 /**
  * Applies a provider-verified payment result. This is the only way an order
@@ -239,20 +245,24 @@ export const findPaymentByReference = (reference: string, db?: Queryable) =>
 export interface SplitPartRow {
   shopOrderId: string;
   sellerPayoutMinor: number;
-  subaccountCode: string | null;
+  /** The seller's settlement account with this payment's provider, if connected. */
+  providerAccountCode: string | null;
 }
 
-/** Each shop's part of an order with its seller's Paystack subaccount, if connected. */
-export const findOrderSplitParts = (orderId: string, db?: Queryable) =>
+/**
+ * Each shop's part of an order with its seller's settlement account at the
+ * given provider (an account at another provider cannot receive this split).
+ */
+export const findOrderSplitParts = (orderId: string, provider: PaymentProviderId, db?: Queryable) =>
   query<SplitPartRow>(
     `SELECT so.id AS "shopOrderId", so.seller_payout_minor::float8 AS "sellerPayoutMinor",
-            spa.paystack_subaccount_code AS "subaccountCode"
+            CASE WHEN spa.provider = $2 THEN spa.provider_account_code END AS "providerAccountCode"
      FROM shop_orders so
      JOIN shops s ON s.id = so.shop_id
      LEFT JOIN seller_payout_accounts spa ON spa.seller_id = s.seller_id
      WHERE so.order_id = $1
      ORDER BY so.id`,
-    [orderId],
+    [orderId, provider],
     db,
   );
 
