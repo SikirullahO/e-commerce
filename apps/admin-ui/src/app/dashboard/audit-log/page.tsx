@@ -38,6 +38,8 @@ const ACTION_TEXT: Record<string, string> = {
   "payout.recorded": "Recorded a seller payout",
   "chat.report_viewed": "Read a reported chat",
   "chat.report_resolved": "Resolved a chat report",
+  "dispute.resolved": "Decided a dispute",
+  "case.refund_recorded": "Recorded a refund for a request or dispute",
 };
 
 const PERMISSION_TEXT: Record<string, string> = {
@@ -49,6 +51,7 @@ const PERMISSION_TEXT: Record<string, string> = {
   manage_categories: "categories",
   manage_payouts: "payouts",
   moderate_chats: "reported chats",
+  manage_disputes: "disputes",
   view_audit_log: "audit log",
   manage_admins: "managing admins",
 };
@@ -63,6 +66,7 @@ const FILTERS = [
   { value: "category.", label: "Categories" },
   { value: "payout.", label: "Payouts" },
   { value: "chat.", label: "Reported chats" },
+  { value: "dispute.", label: "Disputes" },
 ];
 
 const formatTime = (iso: string) =>
@@ -114,6 +118,10 @@ const summary = (event: AuditEvent) => {
       return `${d.parent ? `${d.parent} / ` : ""}${d.from} → ${d.to} (${d.productsUpdated} products)`;
     case "chat.report_viewed":
       return `${d.buyer} and ${d.shop}`;
+    case "dispute.resolved":
+      return `${d.orderNumber}: ${d.outcome === "refund_buyer" ? "refund to the buyer" : "released to the seller"} · ${d.note}`;
+    case "case.refund_recorded":
+      return `${moneyFromMinor(Number(d.amountMinor), String(d.currency))} · ${d.note}`;
     case "chat.report_resolved":
       return String(d.note ?? "");
     case "payout.recorded":

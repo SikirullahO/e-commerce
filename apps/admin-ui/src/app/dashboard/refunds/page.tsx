@@ -7,6 +7,7 @@ import { CheckCircle2, Loader2, TriangleAlert } from "lucide-react";
 import axiosInstance from "apps/admin-ui/src/utils/axiosInstance";
 import useAdmin from "apps/admin-ui/src/hooks/useAdmin";
 import { errorMessage, formatDateTime, money, REFUND_REASON } from "apps/admin-ui/src/shared/format";
+import OrderRefunds from "apps/admin-ui/src/shared/order-refunds";
 
 interface OwedRefund {
   paymentId: string;
@@ -158,6 +159,7 @@ const RefundsPage = () => {
           ))
         )}
       </section>
+      <OrderRefunds />
     </div>
   );
 };

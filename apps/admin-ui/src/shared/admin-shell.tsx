@@ -7,6 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Banknote,
   ClipboardList,
+  Gavel,
   Flag,
   FolderTree,
   LayoutDashboard,
@@ -40,6 +41,7 @@ const SECTIONS: { title?: string; items: NavItem[] }[] = [
     items: [
       { href: "/dashboard/orders", label: "Orders", icon: ClipboardList, permission: "view_orders" },
       { href: "/dashboard/refunds", label: "Refunds", icon: ReceiptText, permission: "manage_refunds" },
+      { href: "/dashboard/disputes", label: "Disputes", icon: Gavel, permission: "manage_disputes" },
       { href: "/dashboard/sellers", label: "Sellers", icon: Store, permission: "manage_sellers" },
       { href: "/dashboard/products", label: "Products", icon: PackageSearch, permission: "moderate_products" },
       { href: "/dashboard/categories", label: "Categories", icon: FolderTree, permission: "manage_categories" },
