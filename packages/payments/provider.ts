@@ -11,6 +11,11 @@
  * - No card or bank secrets are stored; only provider references and codes.
  */
 
+/**
+ * Every payment provider. To add one: extend this union, implement it in
+ * providers/, register it in index.ts, and add it to the CHECK constraints on
+ * payments.provider and seller_payout_accounts.provider (a migration).
+ */
 export type PaymentProviderId = "paystack";
 
 /** Provider-neutral result of verifying a payment. */
@@ -77,11 +82,14 @@ export interface Verification {
   raw: unknown;
 }
 
-/** What an authenticated webhook asks us to do. */
+/** What a webhook turned out to be. */
 export type WebhookResult =
-  | { valid: false }
+  /** Missing or wrong signature: not from the provider. */
+  | { status: "invalid_signature" }
+  /** Correctly signed, but not a body we can read. */
+  | { status: "malformed" }
   /** `reference` is a payment to re-verify, or null when the event is not one we act on. */
-  | { valid: true; reference: string | null };
+  | { status: "ok"; reference: string | null };
 
 export interface PaymentProvider {
   readonly id: PaymentProviderId;
@@ -119,6 +127,7 @@ export interface SettlementAccountInput {
 /** Banks and seller settlement accounts, for paying sellers through a provider. */
 export interface PayoutProvider {
   readonly id: PaymentProviderId;
+  readonly displayName: string;
   /** Test-mode credentials are configured (offers the provider's test bank). */
   isTestMode(): boolean;
   /** The provider's test bank, shown only in test mode. */

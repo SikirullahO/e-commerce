@@ -1,7 +1,8 @@
 import { queryOne, Queryable } from "../index";
 
-/** Payment providers a seller can be paid through (see packages/payments). */
-export type PayoutProviderId = "paystack";
+/** Payment providers a seller can be paid through (declared once in packages/payments). */
+export type { PaymentProviderId as PayoutProviderId } from "@packages/payments/provider";
+import type { PaymentProviderId as PayoutProviderId } from "@packages/payments/provider";
 
 /** A seller's verified payout bank account. Never holds the full account number. */
 export interface PayoutAccount {

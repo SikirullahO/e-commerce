@@ -104,7 +104,7 @@ export const savePayoutAccountDetails = async (
     if (!seller.shop) throw new ValidationError("Create your shop before adding a bank account.");
     const { bankCode, accountNumber } = parsePayoutAccountInput(req.body);
     const provider = payoutProvider();
-    const providerName = provider.id === "paystack" ? "Paystack" : provider.id;
+    const providerName = provider.displayName;
 
     const bank = (await availableBanks(provider)).find((item) => item.code === bankCode);
     if (!bank) throw new ValidationError("Choose your bank from the list.");

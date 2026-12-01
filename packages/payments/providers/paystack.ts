@@ -81,17 +81,20 @@ export const paystackProvider: PaymentProvider & PayoutProvider = {
   },
 
   parseWebhook: (rawBody, header) => {
-    if (!isValidWebhookSignature(rawBody, header("x-paystack-signature"))) return { valid: false };
-    let event: { event?: unknown; data?: { reference?: unknown } };
+    if (!isValidWebhookSignature(rawBody, header("x-paystack-signature"))) return { status: "invalid_signature" };
+    let event: unknown;
     try {
       event = JSON.parse(rawBody.toString("utf8"));
     } catch {
-      return { valid: false };
+      return { status: "malformed" };
     }
-    const reference = event.data?.reference;
+    if (typeof event !== "object" || event === null) return { status: "malformed" };
+    const { event: name, data } = event as { event?: unknown; data?: unknown };
+    const reference =
+      typeof data === "object" && data !== null ? (data as { reference?: unknown }).reference : undefined;
     return {
-      valid: true,
-      reference: event.event === "charge.success" && typeof reference === "string" ? reference : null,
+      status: "ok",
+      reference: name === "charge.success" && typeof reference === "string" ? reference : null,
     };
   },
 

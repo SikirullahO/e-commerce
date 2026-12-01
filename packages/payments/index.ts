@@ -3,7 +3,7 @@ import { paystackProvider } from "./providers/paystack";
 
 export * from "./provider";
 
-/** Every provider the platform can use. Add a provider here and to PaymentProviderId. */
+/** Every provider the platform can use (see PaymentProviderId for how to add one). */
 const PROVIDERS: Record<PaymentProviderId, PaymentProvider & PayoutProvider> = {
   paystack: paystackProvider,
 };

@@ -2,8 +2,9 @@ import { query, queryOne, Queryable, withTransaction } from "../index";
 
 export type PaymentStatus = "initialized" | "succeeded" | "failed" | "abandoned";
 
-/** Payment providers (see packages/payments); stored on each payment. */
-export type PaymentProviderId = "paystack";
+/** Payment providers (declared once in packages/payments); stored on each payment. */
+export type { PaymentProviderId } from "@packages/payments/provider";
+import type { PaymentProviderId } from "@packages/payments/provider";
 
 export interface Payment {
   id: string;

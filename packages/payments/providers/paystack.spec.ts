@@ -62,12 +62,19 @@ describe("paystack provider", () => {
     const success = JSON.stringify({ event: "charge.success", data: { reference: "ebuy_1" } });
     const header = (signature: string | undefined) => (name: string) =>
       name === "x-paystack-signature" ? signature : undefined;
-    expect(paystackProvider.parseWebhook(Buffer.from(success), header(sign(success)))).toEqual({ valid: true, reference: "ebuy_1" });
-    expect(paystackProvider.parseWebhook(Buffer.from(success), header("forged"))).toEqual({ valid: false });
-    expect(paystackProvider.parseWebhook(Buffer.from(success), header(undefined))).toEqual({ valid: false });
+    expect(paystackProvider.parseWebhook(Buffer.from(success), header(sign(success)))).toEqual({ status: "ok", reference: "ebuy_1" });
+    expect(paystackProvider.parseWebhook(Buffer.from(success), header("forged"))).toEqual({ status: "invalid_signature" });
+    expect(paystackProvider.parseWebhook(Buffer.from(success), header(undefined))).toEqual({ status: "invalid_signature" });
 
     const other = JSON.stringify({ event: "transfer.success", data: { reference: "x" } });
-    expect(paystackProvider.parseWebhook(Buffer.from(other), header(sign(other)))).toEqual({ valid: true, reference: null });
+    expect(paystackProvider.parseWebhook(Buffer.from(other), header(sign(other)))).toEqual({ status: "ok", reference: null });
+
+    // Signed but unreadable: told apart from a forged signature.
+    for (const body of ["not json", "null", "42"]) {
+      expect(paystackProvider.parseWebhook(Buffer.from(body), header(sign(body)))).toEqual({ status: "malformed" });
+    }
+    const noData = JSON.stringify({ event: "charge.success", data: null });
+    expect(paystackProvider.parseWebhook(Buffer.from(noData), header(sign(noData)))).toEqual({ status: "ok", reference: null });
   });
 
   it("refuses webhooks when the key is not configured", () => {
