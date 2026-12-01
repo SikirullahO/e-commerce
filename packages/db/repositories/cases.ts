@@ -576,14 +576,6 @@ export const respondToCase = (shopId: string, caseId: string, answer: SellerActi
     return "not_allowed";
   });
 
-/** True if a cancellation request is waiting on this shop order (it must be answered before shipping). */
-export const hasPendingCancellation = async (shopOrderId: string, db?: Queryable) =>
-  (await queryOne(
-    `SELECT 1 FROM order_cases WHERE shop_order_id = $1 AND kind = 'cancellation' AND status = 'requested'`,
-    [shopOrderId],
-    db,
-  )) !== null;
-
 // ------------------------------------------------------------------- admin
 
 export const listDisputes = (options: { open: boolean; limit: number; offset: number }, db?: Queryable) =>
