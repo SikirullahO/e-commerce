@@ -38,7 +38,7 @@ export interface MemoryNote {
 }
 
 export const assistantKeys = {
-  state: ["assistant"] as const,
+  state: ["assistant", "state"] as const,
   memory: ["assistant", "memory"] as const,
 };
 
