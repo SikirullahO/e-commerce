@@ -1,6 +1,7 @@
 import { createOpenAiModel, loadAgentLimits, loadOpenAiSettings, ModelClient, ToolRegistry } from "@packages/agents";
 import { createApprovalService } from "@packages/agents/approvals";
 import { customerAgent } from "@packages/agents/agents/customer";
+import { sellerAgent } from "@packages/agents/agents/seller";
 import { addToCartTool } from "@packages/agents/tools/cart";
 import { getProductDetailsTool, searchProductsTool } from "@packages/agents/tools/catalog";
 import {
@@ -10,7 +11,21 @@ import {
   getRecommendationsTool,
 } from "@packages/agents/tools/customer";
 import { updateProductStockTool } from "@packages/agents/tools/inventory";
-import { forgetPreferenceTool, rememberPreferenceTool } from "@packages/agents/tools/memory";
+import { changeProductPriceTool, publishProductTool, updateProductDescriptionTool } from "@packages/agents/tools/listing";
+import {
+  forgetBusinessPreferenceTool,
+  forgetPreferenceTool,
+  rememberBusinessPreferenceTool,
+  rememberPreferenceTool,
+} from "@packages/agents/tools/memory";
+import {
+  getCustomerFeedbackTool,
+  getMyProductTool,
+  getMyProductsTool,
+  getRecentOrdersTool,
+  getSalesSummaryTool,
+  getStockSuggestionsTool,
+} from "@packages/agents/tools/seller";
 import { DEFAULT_CURRENCY, fromMinorUnits, toMinorUnits } from "@packages/utils/money";
 
 /** Agent settings, read once at startup (invalid values stop the service). */
@@ -52,7 +67,19 @@ export const registry = new ToolRegistry()
   .register(rememberPreferenceTool)
   .register(forgetPreferenceTool)
   .register(addToCartTool)
-  .register(updateProductStockTool);
+  // Seller tools: their own shop only.
+  .register(getSalesSummaryTool)
+  .register(getMyProductsTool)
+  .register(getMyProductTool)
+  .register(getStockSuggestionsTool)
+  .register(getCustomerFeedbackTool)
+  .register(getRecentOrdersTool)
+  .register(rememberBusinessPreferenceTool)
+  .register(forgetBusinessPreferenceTool)
+  .register(updateProductStockTool)
+  .register(changeProductPriceTool)
+  .register(updateProductDescriptionTool)
+  .register(publishProductTool);
 
 /** Approval requests for the write tools above. */
 export const approvals = createApprovalService(registry);
@@ -72,4 +99,9 @@ const shippingPerShopMinor = (() => {
 export const customer = customerAgent({
   shippingPerShopNaira: fromMinorUnits(shippingPerShopMinor, DEFAULT_CURRENCY),
   returnWindowDays: wholeNumber("RETURN_WINDOW_DAYS", 7, 0, 60),
+});
+
+/** The seller agent, quoting the commission the order service charges. */
+export const seller = sellerAgent({
+  commissionPercent: wholeNumber("PLATFORM_COMMISSION_BPS", 0, 0, 10_000) / 100,
 });
