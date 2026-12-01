@@ -143,11 +143,12 @@ export const sellerEarnings = wrap(async (req, res) => {
       cashCollected: fromMinorUnits(row.cashCollectedMinor, row.currency),
       cashCommission: fromMinorUnits(row.cashCommissionMinor, row.currency),
     })),
-    transactions: rows.slice(0, PAGE_SIZE).map(({ totalMinor, commissionMinor, sellerPayoutMinor, ...row }) => ({
+    transactions: rows.slice(0, PAGE_SIZE).map(({ totalMinor, commissionMinor, sellerPayoutMinor, refundedMinor, ...row }) => ({
       ...row,
       total: fromMinorUnits(totalMinor, row.currency),
       commission: fromMinorUnits(commissionMinor, row.currency),
       payout: fromMinorUnits(sellerPayoutMinor, row.currency),
+      refunded: fromMinorUnits(refundedMinor, row.currency),
     })),
     page,
     hasMore: rows.length > PAGE_SIZE,

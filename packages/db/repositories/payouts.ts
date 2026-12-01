@@ -30,11 +30,18 @@ export type Settlement =
  * confirmed pay-on-delivery orders, not cancelled. `hold` is the parameter
  * holding the hold period in days; `narrow` adds conditions applied before the
  * per-order lookups (see OWED_ONLY).
+ *
+ * `seller_payout_minor` here is what the seller is still owed: their share
+ * less any refund to the buyer from a return or dispute. A shop order with an
+ * open request or dispute, or one declined within the hold period (the buyer
+ * may still take it to Ebuy), is on hold.
  */
 const settlementSql = (hold: string, narrow = "") => `
   SELECT so.id AS shop_order_id, so.shop_id, sh.seller_id, o.order_number, o.currency,
          o.payment_method, so.status, so.total_minor, so.commission_minor,
-         so.seller_payout_minor, so.created_at, delivered.at AS delivered_at,
+         GREATEST(so.seller_payout_minor - refunded.minor, 0)::bigint AS seller_payout_minor,
+         so.seller_payout_minor AS full_payout_minor, refunded.minor AS refunded_minor,
+         so.created_at, delivered.at AS delivered_at,
          item.payout_id,
          CASE
            WHEN o.payment_method = 'cash_on_delivery' THEN 'cash_on_delivery'
@@ -42,6 +49,11 @@ const settlementSql = (hold: string, narrow = "") => `
            WHEN COALESCE(pay.by_split, false) THEN 'paystack_split'
            WHEN so.status <> 'delivered' THEN 'awaiting_delivery'
            WHEN delivered.at > now() - make_interval(days => ${hold}) THEN 'on_hold'
+           WHEN EXISTS (
+             SELECT 1 FROM order_cases oc WHERE oc.shop_order_id = so.id
+               AND (oc.status IN ('requested', 'approved', 'open')
+                    OR (oc.status = 'declined' AND oc.closed_at > now() - make_interval(days => ${hold})))
+           ) THEN 'on_hold'
            ELSE 'due'
          END AS settlement
   FROM shop_orders so
@@ -63,6 +75,9 @@ const settlementSql = (hold: string, narrow = "") => `
     LIMIT 1
   ) pay ON true
   LEFT JOIN seller_payout_items item ON item.shop_order_id = so.id
+  CROSS JOIN LATERAL (
+    SELECT COALESCE(sum(r.amount_minor), 0)::bigint AS minor FROM order_refunds r WHERE r.shop_order_id = so.id
+  ) refunded
   WHERE so.status <> 'cancelled'
     AND ((o.payment_method = 'online' AND o.status = 'paid')
          OR (o.payment_method = 'cash_on_delivery' AND o.status = 'confirmed'))
@@ -86,7 +101,10 @@ export interface SellerTransaction {
   status: string;
   totalMinor: number;
   commissionMinor: number;
+  /** The seller's share after any refund to the buyer. */
   sellerPayoutMinor: number;
+  /** Refunded to the buyer from a return or dispute. */
+  refundedMinor: number;
   createdAt: Date;
   deliveredAt: Date | null;
   settlement: Settlement;
@@ -106,7 +124,8 @@ export const listSellerTransactions = (
      SELECT t.shop_order_id AS "shopOrderId", t.order_number AS "orderNumber", t.currency,
             t.payment_method AS "paymentMethod", t.status,
             t.total_minor AS "totalMinor", t.commission_minor AS "commissionMinor",
-            t.seller_payout_minor AS "sellerPayoutMinor", t.created_at AS "createdAt",
+            t.seller_payout_minor AS "sellerPayoutMinor", t.refunded_minor::float8 AS "refundedMinor",
+            t.created_at AS "createdAt",
             t.delivered_at AS "deliveredAt", t.settlement,
             sp.reference AS "payoutReference", sp.paid_at AS "paidAt"
      FROM t LEFT JOIN seller_payouts sp ON sp.id = t.payout_id
