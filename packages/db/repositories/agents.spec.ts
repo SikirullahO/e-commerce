@@ -4,8 +4,10 @@ import { createSeller, createUser } from "./accounts";
 import { createShop } from "./shops";
 import { createProduct } from "./products";
 import {
+  addAgentMessages,
   agentSpendToday,
   createAgentSession,
+  startAgentTaskWithinBudget,
   deleteIdleAgentSessions,
   ownsAgentSession,
   recentAgentMessages,
@@ -88,6 +90,28 @@ describe("agent sessions", () => {
     await query("UPDATE ai_agent_sessions SET last_active_at = now() - interval '100 days' WHERE id = $1", [sessionId]);
     expect(await deleteIdleAgentSessions(90)).toBe(1);
     expect(await ownsAgentSession(sessionId, me)).toBe(false);
+  });
+});
+
+describe("daily budgets", () => {
+  it("cannot be overshot by many requests at once: runs in progress count in full", async () => {
+    const me = { type: "user" as const, id: "11111111-1111-4111-8111-111111111111" };
+    const sessionId = await createAgentSession(me);
+    // Room for two runs of 50,000 today.
+    const budget = { runMicroUsd: 50_000, perActorDailyMicroUsd: 100_000, dailyMicroUsd: 1_000_000 };
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () => startAgentTaskWithinBudget(sessionId, "scripted", me, budget)),
+    );
+    expect(results.filter((r) => "taskId" in r)).toHaveLength(2);
+    expect(results.filter((r) => "exceeded" in r)).toHaveLength(8);
+    expect(await agentSpendToday(me, 50_000)).toEqual({ mine: 100_000, all: 100_000 });
+  });
+
+  it("saves messages that contain characters the database cannot store as text", async () => {
+    const me = { type: "user" as const, id: "11111111-1111-4111-8111-111111111111" };
+    const sessionId = await createAgentSession(me);
+    await addAgentMessages(sessionId, [{ role: "user", content: "bad\u0000byte" }]);
+    expect((await recentAgentMessages(sessionId, 5))[0].content).toBe("badbyte");
   });
 });
 

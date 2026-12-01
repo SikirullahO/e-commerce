@@ -1,4 +1,4 @@
-import { query, queryOne, Queryable } from "../index";
+import { query, queryOne, Queryable, withTransaction } from "../index";
 
 /**
  * Records of AI agent activity. Every read is scoped to the acting person
@@ -41,7 +41,14 @@ export interface StoredMessage {
 }
 
 const MAX_CONTENT = 8000;
-const clip = (text: string) => (text.length > MAX_CONTENT ? `${text.slice(0, MAX_CONTENT - 1)}…` : text);
+/** PostgreSQL text cannot hold NUL characters; model or tool output might. */
+const noNul = (text: string) => text.replace(/\u0000/g, "");
+const clip = (text: string) => {
+  const clean = noNul(text);
+  return clean.length > MAX_CONTENT ? `${clean.slice(0, MAX_CONTENT - 1)}…` : clean;
+};
+/** JSON for jsonb columns, without NUL escapes (which jsonb rejects). */
+const toJson = (value: unknown) => noNul(JSON.stringify(value ?? null)).replace(/\\u0000/g, "");
 
 /** Starts a conversation for the actor with their role's agent. */
 export const createAgentSession = async (actor: AgentActorRef, db?: Queryable) =>
@@ -59,22 +66,29 @@ export const ownsAgentSession = async (sessionId: string, actor: AgentActorRef, 
     db,
   )) !== null;
 
-export const addAgentMessages = async (sessionId: string, messages: StoredMessage[], db?: Queryable) => {
-  for (const message of messages) {
-    await query(
-      `INSERT INTO ai_agent_messages (session_id, role, content, tool_calls, tool_call_id) VALUES ($1, $2, $3, $4::jsonb, $5)`,
-      [
-        sessionId,
-        message.role,
-        clip(message.content),
-        message.toolCalls ? JSON.stringify(message.toolCalls) : null,
-        message.toolCallId ?? null,
-      ],
-      db,
-    );
-  }
-  await query("UPDATE ai_agent_sessions SET last_active_at = now() WHERE id = $1", [sessionId], db);
-};
+/** Saves one run's messages together, in order (concurrent runs never interleave). */
+export const addAgentMessages = (sessionId: string, messages: StoredMessage[]) =>
+  withTransaction(async (client) => {
+    // Runs on one session take turns writing.
+    await client.query("SELECT 1 FROM ai_agent_sessions WHERE id = $1 FOR UPDATE", [sessionId]);
+    if (messages.length > 0) {
+      await client.query(
+        `INSERT INTO ai_agent_messages (session_id, role, content, tool_calls, tool_call_id)
+         SELECT $1, m.role, m.content, m.tool_calls::jsonb, m.tool_call_id
+         FROM unnest($2::text[], $3::text[], $4::text[], $5::text[]) WITH ORDINALITY
+              AS m(role, content, tool_calls, tool_call_id, n)
+         ORDER BY m.n`,
+        [
+          sessionId,
+          messages.map((message) => message.role),
+          messages.map((message) => clip(message.content)),
+          messages.map((message) => (message.toolCalls ? toJson(message.toolCalls) : null)),
+          messages.map((message) => (message.toolCallId ? noNul(message.toolCallId) : null)),
+        ],
+      );
+    }
+    await client.query("UPDATE ai_agent_sessions SET last_active_at = now() WHERE id = $1", [sessionId]);
+  });
 
 /**
  * The latest messages of a session, oldest first, as context for the next
@@ -94,12 +108,32 @@ export const recentAgentMessages = async (sessionId: string, limit: number, db?:
   return (firstUser < 0 ? [] : rows.slice(firstUser)).map(({ id: _id, ...message }) => message);
 };
 
-export const startAgentTask = async (sessionId: string, model: string, db?: Queryable) =>
-  (await queryOne<{ id: string }>(
-    "INSERT INTO ai_agent_tasks (session_id, model) VALUES ($1, $2) RETURNING id",
-    [sessionId, model],
-    db,
-  ))!.id;
+/** One budget check at a time, so simultaneous requests cannot all pass it. */
+const BUDGET_LOCK = 4_022_040;
+
+/**
+ * Starts a run if today's spend allows it. Runs still in progress count as
+ * if they will spend their whole run budget, and the check and the start
+ * happen under one lock, so simultaneous requests cannot overshoot the caps.
+ */
+export const startAgentTaskWithinBudget = (
+  sessionId: string,
+  model: string,
+  actor: AgentActorRef,
+  budget: { runMicroUsd: number; perActorDailyMicroUsd: number; dailyMicroUsd: number },
+) =>
+  withTransaction(async (client): Promise<{ taskId: string } | { exceeded: "actor" | "platform" }> => {
+    await client.query("SELECT pg_advisory_xact_lock($1)", [BUDGET_LOCK]);
+    const spent = await agentSpendToday(actor, budget.runMicroUsd, client);
+    if (spent.all >= budget.dailyMicroUsd) return { exceeded: "platform" };
+    if (spent.mine >= budget.perActorDailyMicroUsd) return { exceeded: "actor" };
+    const row = await queryOne<{ id: string }>(
+      "INSERT INTO ai_agent_tasks (session_id, model) VALUES ($1, $2) RETURNING id",
+      [sessionId, model],
+      client,
+    );
+    return { taskId: row!.id };
+  });
 
 export const recordAgentToolCall = async (
   taskId: string,
@@ -111,10 +145,10 @@ export const recordAgentToolCall = async (
      VALUES ($1, $2, $3::jsonb, $4, $5::jsonb, $6)`,
     [
       taskId,
-      call.toolName.slice(0, 100),
-      JSON.stringify(call.input ?? null),
+      noNul(call.toolName).slice(0, 100) || "(unnamed)",
+      toJson(call.input),
       call.decision,
-      call.output === undefined ? null : JSON.stringify(call.output),
+      call.output === undefined ? null : toJson(call.output),
       call.durationMs ?? null,
     ],
     db,
@@ -144,7 +178,7 @@ export const finishAgentTask = async (taskId: string, outcome: TaskOutcome, db?:
       outcome.inputTokens,
       outcome.outputTokens,
       Math.round(outcome.costMicroUsd),
-      outcome.error ? outcome.error.slice(0, 1000) : null,
+      outcome.error ? noNul(outcome.error).slice(0, 1000) : null,
     ],
     db,
   );
@@ -160,19 +194,27 @@ export const recordAgentAuditEvent = async (
 ) => {
   await query(
     `INSERT INTO ai_agent_audit_events (task_id, actor_type, actor_id, kind, details) VALUES ($1, $2, $3, $4, $5::jsonb)`,
-    [taskId, actor.type, actor.id, kind, JSON.stringify(details)],
+    [taskId, actor.type, actor.id, kind, toJson(details)],
     db,
   );
 };
 
-/** Estimated spend today (UTC), in micro-USD: by this actor and across the platform. */
-export const agentSpendToday = async (actor: AgentActorRef, db?: Queryable) => {
+/**
+ * Estimated spend today (UTC), in micro-USD: by this actor and across the
+ * platform. A run still in progress counts as at least `runningReserve`.
+ */
+export const agentSpendToday = async (actor: AgentActorRef, runningReserve = 0, db?: Queryable) => {
   const row = await queryOne<{ mine: number; all: number }>(
-    `SELECT COALESCE(sum(t.cost_micro_usd) FILTER (WHERE s.actor_type = $1 AND s.actor_id = $2), 0)::bigint AS mine,
-            COALESCE(sum(t.cost_micro_usd), 0)::bigint AS all
-     FROM ai_agent_tasks t JOIN ai_agent_sessions s ON s.id = t.session_id
-     WHERE t.started_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
-    [actor.type, actor.id],
+    `WITH today AS (
+       SELECT s.actor_type, s.actor_id,
+              CASE WHEN t.status = 'running' THEN GREATEST(t.cost_micro_usd, $3) ELSE t.cost_micro_usd END AS cost
+       FROM ai_agent_tasks t JOIN ai_agent_sessions s ON s.id = t.session_id
+       WHERE t.started_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+     )
+     SELECT COALESCE(sum(cost) FILTER (WHERE actor_type = $1 AND actor_id = $2), 0)::bigint AS mine,
+            COALESCE(sum(cost), 0)::bigint AS all
+     FROM today`,
+    [actor.type, actor.id, runningReserve],
     db,
   );
   return { mine: row?.mine ?? 0, all: row?.all ?? 0 };

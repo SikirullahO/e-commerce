@@ -1,12 +1,11 @@
 import {
   addAgentMessages,
-  agentSpendToday,
   finishAgentTask,
   ownsAgentSession,
   recentAgentMessages,
   recordAgentAuditEvent,
   recordAgentToolCall,
-  startAgentTask,
+  startAgentTaskWithinBudget,
 } from "@packages/db/repositories/agents";
 import type { AgentStore } from "./runtime";
 import type { ChatMessage } from "./types";
@@ -36,9 +35,8 @@ export const databaseAgentStore: AgentStore = {
       ),
     ),
 
-  startTask: (sessionId, model) => startAgentTask(sessionId, model),
+  startTaskWithinBudget: (sessionId, model, actor, budget) => startAgentTaskWithinBudget(sessionId, model, actor, budget),
   recordToolCall: (taskId, call) => recordAgentToolCall(taskId, call),
   finishTask: (taskId, outcome) => finishAgentTask(taskId, outcome),
   recordAuditEvent: (actor, taskId, kind, details) => recordAgentAuditEvent(actor, taskId, kind, details ?? {}),
-  spendToday: (actor) => agentSpendToday(actor),
 };
