@@ -12,7 +12,8 @@ export const resetTables = async () => {
     TRUNCATE users, user_addresses, cart_items, orders, shop_orders, order_items, payments, sellers, shops, shop_reviews, discount_codes, products,
       product_images, product_discount_codes, user_analytics, user_actions,
       product_analytics, processed_events, shop_followers, seller_payout_accounts, product_reviews, notifications,
-      seller_payouts, seller_payout_items, admins, admin_audit_events
+      seller_payouts, seller_payout_items, admins, admin_audit_events,
+      ai_agent_sessions, ai_agent_audit_events
     RESTART IDENTITY CASCADE;
     COMMIT;
   `);
