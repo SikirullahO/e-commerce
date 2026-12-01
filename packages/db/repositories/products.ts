@@ -613,27 +613,58 @@ export const searchLiveProducts = (term: string, limit: number, db?: Queryable) 
  * category and up to a price (in minor units of `currency`), best sellers
  * first. Filters apply before the limit, so matches are never missed.
  */
+/** Words that say nothing about which product is meant. */
+const FILLER_WORDS = new Set([
+  "a", "an", "and", "any", "best", "buy", "can", "cheap", "for", "from", "get", "good", "have", "i", "in", "is", "me",
+  "my", "need", "new", "nice", "of", "on", "or", "please", "show", "some", "the", "to", "under", "want", "with", "you",
+]);
+
+/** "hats" → "hat", "shoes" → "shoe", "dresses" → "dress", "watches" → "watch"; short words stay. */
+const singular = (word: string) => {
+  if (word.length > 4 && /(ches|shes|xes|zes|sses)$/.test(word)) return word.slice(0, -2);
+  if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
+  return word;
+};
+
+/** The words of a search worth matching, singular, at most six. */
+export const searchWords = (term: string) => {
+  const words = term
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word.length >= 2 && !FILLER_WORDS.has(word))
+    .map(singular);
+  return [...new Set(words)].slice(0, 6);
+};
+
+/**
+ * Live products matching a search, most matching words first, with the
+ * category and price filters applied in SQL before the limit (so matches
+ * are never cut off). Each word is looked for in the title, category,
+ * subcategory, brand and tags; plurals match singulars ("hats" finds "Red Hat").
+ */
 export const searchLiveProductIds = (
   filters: { term: string; category?: string; maxPriceMinor?: number; currency: string; limit: number },
   db?: Queryable,
-) =>
-  query<{ id: string }>(
-    `SELECT p.id FROM products p
-     WHERE ${LIVE} AND (p.title ILIKE $1 OR $2 = ANY (p.tags))
-       AND ($3::text IS NULL OR p.category = $3)
-       AND ($4::bigint IS NULL OR (p.currency = $5 AND ${effectivePriceSql("p")} <= $4))
-     ORDER BY p.total_sales DESC, p.title
-     LIMIT $6`,
-    [
-      `%${escapeLike(filters.term)}%`,
-      filters.term.toLowerCase(),
-      filters.category ?? null,
-      filters.maxPriceMinor ?? null,
-      filters.currency,
-      filters.limit,
-    ],
+) => {
+  const words = searchWords(filters.term);
+  const patterns = (words.length > 0 ? words : [filters.term.toLowerCase()]).map((word) => `%${escapeLike(word)}%`);
+  return query<{ id: string }>(
+    `SELECT p.id
+     FROM products p
+     JOIN unnest($1::text[]) AS w(pattern)
+       ON p.title ILIKE w.pattern OR p.category ILIKE w.pattern OR p.sub_category ILIKE w.pattern
+          OR COALESCE(p.brand, '') ILIKE w.pattern
+          OR EXISTS (SELECT 1 FROM unnest(p.tags) AS tag WHERE tag ILIKE w.pattern)
+     WHERE ${LIVE}
+       AND ($2::text IS NULL OR p.category = $2)
+       AND ($3::bigint IS NULL OR (p.currency = $4 AND ${effectivePriceSql("p")} <= $3))
+     GROUP BY p.id, p.total_sales, p.title
+     ORDER BY count(*) DESC, p.total_sales DESC, p.title
+     LIMIT $5`,
+    [patterns, filters.category ?? null, filters.maxPriceMinor ?? null, filters.currency, filters.limit],
     db,
   );
+};
 
 /** Which shop's product, if any, an uploaded image is attached to. */
 export const findImageAttachment = (fileId: string, db?: Queryable) =>

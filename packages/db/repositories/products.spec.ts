@@ -18,7 +18,9 @@ import {
   listShopProducts,
   purgeExpiredProducts,
   restoreShopProduct,
+  searchLiveProductIds,
   searchLiveProducts,
+  searchWords,
   SlugTakenError,
   softDeleteShopProduct,
 } from "./products";
@@ -242,6 +244,30 @@ describe("searchLiveProducts", () => {
     await createProduct(productInput(shop.id, { title: "Plain Mug" }));
     expect(await searchLiveProducts("%", 10)).toEqual([]);
     expect(await searchLiveProducts("_", 10)).toEqual([]);
+  });
+});
+
+describe("searchLiveProductIds (the assistant's product search)", () => {
+  it("keeps the words that matter, in singular", () => {
+    expect(searchWords("Any hats?")).toEqual(["hat"]);
+    expect(searchWords("cheap red dresses for women, size M")).toEqual(["red", "dress", "women", "size"]);
+    expect(searchWords("watches and boxes")).toEqual(["watch", "box"]);
+    expect(searchWords("glass")).toEqual(["glass"]);
+  });
+
+  it("finds products from plurals and loose wording, best matches first", async () => {
+    const { shop } = await newShop();
+    const hat = await createProduct(productInput(shop.id, { title: "Red Hat", tags: ["fashion"] }));
+    const cap = await createProduct(productInput(shop.id, { title: "Blue Cap", tags: ["hat", "cap"] }));
+    await createProduct(productInput(shop.id, { title: "Leather Belt", tags: ["belt"] }));
+    const ids = async (term: string, extra: { maxPriceMinor?: number } = {}) =>
+      (await searchLiveProductIds({ term, currency: "NGN", limit: 10, ...extra })).map((row) => row.id);
+
+    expect((await ids("Any hats?")).sort()).toEqual([hat.id, cap.id].sort());
+    // "red" and "hat" both match the Red Hat, so it comes first.
+    expect((await ids("cheap red hats for men"))[0]).toBe(hat.id);
+    expect(await ids("hats", { maxPriceMinor: 100 })).toEqual([]);
+    expect(await ids("%")).toEqual([]);
   });
 });
 
