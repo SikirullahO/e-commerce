@@ -30,6 +30,7 @@ import OrdersPanel from "apps/user-ui/src/shared/modules/profile/orders-panel";
 import PasswordPanel from "apps/user-ui/src/shared/modules/profile/password-panel";
 import NotificationsPanel from "apps/user-ui/src/shared/modules/profile/notifications-panel";
 import PersonalizationPanel from "apps/user-ui/src/shared/modules/profile/personalization-panel";
+import AssistantMemoryPanel from "apps/user-ui/src/shared/modules/profile/assistant-memory-panel";
 
 const TABS = [
   { key: "profile", label: "Profile", icon: User },
@@ -212,7 +213,12 @@ const Profile = () => {
             {tab === "orders" && <OrdersPanel />}
             {tab === "notifications" && <NotificationsPanel />}
             {tab === "addresses" && <AddressesPanel />}
-            {tab === "personalization" && <PersonalizationPanel />}
+            {tab === "personalization" && (
+              <div className="space-y-6">
+                <PersonalizationPanel />
+                <AssistantMemoryPanel />
+              </div>
+            )}
             {tab === "password" && <PasswordPanel />}
           </div>
 

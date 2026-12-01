@@ -26,6 +26,7 @@ const PersonalizationPanel = () => {
   const update = (next: Personalization) => {
     queryClient.setQueryData(KEY, next);
     queryClient.invalidateQueries({ queryKey: ["recommendations"] });
+    queryClient.invalidateQueries({ queryKey: ["assistant", "memory"] });
   };
   const toggle = useMutation({ mutationFn: savePersonalization, onSuccess: update });
   const clear = useMutation({ mutationFn: clearBrowsingHistory, onSuccess: update });
@@ -53,7 +54,7 @@ const PersonalizationPanel = () => {
           disabled={busy}
           onChange={(event) => {
             const enabled = event.target.checked;
-            if (enabled || window.confirm("Turn off personalised suggestions? This also deletes your browsing history here.")) {
+            if (enabled || window.confirm("Turn off personalised suggestions? This also deletes your browsing history here and what the shopping assistant remembers.")) {
               toggle.mutate(enabled);
             }
           }}

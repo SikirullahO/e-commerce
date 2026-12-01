@@ -1,5 +1,6 @@
 import Header from "../shared/widgets/header";
 import Footer from "../shared/widgets/footer";
+import AssistantWidget from "../shared/widgets/assistant";
 import "./global.css";
 
 import { Poppins, Roboto } from "next/font/google";
@@ -36,6 +37,7 @@ export default function RootLayout({
           <Header />
           <main className="flex-1">{children}</main>
           <Footer />
+          <AssistantWidget />
         </Providers>
       </body>
     </html>
