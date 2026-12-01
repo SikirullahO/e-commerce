@@ -52,6 +52,7 @@ describe("admin roles and permissions", () => {
       "manage_payouts",
       "manage_refunds",
       "manage_sellers",
+      "moderate_chats",
       "moderate_products",
       "view_audit_log",
       "view_dashboard",

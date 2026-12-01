@@ -17,6 +17,7 @@ export type AdminPermission =
   | "moderate_products"
   | "manage_categories"
   | "manage_payouts"
+  | "moderate_chats"
   | "view_audit_log"
   | "manage_admins";
 
