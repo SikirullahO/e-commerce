@@ -1,11 +1,14 @@
 import cron from "node-cron";
 import { deleteIdleAgentSessions } from "@packages/db/repositories/agents";
+import { deleteUnusedCustomerMemory } from "@packages/db/repositories/customer-memory";
 import { agentConfig } from "../config";
 
-/** Deletes agent conversations idle longer than the retention period. */
+/** Deletes agent conversations, and remembered preferences, unused longer than their retention periods. */
 export const removeIdleSessions = async () => {
   const removed = await deleteIdleAgentSessions(agentConfig.sessionRetentionDays);
   if (removed > 0) console.log(`${removed} agent conversations idle for ${agentConfig.sessionRetentionDays} days removed.`);
+  const forgotten = await deleteUnusedCustomerMemory(agentConfig.memoryRetentionDays);
+  if (forgotten > 0) console.log(`${forgotten} remembered preferences unused for ${agentConfig.memoryRetentionDays} days removed.`);
 };
 
 // Daily at 03:30 (server time), when the platform is quiet.

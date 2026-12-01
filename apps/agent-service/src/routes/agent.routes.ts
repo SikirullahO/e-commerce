@@ -7,6 +7,14 @@ import {
 import { requirePermission } from "@packages/middleware/authorizeRoles";
 import { getStatus, postSmokeTest } from "../controllers/agent.controller";
 import {
+  deleteAllMemory,
+  deleteMemoryNote,
+  deleteSession,
+  getAssistant,
+  getMemory,
+  postMessage,
+} from "../controllers/assistant.controller";
+import {
   approve,
   cancel,
   confirm,
@@ -22,6 +30,14 @@ const router: Router = express.Router();
 
 router.get("/status", getStatus);
 router.post("/admin/smoke-test", isAdminAuthenticated, requirePermission("manage_admins"), postSmokeTest);
+
+// The customer's shopping assistant, its conversations and its memory.
+router.get("/user/assistant", isUserAuthenticated, getAssistant);
+router.post("/user/assistant/messages", isUserAuthenticated, postMessage);
+router.delete("/user/assistant/sessions/:id", isUserAuthenticated, deleteSession);
+router.get("/user/assistant/memory", isUserAuthenticated, getMemory);
+router.delete("/user/assistant/memory", isUserAuthenticated, deleteAllMemory);
+router.delete("/user/assistant/memory/:id", isUserAuthenticated, deleteMemoryNote);
 
 // Requests an agent made for the signed-in person: each role with its own session.
 const roles: [string, RequestHandler][] = [

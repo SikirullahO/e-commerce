@@ -227,3 +227,49 @@ export const deleteIdleAgentSessions = async (days: number, db?: Queryable) =>
       db,
     )
   ).length;
+
+/** The actor's most recently active conversation, if any. */
+export const latestAgentSession = async (actor: AgentActorRef, db?: Queryable) =>
+  (
+    await queryOne<{ id: string }>(
+      `SELECT id FROM ai_agent_sessions WHERE actor_type = $1 AND actor_id = $2
+       ORDER BY last_active_at DESC, id LIMIT 1`,
+      [actor.type, actor.id],
+      db,
+    )
+  )?.id ?? null;
+
+export interface VisibleMessage {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  createdAt: Date;
+}
+
+/**
+ * What the person sees of a conversation: their messages and the
+ * assistant's answers (not tool calls or results), newest `limit`, oldest
+ * first. Scoped to the actor in the same query.
+ */
+export const visibleAgentMessages = async (sessionId: string, actor: AgentActorRef, limit: number, db?: Queryable) =>
+  (
+    await query<VisibleMessage>(
+      `SELECT m.id, m.role, m.content, m.created_at AS "createdAt"
+       FROM ai_agent_messages m JOIN ai_agent_sessions s ON s.id = m.session_id
+       WHERE m.session_id = $1 AND s.actor_type = $2 AND s.actor_id = $3
+         AND (m.role = 'user' OR (m.role = 'assistant' AND m.tool_calls IS NULL AND m.content <> ''))
+       ORDER BY m.id DESC LIMIT $4`,
+      [sessionId, actor.type, actor.id, limit],
+      db,
+    )
+  ).reverse();
+
+/** Deletes one of the actor's conversations. False if it is not theirs. */
+export const deleteAgentSession = async (sessionId: string, actor: AgentActorRef, db?: Queryable) =>
+  (
+    await query(
+      "DELETE FROM ai_agent_sessions WHERE id = $1 AND actor_type = $2 AND actor_id = $3 RETURNING id",
+      [sessionId, actor.type, actor.id],
+      db,
+    )
+  ).length === 1;
