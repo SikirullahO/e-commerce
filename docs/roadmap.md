@@ -39,7 +39,7 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
    - [x] 3d: Recording manual seller payouts (after delivery and a hold); seller earnings and transfer history (§4)
    - [x] 3a: Append-only audit log and its page (§5, §26)
 4. [x] Buyer–seller chat (human first), with reports to Ebuy (§3)
-5. [ ] Cancellation and return requests; disputes (§3, §5)
+5. [x] Cancellation and return requests; disputes decided by Ebuy, holding payouts (§3, §5)
 6. [ ] Provider-independent payment interface, keeping Paystack as the first provider (§6)
 7. [ ] Recommendation system from real browsing and purchase data (§7)
 
