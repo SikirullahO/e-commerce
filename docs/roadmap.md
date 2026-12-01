@@ -45,7 +45,7 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
 
 ## AI agents (specification Part 10, phases 5–10)
 
-8. [ ] Agent infrastructure: bounded runtime, typed tool registry, budgets, audit trail,
+8. [x] Agent infrastructure: bounded runtime, typed tool registry, budgets, audit trail,
        policy enforcement in backend code, mock-model tests (§9, §10, §22, §24)
 9. [ ] Human-in-the-loop approvals: requests bound to exact parameters, policies,
        revalidation before execution (§15, §16)
