@@ -18,6 +18,17 @@ import {
 } from "../controllers/product.controller";
 import { trackUserEvent } from "../controllers/tracking.controller";
 import {
+  deleteMyHistory,
+  getBoughtTogether,
+  getForCart,
+  getForYou,
+  getMyPersonalization,
+  getProductInsights,
+  getSimilar,
+  getTrending,
+  putMyPersonalization,
+} from "../controllers/recommendation.controller";
+import {
   isSellerAuthenticated,
   isUserAuthenticated,
 } from "@packages/middleware/isAuthenticated";
@@ -40,4 +51,15 @@ router.get("/product-filters", getProductFilters);
 router.get("/get-product/:slug", getProductDetails);
 router.get("/search-products", searchProducts);
 router.post("/track-event", isUserAuthenticated, trackUserEvent);
+
+// recommendations: from real browsing and purchase data, each with a reason
+router.get("/recommendations/trending", getTrending);
+router.get("/recommendations/for-you", isUserAuthenticated, getForYou);
+router.get("/recommendations/for-cart", isUserAuthenticated, getForCart);
+router.get("/products/:productId/similar", getSimilar);
+router.get("/products/:productId/bought-together", getBoughtTogether);
+router.get("/personalization", isUserAuthenticated, getMyPersonalization);
+router.put("/personalization", isUserAuthenticated, putMyPersonalization);
+router.delete("/personalization/history", isUserAuthenticated, deleteMyHistory);
+router.get("/seller/product-insights", isSellerAuthenticated, getProductInsights);
 export default router;
