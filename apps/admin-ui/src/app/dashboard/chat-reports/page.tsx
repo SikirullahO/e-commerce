@@ -80,6 +80,9 @@ const ReportDetail = ({ report, onClose }: { report: Report; onClose: () => void
           </li>
         ))}
       </ol>
+      {report.resolvedAt && (
+        <button type="button" onClick={onClose} className="text-sm text-slate-400 underline">Close</button>
+      )}
       {!report.resolvedAt && (
         <form onSubmit={submit} className="space-y-2">
           <label htmlFor={`note-${report.id}`} className="block text-sm text-slate-300">

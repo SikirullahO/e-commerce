@@ -132,18 +132,29 @@ export const useChatThread = (
     return () => window.clearInterval(timer);
   }, [url, loading, loadError, poll]);
 
-  // Mark everything shown as read.
-  useEffect(() => {
-    const newest = messages.at(-1)?.id ?? 0;
-    if (!url || newest <= lastMarked.current) return;
-    lastMarked.current = newest;
+  // Mark what is shown as read, only while the person can see it. A failed
+  // attempt is retried on the next poll or when the tab becomes visible.
+  const newestId = messages.at(-1)?.id ?? 0;
+  const markRead = useCallback(() => {
+    if (!url || newestId <= lastMarked.current || document.visibilityState !== "visible") return;
+    const upToId = newestId;
+    lastMarked.current = upToId;
     client
-      .post(`${url}/read`, { upToId: newest })
+      .post(`${url}/read`, { upToId })
       .then(() => onChangeRef.current?.())
       .catch(() => {
-        lastMarked.current = 0;
+        if (lastMarked.current === upToId) lastMarked.current = 0;
       });
-  }, [client, url, messages]);
+  }, [client, url, newestId]);
+  useEffect(() => {
+    markRead();
+    document.addEventListener("visibilitychange", markRead);
+    const retry = window.setInterval(markRead, POLL_MS);
+    return () => {
+      document.removeEventListener("visibilitychange", markRead);
+      window.clearInterval(retry);
+    };
+  }, [markRead]);
 
   const loadOlder = useCallback(async () => {
     if (!url || loadingOlder || messages.length === 0) return;
@@ -160,12 +171,16 @@ export const useChatThread = (
     }
   }, [client, url, loadingOlder, messages]);
 
-  /** Sends a message in this conversation, then shows it at once. */
+  /**
+   * Sends a message in this conversation. Success is the server saving it;
+   * the refresh that shows it afterwards may fail without the message being
+   * reported as unsent (which would invite sending it twice).
+   */
   const send = useCallback(
     async (body: string, context?: { productId?: string; orderId?: string }) => {
       if (!url) return;
       await client.post(`${url}/messages`, { body, ...context });
-      await poll();
+      poll().catch(() => undefined);
     },
     [client, url, poll],
   );
