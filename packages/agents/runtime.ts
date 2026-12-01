@@ -1,4 +1,5 @@
 import type { AgentLimits } from "./config";
+import { redactSensitive } from "./redact";
 import { checkToolPolicy, parseToolArguments, ToolRegistry } from "./registry";
 import { SchemaError } from "./schema";
 import {
@@ -199,8 +200,12 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
   // The session must be this actor's, whatever the request claims.
   if (!(await store.ownsSession(input.sessionId, actor))) throw new SessionNotFoundError();
 
-  if (INJECTION_HINTS.some((pattern) => pattern.test(input.message))) {
-    await store.recordAuditEvent(actor, null, "suspected_prompt_injection", { sample: input.message.slice(0, 200) });
+  // Secrets and card details never reach the model provider or the history.
+  const { text: message, removed } = redactSensitive(input.message);
+  if (removed.length > 0) await store.recordAuditEvent(actor, null, "sensitive_data_removed", { kinds: removed });
+
+  if (INJECTION_HINTS.some((pattern) => pattern.test(message))) {
+    await store.recordAuditEvent(actor, null, "suspected_prompt_injection", { sample: message.slice(0, 200) });
   }
 
   // Daily caps are checked, and the run started, in one step before spending anything.
@@ -215,7 +220,7 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
   }
   const { taskId } = admission;
   const history = completeToolExchanges(await store.history(input.sessionId, limits.historyMessages));
-  const userMessage: ChatMessage = { role: "user", content: input.message };
+  const userMessage: ChatMessage = { role: "user", content: message };
   const conversation: ChatMessage[] = [...history, userMessage];
   const newMessages: ChatMessage[] = [userMessage];
   const tools = registry.specsFor(input.agent.name);

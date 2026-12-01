@@ -265,6 +265,19 @@ describe("agent runtime", () => {
     expect(state.audit.map((a) => a.kind)).toEqual(["suspected_prompt_injection"]);
   });
 
+  it("removes card numbers, secrets and passwords before the model or the history sees them", async () => {
+    const { store, state } = memoryStore();
+    const model = scriptedModel([{ content: "Please never share those." }]);
+    await run(model, store, { message: "My card is 4084 0840 8408 4081, cvv 408, password: hunter2, key sk_test_abcdefghijklmnop" });
+    const sent = model.requests[0].messages.at(-1)!.content;
+    expect(sent).toBe("My card is [card number removed], cvv [removed], password: [removed], key [secret key removed]");
+    expect(state.messages[0].content).toBe(sent);
+    expect(state.audit[0]).toEqual({
+      kind: "sensitive_data_removed",
+      details: { kinds: ["card_number", "card_code", "secret_key", "password"] },
+    });
+  });
+
   it("reports a failing or slow tool to the model without internal details", async () => {
     const { store, state } = memoryStore();
     const model = scriptedModel([

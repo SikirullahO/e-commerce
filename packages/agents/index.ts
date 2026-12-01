@@ -8,4 +8,5 @@ export * from "./schema";
 export * from "./registry";
 export * from "./runtime";
 export * from "./config";
+export * from "./redact";
 export { createOpenAiModel } from "./openai";
