@@ -78,38 +78,75 @@ export const addToCart = (
   quantity: number,
   options: CartLineOptions = {},
 ) =>
-  withTransaction(async (client) => {
-    // Serialise cart changes per buyer so the line limit holds.
-    await client.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId]);
-    if (!(await isLive(productId, client))) throw new ProductUnavailableError();
+  withTransaction((client) =>
+    addToCartIn(client, userId, productId, quantity, options),
+  );
 
-    const color = options.selectedColor ?? null;
-    const size = options.selectedSize ?? null;
+/** Locks the buyer's cart for changes until the transaction ends. */
+export const lockCart = async (client: Queryable, userId: string) => {
+  await client.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId]);
+};
 
-    const existing = await queryOne<{ id: string }>(
-      `SELECT id FROM cart_items WHERE user_id = $1 AND product_id = $2
+/** The quantity of one cart line (0 if there is none). */
+export const cartLineQuantity = async (
+  userId: string,
+  productId: string,
+  options: CartLineOptions = {},
+  db?: Queryable,
+) =>
+  (
+    await queryOne<{ quantity: number }>(
+      `SELECT quantity FROM cart_items WHERE user_id = $1 AND product_id = $2
+       AND selected_color IS NOT DISTINCT FROM $3 AND selected_size IS NOT DISTINCT FROM $4`,
+      [
+        userId,
+        productId,
+        options.selectedColor ?? null,
+        options.selectedSize ?? null,
+      ],
+      db,
+    )
+  )?.quantity ?? 0;
+
+/** addToCart inside the caller's transaction. */
+export const addToCartIn = async (
+  client: Queryable,
+  userId: string,
+  productId: string,
+  quantity: number,
+  options: CartLineOptions = {},
+) => {
+  // Serialise cart changes per buyer so the line limit holds.
+  await lockCart(client, userId);
+  if (!(await isLive(productId, client))) throw new ProductUnavailableError();
+
+  const color = options.selectedColor ?? null;
+  const size = options.selectedSize ?? null;
+
+  const existing = await queryOne<{ id: string }>(
+    `SELECT id FROM cart_items WHERE user_id = $1 AND product_id = $2
        AND selected_color IS NOT DISTINCT FROM $3
        AND selected_size IS NOT DISTINCT FROM $4`,
-      [userId, productId, color, size],
+    [userId, productId, color, size],
+    client,
+  );
+  if (!existing) {
+    const lines = await queryOne<{ count: number }>(
+      "SELECT count(*)::int AS count FROM cart_items WHERE user_id = $1",
+      [userId],
       client,
     );
-    if (!existing) {
-      const lines = await queryOne<{ count: number }>(
-        "SELECT count(*)::int AS count FROM cart_items WHERE user_id = $1",
-        [userId],
-        client,
-      );
-      if ((lines?.count ?? 0) >= MAX_CART_LINES) throw new CartLimitError();
-    }
+    if ((lines?.count ?? 0) >= MAX_CART_LINES) throw new CartLimitError();
+  }
 
-    await client.query(
-      `INSERT INTO cart_items (user_id, product_id, quantity, selected_color, selected_size)
+  await client.query(
+    `INSERT INTO cart_items (user_id, product_id, quantity, selected_color, selected_size)
        VALUES ($1, $2, LEAST($3::int, $6::int), $4, $5)
        ON CONFLICT ON CONSTRAINT cart_items_unique_line DO UPDATE
          SET quantity = LEAST(cart_items.quantity + EXCLUDED.quantity, $6::int)`,
-      [userId, productId, quantity, color, size, MAX_LINE_QUANTITY],
-    );
-  });
+    [userId, productId, quantity, color, size, MAX_LINE_QUANTITY],
+  );
+};
 
 /** Sets a line's quantity. Returns false if the line is not in the buyer's cart. */
 export const setCartLineQuantity = async (
@@ -154,7 +191,10 @@ export interface GuestCartLine extends CartLineOptions {
  * Merges a cart kept in the browser before sign-in. Lines for products that
  * no longer exist or are unavailable are ignored; quantities are capped.
  */
-export const mergeGuestCart = async (userId: string, lines: GuestCartLine[]) => {
+export const mergeGuestCart = async (
+  userId: string,
+  lines: GuestCartLine[],
+) => {
   for (const line of lines) {
     try {
       await addToCart(userId, line.productId, line.quantity, line);
