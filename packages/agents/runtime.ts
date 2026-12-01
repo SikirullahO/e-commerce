@@ -1,4 +1,5 @@
 import type { AgentLimits } from "./config";
+import { estimateTokens, fitHistory, messageTokens, shrinkToFit } from "./context";
 import { redactSensitive } from "./redact";
 import { checkToolPolicy, parseToolArguments, ToolRegistry } from "./registry";
 import { SchemaError } from "./schema";
@@ -136,6 +137,11 @@ export interface RunInput {
   actor: AgentActor;
   sessionId: string;
   message: string;
+  /**
+   * Background loaded by the service for this person (e.g. what they asked
+   * the assistant to remember), added to the instructions as data.
+   */
+  context?: string;
 }
 
 export interface RunDeps {
@@ -153,6 +159,8 @@ export interface RunDeps {
 export interface RunResult {
   taskId: string | null;
   status: RunStatus;
+  /** Requests this run created (or reused) for the person to approve. */
+  approvals: { id: string; summary: string; approver: "actor" | "admin"; expiresAt: Date }[];
   reply: string;
   toolCalls: { name: string; decision: ToolDecision }[];
 }
@@ -216,15 +224,31 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
   });
   if ("exceeded" in admission) {
     await store.recordAuditEvent(actor, null, "daily_budget_reached", { scope: admission.exceeded });
-    return { taskId: null, status: "budget_exceeded", reply: FALLBACK_REPLIES.budget_exceeded, toolCalls: [] };
+    return { taskId: null, status: "budget_exceeded", reply: FALLBACK_REPLIES.budget_exceeded, toolCalls: [], approvals: [] };
   }
   const { taskId } = admission;
-  const history = completeToolExchanges(await store.history(input.sessionId, limits.historyMessages));
+  // Earlier conversation, fitted to its share of the context budget.
+  const history = fitHistory(
+    completeToolExchanges(await store.history(input.sessionId, limits.historyMessages)),
+    limits.historyTokens,
+    limits.oldToolResultChars,
+  );
   const userMessage: ChatMessage = { role: "user", content: message };
-  const conversation: ChatMessage[] = [...history, userMessage];
+  const conversation: ChatMessage[] = [...history.messages, userMessage];
   const newMessages: ChatMessage[] = [userMessage];
   const tools = registry.specsFor(input.agent.name);
-  const system = `${input.agent.instructions.trim()}\n${SYSTEM_RULES}`;
+  const system = [
+    input.agent.instructions.trim(),
+    SYSTEM_RULES.trim(),
+    history.droppedTurns > 0
+      ? "Earlier parts of this conversation are no longer shown to you. If the person refers to them, ask them to repeat what matters."
+      : "",
+    // Background the service loaded for this person (e.g. what they asked the assistant to remember).
+    input.context?.trim() ?? "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const fixedTokens = estimateTokens(system) + estimateTokens(JSON.stringify(tools)) + messageTokens({ role: "user", content: "" });
 
   let steps = 0;
   let toolCallCount = 0;
@@ -232,6 +256,7 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
   let outputTokens = 0;
   let cost = 0;
   const calls: RunResult["toolCalls"] = [];
+  const approvals: RunResult["approvals"] = [];
   let status: RunStatus | null = null;
   let reply = "";
   let error: string | null = null;
@@ -308,6 +333,9 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
           }),
         );
         await record("needs_approval", parsed, { approvalId: proposal.id, approver: proposal.approver }, now() - toolStarted);
+        if (!approvals.some((approval) => approval.id === proposal.id)) {
+          approvals.push({ id: proposal.id, summary: proposal.summary, approver: proposal.approver, expiresAt: proposal.expiresAt });
+        }
         await store.recordAuditEvent(actor, taskId, "approval_requested", { tool: tool.name, approvalId: proposal.id });
         return JSON.stringify({
           ok: true,
@@ -373,6 +401,13 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
         status = "time_limit";
         break;
       }
+      // Never send a request larger than the input budget.
+      if (shrinkToFit(conversation, fixedTokens, limits.maxInputTokens) === null) {
+        status = "step_limit";
+        error = "context limit reached";
+        await store.recordAuditEvent(actor, taskId, "context_limit_reached", { steps });
+        break;
+      }
       steps += 1;
       const response = await callModel();
       inputTokens += response.inputTokens;
@@ -433,5 +468,5 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
       error,
     });
   }
-  return { taskId, status: status!, reply, toolCalls: calls };
+  return { taskId, status: status!, reply, toolCalls: calls, approvals };
 };

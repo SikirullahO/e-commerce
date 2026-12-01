@@ -15,8 +15,14 @@ export interface AgentLimits {
   /** Extra attempts for a model call that failed for a temporary reason. */
   modelRetries: number;
   maxOutputTokens: number;
-  /** Earlier messages of the conversation sent as context. */
+  /** Earlier messages loaded from the conversation (then fitted to historyTokens). */
   historyMessages: number;
+  /** Most estimated tokens of earlier conversation sent with a request. */
+  historyTokens: number;
+  /** Earlier tool results are shortened to this many characters. */
+  oldToolResultChars: number;
+  /** Most estimated tokens in one model request (instructions, tools, conversation). */
+  maxInputTokens: number;
   /** Largest tool result passed back to the model, in characters. */
   maxToolResultChars: number;
   /** Spending caps, in millionths of a US dollar. */
@@ -44,7 +50,10 @@ export const loadAgentLimits = (): AgentLimits => ({
   toolTimeoutMs: Math.floor(numberSetting("AGENT_TOOL_TIMEOUT_MS", 10_000, 500, 60_000)),
   modelRetries: Math.floor(numberSetting("AGENT_MODEL_RETRIES", 2, 0, 5)),
   maxOutputTokens: Math.floor(numberSetting("AGENT_MAX_OUTPUT_TOKENS", 800, 50, 4_000)),
-  historyMessages: Math.floor(numberSetting("AGENT_HISTORY_MESSAGES", 20, 0, 100)),
+  historyMessages: Math.floor(numberSetting("AGENT_HISTORY_MESSAGES", 40, 0, 200)),
+  historyTokens: Math.floor(numberSetting("AGENT_HISTORY_TOKENS", 4_000, 0, 100_000)),
+  oldToolResultChars: Math.floor(numberSetting("AGENT_OLD_TOOL_RESULT_CHARS", 600, 100, 20_000)),
+  maxInputTokens: Math.floor(numberSetting("AGENT_MAX_INPUT_TOKENS", 24_000, 2_000, 120_000)),
   maxToolResultChars: Math.floor(numberSetting("AGENT_MAX_TOOL_RESULT_CHARS", 6_000, 500, 50_000)),
   runBudgetMicroUsd: usd("AGENT_RUN_BUDGET_USD", 0.05, 5),
   dailyBudgetPerActorMicroUsd: usd("AGENT_DAILY_BUDGET_PER_USER_USD", 0.5, 50),
