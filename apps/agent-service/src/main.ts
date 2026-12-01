@@ -6,6 +6,7 @@ import cookieParser from "cookie-parser";
 import { errorMiddleware, notFoundHandler } from "@packages/error-handler/error-middleware";
 import { agentConfig } from "./config";
 import "./jobs/session-retention.job";
+import "./jobs/approval-expiry.job";
 import agentRouter from "./routes/agent.routes";
 
 const app = express();

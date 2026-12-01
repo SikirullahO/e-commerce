@@ -3,7 +3,7 @@ import { AuthError, NotFoundError, ServiceUnavailableError, ValidationError } fr
 import { AgentActor, runAgent } from "@packages/agents";
 import { databaseAgentStore } from "@packages/agents/db-store";
 import { createAgentSession } from "@packages/db/repositories/agents";
-import { agentConfig, model, registry } from "../config";
+import { agentConfig, approvals, model, registry } from "../config";
 
 const wrap =
   (handler: (req: Request, res: Response) => Promise<unknown>) =>
@@ -45,7 +45,7 @@ export const postSmokeTest = wrap(async (req, res) => {
       sessionId,
       message,
     },
-    { model, registry, store: databaseAgentStore, limits: agentConfig.limits },
+    { model, registry, store: databaseAgentStore, limits: agentConfig.limits, approvals },
   );
   res.status(200).json({ success: true, sessionId, ...result });
 });

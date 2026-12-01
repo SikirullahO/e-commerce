@@ -1,5 +1,7 @@
 import { createOpenAiModel, loadAgentLimits, loadOpenAiSettings, ModelClient, ToolRegistry } from "@packages/agents";
+import { createApprovalService } from "@packages/agents/approvals";
 import { getProductDetailsTool, searchProductsTool } from "@packages/agents/tools/catalog";
+import { updateProductStockTool } from "@packages/agents/tools/inventory";
 
 /** Agent settings, read once at startup (invalid values stop the service). */
 const openAi = loadOpenAiSettings();
@@ -21,4 +23,10 @@ export const agentConfig = {
 export const model: ModelClient | null = openAi.apiKey ? createOpenAiModel(openAi) : null;
 
 /** Every tool agents may use. Role-specific agents add theirs in later steps. */
-export const registry = new ToolRegistry().register(searchProductsTool).register(getProductDetailsTool);
+export const registry = new ToolRegistry()
+  .register(searchProductsTool)
+  .register(getProductDetailsTool)
+  .register(updateProductStockTool);
+
+/** Approval requests for the write tools above. */
+export const approvals = createApprovalService(registry);
