@@ -28,6 +28,8 @@ interface Transaction {
   total: number;
   commission: number;
   payout: number;
+  /** Refunded to the buyer after a return or dispute (taken from your share). */
+  refunded: number;
   createdAt: string;
   deliveredAt: string | null;
   settlement: Settlement;
@@ -172,7 +174,12 @@ const Earnings = () => {
                       </td>
                       <td className="p-3 text-right">{money(t.total, t.currency)}</td>
                       <td className="p-3 text-right">−{money(t.commission, t.currency)}</td>
-                      <td className="p-3 text-right font-medium">{money(t.payout, t.currency)}</td>
+                      <td className="p-3 text-right font-medium">
+                        {money(t.payout, t.currency)}
+                        {t.refunded > 0 && (
+                          <span className="block text-xs font-normal text-amber-300">after {money(t.refunded, t.currency)} refund</span>
+                        )}
+                      </td>
                       <td className={`p-3 ${how.style}`}>{how.text}</td>
                     </tr>
                   );

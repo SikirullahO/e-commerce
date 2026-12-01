@@ -19,6 +19,7 @@ import {
   Settings,
   Store,
   TicketPercent,
+  Undo2,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import useSeller from "apps/seller-ui/src/hooks/useSeller";
@@ -27,6 +28,7 @@ import {
   sellerNotificationKeys,
 } from "apps/seller-ui/src/shared/modules/notifications/notifications-api";
 import { fetchSellerUnreadChats, sellerChatKeys } from "apps/seller-ui/src/shared/modules/chat/chat-api";
+import { fetchSellerCaseCount, SELLER_CASE_COUNT_KEY } from "apps/seller-ui/src/shared/modules/cases/cases-api";
 
 interface NavItem {
   href: string;
@@ -35,7 +37,7 @@ interface NavItem {
   /** Not built yet: shown, but not linked. */
   soon?: boolean;
   /** Show an unread count next to this item: notifications or chats. */
-  badge?: "notifications" | "chat";
+  badge?: "notifications" | "chat" | "requests";
 }
 
 const SECTIONS: { title?: string; items: NavItem[] }[] = [
@@ -45,6 +47,7 @@ const SECTIONS: { title?: string; items: NavItem[] }[] = [
     items: [
       { href: "/dashboard/shop", label: "My Shop", icon: Store },
       { href: "/dashboard/orders", label: "Orders", icon: ListOrdered },
+      { href: "/dashboard/requests", label: "Requests", icon: Undo2, badge: "requests" },
       { href: "/dashboard/payments", label: "Payments", icon: Landmark },
       { href: "/dashboard/reviews", label: "Reviews", icon: MessageSquareText },
     ],
@@ -97,7 +100,13 @@ const SidebarWrapper = () => {
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
   });
-  const counts = { notifications: unread.data ?? 0, chat: unreadChats.data ?? 0 };
+  const openRequests = useQuery({
+    queryKey: SELLER_CASE_COUNT_KEY,
+    queryFn: fetchSellerCaseCount,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
+  const counts = { notifications: unread.data ?? 0, chat: unreadChats.data ?? 0, requests: openRequests.data ?? 0 };
   const shop = seller?.shop as
     | { name: string; address: string; avatarUrl: string | null }
     | null
@@ -165,7 +174,7 @@ const SidebarWrapper = () => {
                       {badge && counts[badge] > 0 && (
                         <span className="ml-auto rounded-full bg-sky-500 px-1.5 py-0.5 text-[11px] font-semibold text-white">
                           {counts[badge] > 99 ? "99+" : counts[badge]}
-                          <span className="sr-only"> unread</span>
+                          <span className="sr-only">{badge === "requests" ? " waiting" : " unread"}</span>
                         </span>
                       )}
                     </Link>
