@@ -117,8 +117,10 @@ export const applyAnalyticsEvent = (event: AnalyticsEvent): Promise<boolean> =>
 
     // A buyer who turned personalisation off has no activity or profile kept;
     // the product's anonymous counters still count.
+    // FOR SHARE: an opt-out (which updates this row) and this event take
+    // turns, so activity is never kept after the buyer turned it off.
     const person = await queryOne<{ enabled: boolean }>(
-      "SELECT personalization_enabled AS enabled FROM users WHERE id = $1",
+      "SELECT personalization_enabled AS enabled FROM users WHERE id = $1 FOR SHARE",
       [event.userId],
       client,
     );
