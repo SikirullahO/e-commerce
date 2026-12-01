@@ -519,6 +519,33 @@ export const searchLiveProducts = (term: string, limit: number, db?: Queryable) 
     db,
   );
 
+/**
+ * Live products matching words in the title or a tag, optionally in one
+ * category and up to a price (in minor units of `currency`), best sellers
+ * first. Filters apply before the limit, so matches are never missed.
+ */
+export const searchLiveProductIds = (
+  filters: { term: string; category?: string; maxPriceMinor?: number; currency: string; limit: number },
+  db?: Queryable,
+) =>
+  query<{ id: string }>(
+    `SELECT p.id FROM products p
+     WHERE ${LIVE} AND (p.title ILIKE $1 OR $2 = ANY (p.tags))
+       AND ($3::text IS NULL OR p.category = $3)
+       AND ($4::bigint IS NULL OR (p.currency = $5 AND ${effectivePriceSql("p")} <= $4))
+     ORDER BY p.total_sales DESC, p.title
+     LIMIT $6`,
+    [
+      `%${escapeLike(filters.term)}%`,
+      filters.term.toLowerCase(),
+      filters.category ?? null,
+      filters.maxPriceMinor ?? null,
+      filters.currency,
+      filters.limit,
+    ],
+    db,
+  );
+
 /** Which shop's product, if any, an uploaded image is attached to. */
 export const findImageAttachment = (fileId: string, db?: Queryable) =>
   queryOne<{ imageId: string; shopId: string }>(

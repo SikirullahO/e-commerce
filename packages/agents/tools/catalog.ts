@@ -3,7 +3,7 @@ import {
   findLiveProductBySlug,
   findLiveProductsByIds,
   ProductWithShop,
-  searchLiveProducts,
+  searchLiveProductIds,
 } from "@packages/db/repositories/products";
 import { fromMinorUnits } from "@packages/utils/money";
 import { Infer, s } from "../schema";
@@ -55,12 +55,14 @@ export const searchProductsTool: AgentTool<Infer<typeof searchInput>> = {
     const maxPriceMinor = input.maxPrice === undefined ? undefined : Math.round(input.maxPrice * 100);
     let products: ProductWithShop[];
     if (input.query) {
-      const hits = await searchLiveProducts(input.query, 30);
-      products = (await findLiveProductsByIds(hits.map((hit) => hit.id))).filter(
-        (product) =>
-          (!input.category || product.category === input.category) &&
-          (maxPriceMinor === undefined || (product.currency === "NGN" && product.salePriceMinor <= maxPriceMinor)),
-      );
+      const hits = await searchLiveProductIds({
+        term: input.query,
+        category: input.category,
+        maxPriceMinor,
+        currency: "NGN",
+        limit,
+      });
+      products = await findLiveProductsByIds(hits.map((hit) => hit.id));
     } else {
       products = (
         await browseLiveProducts({
