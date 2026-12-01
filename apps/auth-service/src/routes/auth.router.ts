@@ -63,6 +63,7 @@ import {
   postSuspendSeller,
   postVerifySeller,
 } from "../controller/admin-sellers.controller";
+import { chatHandlers, getChatReport, getChatReports, postResolveChatReport } from "../controller/chat.controller";
 
 const router: Router = express.Router();
 
@@ -143,5 +144,34 @@ router.get("/seller/notifications", isSellerAuthenticated, sellerNotifications.l
 router.get("/seller/notifications/unread-count", isSellerAuthenticated, sellerNotifications.unreadCount);
 router.post("/seller/notifications/read-all", isSellerAuthenticated, sellerNotifications.markAllRead);
 router.post("/seller/notifications/:id/read", isSellerAuthenticated, sellerNotifications.markRead);
+
+// buyer-seller chat, for the signed-in buyer or seller's own shop only
+const buyerChat = chatHandlers("buyer");
+router.get("/chat/conversations", isUserAuthenticated, buyerChat.list);
+router.get("/chat/unread-count", isUserAuthenticated, buyerChat.unreadCount);
+router.get("/chat/conversations/:id", isUserAuthenticated, buyerChat.get);
+router.get("/chat/conversations/:id/messages", isUserAuthenticated, buyerChat.messages);
+router.post("/chat/conversations/:id/messages", isUserAuthenticated, buyerChat.send);
+router.post("/chat/conversations/:id/read", isUserAuthenticated, buyerChat.read);
+router.post("/chat/conversations/:id/report", isUserAuthenticated, buyerChat.report);
+router.get("/chat/shops/:shopId", isUserAuthenticated, buyerChat.findWith);
+router.post("/chat/shops/:shopId/messages", isUserAuthenticated, buyerChat.start);
+
+const sellerChat = chatHandlers("seller");
+router.get("/seller/chat/conversations", isSellerAuthenticated, sellerChat.list);
+router.get("/seller/chat/unread-count", isSellerAuthenticated, sellerChat.unreadCount);
+router.get("/seller/chat/conversations/:id", isSellerAuthenticated, sellerChat.get);
+router.get("/seller/chat/conversations/:id/messages", isSellerAuthenticated, sellerChat.messages);
+router.post("/seller/chat/conversations/:id/messages", isSellerAuthenticated, sellerChat.send);
+router.post("/seller/chat/conversations/:id/read", isSellerAuthenticated, sellerChat.read);
+router.post("/seller/chat/conversations/:id/report", isSellerAuthenticated, sellerChat.report);
+router.get("/seller/chat/orders/:orderId", isSellerAuthenticated, sellerChat.findWith);
+router.post("/seller/chat/orders/:orderId/messages", isSellerAuthenticated, sellerChat.start);
+
+// reported chats: admins read only conversations reported to them
+const canModerateChats = [isAdminAuthenticated, requirePermission("moderate_chats")];
+router.get("/admin/chat-reports", ...canModerateChats, getChatReports);
+router.get("/admin/chat-reports/:id", ...canModerateChats, getChatReport);
+router.post("/admin/chat-reports/:id/resolve", ...canModerateChats, postResolveChatReport);
 
 export default router;
