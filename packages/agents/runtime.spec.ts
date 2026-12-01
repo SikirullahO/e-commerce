@@ -43,10 +43,11 @@ const memoryStore = (owner: ActorRef = { type: "user", id: CUSTOMER.role === "cu
     audit: [] as { kind: string; details?: Record<string, unknown> }[],
     spent: { mine: 0, all: 0 },
     failSaving: false,
+    earlierOmitted: false,
   };
   const store: AgentStore = {
     ownsSession: async (_id, actor) => actor.type === owner.type && actor.id === owner.id,
-    history: async () => [...state.messages],
+    history: async () => ({ messages: [...state.messages], earlierOmitted: state.earlierOmitted }),
     addMessages: async (_id, messages) => {
       if (state.failSaving) throw new Error("disk full");
       state.messages.push(...messages);
@@ -445,6 +446,17 @@ describe("context limits and memory", () => {
     const sent = model.requests[0].messages.filter((m) => m.role === "user").map((m) => m.content.slice(0, 10));
     expect(sent).toEqual(["question 4", "question 5", "Find me a "]);
     expect(model.requests[0].system).toContain("Earlier parts of this conversation are no longer shown");
+
+    // Also when the store left older messages out.
+    const short = memoryStore();
+    short.state.earlierOmitted = true;
+    const again = scriptedModel([{ content: "ok" }]);
+    await run(again, short.store);
+    expect(again.requests[0].system).toContain("Earlier parts of this conversation are no longer shown");
+    const fresh = memoryStore();
+    const plain = scriptedModel([{ content: "ok" }]);
+    await run(plain, fresh.store);
+    expect(plain.requests[0].system).not.toContain("Earlier parts");
   });
 
   it("shortens this run's tool results, or stops, rather than send a request over the input budget", async () => {

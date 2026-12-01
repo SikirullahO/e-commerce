@@ -10,6 +10,7 @@ import {
   startAgentTaskWithinBudget,
   deleteIdleAgentSessions,
   ownsAgentSession,
+  recentAgentHistory,
   recentAgentMessages,
   recordAgentAuditEvent,
   recordAgentToolCall,
@@ -163,6 +164,12 @@ describe("a full agent run against the database", () => {
       { tool_name: "get_product_details", decision: "executed" },
     ]);
     expect(await agentSpendToday({ type: "user", id: buyer.id })).toEqual({ mine: 267, all: 267 });
+
+    // Whether older messages were left out is known.
+    expect((await recentAgentHistory(sessionId, 20)).earlierOmitted).toBe(false);
+    const cut = await recentAgentHistory(sessionId, 3);
+    expect(cut.earlierOmitted).toBe(true);
+    expect(cut.messages[0]?.role ?? "user").toBe("user");
 
     // The conversation is kept for the next request, starting at the person's message.
     const history = await recentAgentMessages(sessionId, 20);

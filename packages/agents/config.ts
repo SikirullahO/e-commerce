@@ -43,7 +43,15 @@ const numberSetting = (name: string, fallback: number, min: number, max: number)
 
 const usd = (name: string, fallback: number, max: number) => Math.round(numberSetting(name, fallback, 0, max) * 1_000_000);
 
-export const loadAgentLimits = (): AgentLimits => ({
+export const loadAgentLimits = (): AgentLimits => {
+  const limits = readLimits();
+  if (limits.historyTokens >= limits.maxInputTokens) {
+    throw new Error("AGENT_HISTORY_TOKENS must be smaller than AGENT_MAX_INPUT_TOKENS");
+  }
+  return limits;
+};
+
+const readLimits = (): AgentLimits => ({
   maxSteps: Math.floor(numberSetting("AGENT_MAX_STEPS", 6, 1, 20)),
   maxToolCalls: Math.floor(numberSetting("AGENT_MAX_TOOL_CALLS", 8, 0, 30)),
   maxDurationMs: Math.floor(numberSetting("AGENT_MAX_DURATION_MS", 45_000, 5_000, 300_000)),

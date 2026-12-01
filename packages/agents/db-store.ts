@@ -2,7 +2,7 @@ import {
   addAgentMessages,
   finishAgentTask,
   ownsAgentSession,
-  recentAgentMessages,
+  recentAgentHistory,
   recordAgentAuditEvent,
   recordAgentToolCall,
   startAgentTaskWithinBudget,
@@ -14,14 +14,17 @@ import type { ChatMessage } from "./types";
 export const databaseAgentStore: AgentStore = {
   ownsSession: (sessionId, actor) => ownsAgentSession(sessionId, actor),
 
-  history: async (sessionId, limit) =>
-    (await recentAgentMessages(sessionId, limit)).map((message): ChatMessage => {
+  history: async (sessionId, limit) => {
+    const { messages: rows, earlierOmitted } = await recentAgentHistory(sessionId, limit);
+    const messages = rows.map((message): ChatMessage => {
       if (message.role === "tool") return { role: "tool", toolCallId: message.toolCallId ?? "", content: message.content };
       if (message.role === "assistant") {
         return { role: "assistant", content: message.content, ...(message.toolCalls ? { toolCalls: message.toolCalls } : {}) };
       }
       return { role: "user", content: message.content };
-    }),
+    });
+    return { messages, earlierOmitted };
+  },
 
   addMessages: (sessionId, messages) =>
     addAgentMessages(

@@ -93,17 +93,28 @@ export const addAgentMessages = (sessionId: string, messages: StoredMessage[]) =
  * run. Starts at a user message so a tool result never appears without the
  * call that asked for it.
  */
-export const recentAgentMessages = async (sessionId: string, limit: number, db?: Queryable): Promise<StoredMessage[]> => {
+export const recentAgentMessages = async (sessionId: string, limit: number, db?: Queryable): Promise<StoredMessage[]> =>
+  (await recentAgentHistory(sessionId, limit, db)).messages;
+
+/** Like recentAgentMessages, and also whether older messages were left out. */
+export const recentAgentHistory = async (sessionId: string, limit: number, db?: Queryable) => {
+  // One extra row tells whether anything older exists.
   const rows = (
     await query<StoredMessage & { id: number }>(
       `SELECT id, role, content, tool_calls AS "toolCalls", tool_call_id AS "toolCallId"
        FROM ai_agent_messages WHERE session_id = $1 ORDER BY id DESC LIMIT $2`,
-      [sessionId, limit],
+      [sessionId, limit + 1],
       db,
     )
   ).reverse();
-  const firstUser = rows.findIndex((row) => row.role === "user");
-  return (firstUser < 0 ? [] : rows.slice(firstUser)).map(({ id: _id, ...message }) => message);
+  const more = rows.length > limit;
+  const latest = more ? rows.slice(1) : rows;
+  const firstUser = latest.findIndex((row) => row.role === "user");
+  return {
+    messages: (firstUser < 0 ? [] : latest.slice(firstUser)).map(({ id: _id, ...message }): StoredMessage => message),
+    // Rows before the first person's message were dropped too.
+    earlierOmitted: more || firstUser > 0 || (firstUser < 0 && latest.length > 0),
+  };
 };
 
 /** One budget check at a time, so simultaneous requests cannot all pass it. */
