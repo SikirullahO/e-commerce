@@ -341,6 +341,32 @@ export const listShopProducts = (shopId: string, db?: Queryable) =>
     db,
   );
 
+/** One product of this shop (not deleted), or null: the shop check is part of the query. */
+export const findShopProduct = (shopId: string, productId: string, db?: Queryable) =>
+  queryOne<{ id: string; title: string; stock: number }>(
+    "SELECT id, title, stock FROM products WHERE id = $1 AND shop_id = $2 AND deleted_at IS NULL",
+    [productId, shopId],
+    db,
+  );
+
+/**
+ * Sets a product's stock only if it is still `expectedStock` (so a sale made
+ * in between is never overwritten). False if it changed or is not this shop's.
+ */
+export const setShopProductStock = async (
+  input: { shopId: string; productId: string; expectedStock: number; stock: number },
+  db?: Queryable,
+) =>
+  (
+    await query(
+      `UPDATE products SET stock = $4
+       WHERE id = $1 AND shop_id = $2 AND deleted_at IS NULL AND stock = $3
+       RETURNING id`,
+      [input.productId, input.shopId, input.expectedStock, input.stock],
+      db,
+    )
+  ).length === 1;
+
 export type LiveProductOrder = "latest" | "top_sales";
 
 const ORDER_BY: Record<LiveProductOrder, string> = {

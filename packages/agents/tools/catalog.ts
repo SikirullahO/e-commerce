@@ -7,7 +7,7 @@ import {
 } from "@packages/db/repositories/products";
 import { fromMinorUnits } from "@packages/utils/money";
 import { Infer, s } from "../schema";
-import type { AgentTool } from "../types";
+import type { ReadTool } from "../types";
 
 /**
  * Read-only catalogue tools. They only ever return products buyers can see
@@ -41,7 +41,7 @@ const searchInput = s.object({
   limit: s.optional(s.integer({ min: 1, max: 10, description: "How many results (default 5)" })),
 });
 
-export const searchProductsTool: AgentTool<Infer<typeof searchInput>> = {
+export const searchProductsTool: ReadTool<Infer<typeof searchInput>> = {
   name: "search_products",
   description:
     "Find products buyers can buy now, by words in the name or tags, category and highest price. Returns up to 10 products with price and availability.",
@@ -83,7 +83,7 @@ const detailsInput = s.object({
   slug: s.string({ min: 1, max: 200, pattern: /^[a-z0-9]+(-[a-z0-9]+)*$/, description: "The product's slug from search results" }),
 });
 
-export const getProductDetailsTool: AgentTool<Infer<typeof detailsInput>> = {
+export const getProductDetailsTool: ReadTool<Infer<typeof detailsInput>> = {
   name: "get_product_details",
   description: "Get one product's details (price, availability, colours, sizes, description) by its slug.",
   parameters: detailsInput,

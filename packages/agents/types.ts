@@ -1,3 +1,4 @@
+import type { Queryable } from "@packages/db";
 import type { Schema } from "./schema";
 
 /** The three role-specific agents. */
@@ -21,8 +22,8 @@ export interface ToolContext {
   signal: AbortSignal;
 }
 
-export interface AgentTool<Input = unknown> {
-  /** snake_case, as the model calls it. */
+interface ToolBase<Input> {
+  /** snake_case, as the model calls it. For write tools, also the approval policy's action. */
   name: string;
   /** What it does and when to use it, for the model. */
   description: string;
@@ -31,12 +32,69 @@ export interface AgentTool<Input = unknown> {
   roles: readonly AgentName[];
   /** For admins: the admin permission the actor must hold. */
   permission?: string;
-  risk: ToolRisk;
-  /** What it changes, for reviewers ("none" for read tools). */
-  sideEffects: string;
+}
+
+/** Looks only; runs straight away once the policy allows it. */
+export interface ReadTool<Input = unknown> extends ToolBase<Input> {
+  risk: "read";
+  sideEffects: "none";
   /** Runs with the validated input and the session's actor; returns data for the model. */
   run(input: Input, context: ToolContext): Promise<unknown>;
 }
+
+/**
+ * What a person reviews before approving: built by code from the current
+ * state of the data, never written by the model.
+ */
+export interface PreparedAction {
+  resource: { type: string; id: string };
+  /** One plain sentence: what will change. */
+  summary: string;
+  changes: { field: string; from: unknown; to: unknown }[];
+  /** The state the action assumes; execution stops if it changed since review. */
+  expected: Record<string, unknown>;
+  risk: "low" | "medium" | "high";
+  /** Money involved, in minor units (for monetary limits in the policy). */
+  amountMinor?: number | null;
+  /** Why, as the person or the model put it: untrusted text, shown as such. */
+  reason?: string | null;
+  /** The checks that passed, for reviewers. */
+  checks: string[];
+}
+
+export interface ExecuteContext {
+  /** The requester, reloaded from the database at execution time. */
+  actor: AgentActor;
+  /** PreparedAction.expected, as reviewed. */
+  expected: Record<string, unknown>;
+  /** The transaction that also marks the request completed. */
+  db: Queryable;
+  /** Use as the idempotency key for anything outside the database. */
+  approvalId: string;
+}
+
+/** Changes something: only ever proposed by the agent, and carried out after a person approves. */
+export interface WriteTool<Input = unknown> extends ToolBase<Input> {
+  risk: "write";
+  /** What it changes, for reviewers. */
+  sideEffects: string;
+  /** Checks the request against current data and describes it. Throws ActionRefusedError. */
+  prepare(input: Input, context: ToolContext): Promise<PreparedAction>;
+  /**
+   * Carries out the approved action in `db`'s transaction, re-checking the
+   * resource and `expected` in the same statement (compare-and-set). Throws
+   * ActionRefusedError, or StaleActionError if the data changed since review.
+   */
+  execute(input: Input, context: ExecuteContext): Promise<unknown>;
+}
+
+export type AgentTool<Input = unknown> = ReadTool<Input> | WriteTool<Input>;
+
+/** The action is not allowed or not possible; the message is safe to show the person. */
+export class ActionRefusedError extends Error {}
+
+/** The data changed after the person reviewed it, so the approval no longer applies. */
+export class StaleActionError extends Error {}
 
 // ------------------------------------------------------------------ model
 

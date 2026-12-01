@@ -79,7 +79,9 @@ describe("tool schemas", () => {
   it("refuse bad tool registrations", () => {
     const base = { description: "x", parameters: schema, roles: ["customer"] as const, run: async () => null };
     expect(() => new ToolRegistry().register({ ...base, name: "Bad Name", risk: "read", sideEffects: "none" })).toThrow(/Invalid tool name/);
-    expect(() => new ToolRegistry().register({ ...base, name: "sneaky", risk: "read", sideEffects: "deletes things" })).toThrow(/no side effects/);
+    // A read tool claiming side effects, or a write tool that could run directly, is refused.
+    expect(() => new ToolRegistry().register({ ...base, name: "sneaky", risk: "read", sideEffects: "deletes things" } as never)).toThrow(/no side effects/);
+    expect(() => new ToolRegistry().register({ ...base, name: "direct", risk: "write", sideEffects: "changes" } as never)).toThrow(/prepare and execute/);
     const twice = new ToolRegistry().register({ ...base, name: "once", risk: "read", sideEffects: "none" });
     expect(() => twice.register({ ...base, name: "once", risk: "read", sideEffects: "none" })).toThrow(/twice/);
   });

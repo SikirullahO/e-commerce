@@ -38,8 +38,12 @@ export class ToolRegistry {
   register<Input>(tool: AgentTool<Input>) {
     if (!/^[a-z][a-z0-9_]{1,63}$/.test(tool.name)) throw new Error(`Invalid tool name: ${tool.name}`);
     if (this.tools.has(tool.name)) throw new Error(`Tool registered twice: ${tool.name}`);
-    if (tool.risk === "read" && tool.sideEffects !== "none") {
-      throw new Error(`Read tool ${tool.name} must have no side effects`);
+    if (tool.risk === "read" && (tool.sideEffects !== "none" || typeof tool.run !== "function")) {
+      throw new Error(`Read tool ${tool.name} must have no side effects and a run function`);
+    }
+    if (tool.risk === "write" && (typeof tool.prepare !== "function" || typeof tool.execute !== "function")) {
+      // Write tools have no run(): they can only be prepared, then executed after approval.
+      throw new Error(`Write tool ${tool.name} needs prepare and execute`);
     }
     this.tools.set(tool.name, tool as AgentTool);
     return this;

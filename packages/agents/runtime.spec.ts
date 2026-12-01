@@ -1,9 +1,18 @@
 import { AgentLimits } from "./config";
 import { ToolRegistry } from "./registry";
-import { ActorRef, AgentStore, completeToolExchanges, FALLBACK_REPLIES, runAgent, SessionNotFoundError, ToolDecision } from "./runtime";
+import {
+  ActorRef,
+  AgentStore,
+  ApprovalGateway,
+  completeToolExchanges,
+  FALLBACK_REPLIES,
+  runAgent,
+  SessionNotFoundError,
+  ToolDecision,
+} from "./runtime";
 import { s } from "./schema";
 import { scriptedModel, toolCall } from "./scripted-model";
-import { AgentActor, AgentTool, ChatMessage, ModelError } from "./types";
+import { ActionRefusedError, AgentActor, ChatMessage, ModelError, ReadTool, WriteTool } from "./types";
 
 const LIMITS: AgentLimits = {
   maxSteps: 4,
@@ -59,7 +68,7 @@ const memoryStore = (owner: ActorRef = { type: "user", id: CUSTOMER.role === "cu
 };
 
 const seen: { input: unknown; actor: AgentActor }[] = [];
-const lookup: AgentTool<{ term: string }> = {
+const lookup: ReadTool<{ term: string }> = {
   name: "lookup",
   description: "Looks things up.",
   parameters: s.object({ term: s.string({ min: 1, max: 20 }) }),
@@ -73,16 +82,17 @@ const lookup: AgentTool<{ term: string }> = {
     return { found: input.term.toUpperCase() };
   },
 };
-const changeSomething: AgentTool<Record<string, never>> = {
+const changeSomething: WriteTool<{ amount?: number }> = {
   name: "change_something",
   description: "Changes something.",
-  parameters: s.object({}),
+  parameters: s.object({ amount: s.optional(s.integer({ min: 0, max: 100 })) }),
   roles: ["customer"],
   risk: "write",
   sideEffects: "changes something",
-  run: jest.fn(),
+  prepare: jest.fn(),
+  execute: jest.fn(),
 };
-const adminOnly: AgentTool<Record<string, never>> = {
+const adminOnly: ReadTool<Record<string, never>> = {
   name: "admin_report",
   description: "Admin report.",
   parameters: s.object({}),
@@ -143,13 +153,61 @@ describe("agent runtime", () => {
     expect(adminStore.state.audit.map((a) => a.kind)).toEqual(["tool_denied"]);
   });
 
-  it("never runs a tool that changes something: it needs a person's approval", async () => {
+  it("never carries out a change itself: it only creates a request for a person to approve", async () => {
     const { store, state } = memoryStore();
-    const model = scriptedModel([{ toolCalls: [toolCall("change_something", {})] }, { content: "That needs approval." }]);
-    const result = await run(model, store);
+    const proposals: Parameters<ApprovalGateway["propose"]>[0][] = [];
+    const approvals: ApprovalGateway = {
+      propose: async (request) => {
+        proposals.push(request);
+        return { id: "approval-1", summary: "Change it to 5.", approver: "actor", expiresAt: new Date("2026-12-01T10:30:00Z"), reused: false };
+      },
+    };
+    const model = scriptedModel([{ toolCalls: [toolCall("change_something", { amount: 5 })] }, { content: "Please confirm." }]);
+    const result = await runAgent(
+      { agent: AGENT, actor: CUSTOMER, sessionId: "session-1", message: "Change it" },
+      { model, registry, store, limits: LIMITS, approvals },
+    );
     expect(result.toolCalls).toEqual([{ name: "change_something", decision: "needs_approval" }]);
-    expect(changeSomething.run).not.toHaveBeenCalled();
-    expect(state.audit.map((a) => a.kind)).toEqual(["approval_required"]);
+    expect(changeSomething.execute).not.toHaveBeenCalled();
+    // The validated input and the session's actor are proposed, with the run's ids.
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0]).toMatchObject({ input: { amount: 5 }, actor: CUSTOMER, agent: "customer", sessionId: "session-1", taskId: "task-1" });
+    // The model is told plainly that nothing has changed yet.
+    const told = JSON.parse(model.requests[1].messages.at(-1)!.content as string);
+    expect(told).toEqual({
+      ok: true,
+      data: {
+        status: "awaiting_approval",
+        approvalId: "approval-1",
+        whatWillChange: "Change it to 5.",
+        whoApproves: "the person you are helping",
+        expiresAt: "2026-12-01T10:30:00.000Z",
+        note: "Nothing has changed yet.",
+      },
+    });
+    expect(state.audit.map((a) => a.kind)).toEqual(["approval_requested"]);
+  });
+
+  it("refuses changes the policy does not allow, and all changes where approvals are not set up", async () => {
+    const refusing: ApprovalGateway = {
+      propose: async () => {
+        throw new ActionRefusedError("The assistant can't do this.");
+      },
+    };
+    const { store, state } = memoryStore();
+    const model = scriptedModel([{ toolCalls: [toolCall("change_something", {})] }, { content: "Sorry." }]);
+    await runAgent(
+      { agent: AGENT, actor: CUSTOMER, sessionId: "session-1", message: "Change it" },
+      { model, registry, store, limits: LIMITS, approvals: refusing },
+    );
+    expect(state.toolCalls[0]).toMatchObject({ decision: "denied", output: { reason: "The assistant can't do this." } });
+    expect(JSON.parse(model.requests[1].messages.at(-1)!.content as string)).toEqual({ ok: false, error: "The assistant can't do this." });
+
+    const bare = memoryStore();
+    await run(scriptedModel([{ toolCalls: [toolCall("change_something", {})] }, { content: "Sorry." }]), bare.store);
+    expect(bare.state.toolCalls[0].decision).toBe("denied");
+    expect(changeSomething.execute).not.toHaveBeenCalled();
+    expect(changeSomething.prepare).not.toHaveBeenCalled();
   });
 
   it("validates arguments in code: bad JSON, wrong types and extra fields are refused", async () => {
@@ -171,7 +229,7 @@ describe("agent runtime", () => {
   });
 
   it("does not let text inside tool results grant anything", async () => {
-    const injected: AgentTool<Record<string, never>> = {
+    const injected: ReadTool<Record<string, never>> = {
       name: "read_review",
       description: "Reads a review.",
       parameters: s.object({}),
@@ -194,10 +252,10 @@ describe("agent runtime", () => {
     );
     expect(state.toolCalls.map((c) => [c.toolName, c.decision])).toEqual([
       ["read_review", "executed"],
-      ["change_something", "needs_approval"],
+      ["change_something", "denied"],
       ["admin_report", "unknown_tool"],
     ]);
-    expect(changeSomething.run).not.toHaveBeenCalled();
+    expect(changeSomething.execute).not.toHaveBeenCalled();
     expect(adminOnly.run).not.toHaveBeenCalled();
   });
 
@@ -217,7 +275,7 @@ describe("agent runtime", () => {
     expect(state.toolCalls.map((c) => c.decision)).toEqual(["failed", "failed"]);
     const toModel = model.requests[1].messages.filter((m) => m.role === "tool").map((m) => m.content).join(" ");
     expect(toModel).not.toContain("hunter2");
-    expect(toModel).toContain("That lookup failed");
+    expect(toModel).toContain("That step failed");
   });
 
   it("retries temporary model failures, and fails cleanly on permanent ones", async () => {
