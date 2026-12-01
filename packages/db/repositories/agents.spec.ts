@@ -12,6 +12,7 @@ import {
   ownsAgentSession,
   recentAgentMessages,
   recordAgentAuditEvent,
+  recordAgentToolCall,
 } from "./agents";
 import { AgentLimits, runAgent, ToolRegistry } from "@packages/agents";
 import { databaseAgentStore } from "@packages/agents/db-store";
@@ -107,11 +108,18 @@ describe("daily budgets", () => {
     expect(await agentSpendToday(me, 50_000)).toEqual({ mine: 100_000, all: 100_000 });
   });
 
-  it("saves messages that contain characters the database cannot store as text", async () => {
+  it("saves messages and tool calls that contain characters the database cannot store as text", async () => {
     const me = { type: "user" as const, id: "11111111-1111-4111-8111-111111111111" };
     const sessionId = await createAgentSession(me);
     await addAgentMessages(sessionId, [{ role: "user", content: "bad\u0000byte" }]);
     expect((await recentAgentMessages(sessionId, 5))[0].content).toBe("badbyte");
+
+    const started = await startAgentTaskWithinBudget(sessionId, "scripted", me, { runMicroUsd: 1, perActorDailyMicroUsd: 10, dailyMicroUsd: 10 });
+    const taskId = (started as { taskId: string }).taskId;
+    // NUL in keys and values, and a typed backslash sequence that must survive.
+    await recordAgentToolCall(taskId, { toolName: "x\u0000y", input: { "sl\u0000ug": "a\u0000b", typed: "\\u0000" }, decision: "invalid_input" });
+    const [call] = await query<{ tool_name: string; input: unknown }>("SELECT tool_name, input FROM ai_agent_tool_calls");
+    expect(call).toEqual({ tool_name: "xy", input: { slug: "ab", typed: "\\u0000" } });
   });
 });
 

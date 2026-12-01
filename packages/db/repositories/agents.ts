@@ -1,4 +1,5 @@
 import { query, queryOne, Queryable, withTransaction } from "../index";
+import { noNul, toJsonb as toJson } from "../text";
 
 /**
  * Records of AI agent activity. Every read is scoped to the acting person
@@ -42,14 +43,10 @@ export interface StoredMessage {
 
 const MAX_CONTENT = 8000;
 /** PostgreSQL text cannot hold NUL characters; model or tool output might. */
-const noNul = (text: string) => text.replace(/\u0000/g, "");
 const clip = (text: string) => {
   const clean = noNul(text);
   return clean.length > MAX_CONTENT ? `${clean.slice(0, MAX_CONTENT - 1)}…` : clean;
 };
-/** JSON for jsonb columns, without NUL escapes (which jsonb rejects). */
-const toJson = (value: unknown) =>
-  JSON.stringify(value ?? null, (_key, v: unknown) => (typeof v === "string" ? noNul(v) : v));
 
 /** Starts a conversation for the actor with their role's agent. */
 export const createAgentSession = async (actor: AgentActorRef, db?: Queryable) =>
