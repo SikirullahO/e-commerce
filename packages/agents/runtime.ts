@@ -43,7 +43,16 @@ export interface AgentStore {
   ownsSession(sessionId: string, actor: ActorRef): Promise<boolean>;
   history(sessionId: string, limit: number): Promise<ChatMessage[]>;
   addMessages(sessionId: string, messages: ChatMessage[]): Promise<void>;
-  startTask(sessionId: string, model: string): Promise<string>;
+  /**
+   * Starts a run if today's spend allows, atomically (runs in progress count
+   * as if they spend their whole run budget), or says which cap was reached.
+   */
+  startTaskWithinBudget(
+    sessionId: string,
+    model: string,
+    actor: ActorRef,
+    budget: { runMicroUsd: number; perActorDailyMicroUsd: number; dailyMicroUsd: number },
+  ): Promise<{ taskId: string } | { exceeded: "actor" | "platform" }>;
   recordToolCall(
     taskId: string,
     call: { toolName: string; input: unknown; decision: ToolDecision; output?: unknown; durationMs?: number | null },
@@ -61,8 +70,43 @@ export interface AgentStore {
     },
   ): Promise<void>;
   recordAuditEvent(actor: ActorRef, taskId: string | null, kind: string, details?: Record<string, unknown>): Promise<void>;
-  spendToday(actor: ActorRef): Promise<{ mine: number; all: number }>;
 }
+
+/**
+ * Gives every tool call in the conversation a reply, so the model provider
+ * always receives complete exchanges (a run that stopped part-way through its
+ * tool calls must not break the conversation's next request).
+ */
+export const completeToolExchanges = (messages: ChatMessage[]): ChatMessage[] => {
+  const out: ChatMessage[] = [];
+  let pending: ToolCallRequest[] = [];
+  let replied = new Set<string>();
+  // Closes the latest tool-calling turn: any call without a reply gets one.
+  const close = () => {
+    for (const call of pending) {
+      if (!replied.has(call.id)) {
+        out.push({ role: "tool", toolCallId: call.id, content: JSON.stringify({ ok: false, error: "This step did not finish." }) });
+      }
+    }
+    pending = [];
+    replied = new Set<string>();
+  };
+  for (const message of messages) {
+    if (message.role === "tool") {
+      // Kept only as the first reply to a call of the latest turn; stray replies are dropped.
+      if (pending.some((call) => call.id === message.toolCallId) && !replied.has(message.toolCallId)) {
+        out.push(message);
+        replied.add(message.toolCallId);
+      }
+      continue;
+    }
+    close();
+    out.push(message);
+    if (message.role === "assistant" && message.toolCalls?.length) pending = message.toolCalls;
+  }
+  close();
+  return out;
+};
 
 export interface AgentDefinition {
   name: AgentName;
@@ -140,17 +184,18 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
     await store.recordAuditEvent(actor, null, "suspected_prompt_injection", { sample: input.message.slice(0, 200) });
   }
 
-  // Daily caps are checked before spending anything.
-  const spent = await store.spendToday(actor);
-  if (spent.mine >= limits.dailyBudgetPerActorMicroUsd || spent.all >= limits.dailyBudgetMicroUsd) {
-    await store.recordAuditEvent(actor, null, "daily_budget_reached", {
-      scope: spent.all >= limits.dailyBudgetMicroUsd ? "platform" : "actor",
-    });
+  // Daily caps are checked, and the run started, in one step before spending anything.
+  const admission = await store.startTaskWithinBudget(input.sessionId, model.model, actor, {
+    runMicroUsd: limits.runBudgetMicroUsd,
+    perActorDailyMicroUsd: limits.dailyBudgetPerActorMicroUsd,
+    dailyMicroUsd: limits.dailyBudgetMicroUsd,
+  });
+  if ("exceeded" in admission) {
+    await store.recordAuditEvent(actor, null, "daily_budget_reached", { scope: admission.exceeded });
     return { taskId: null, status: "budget_exceeded", reply: FALLBACK_REPLIES.budget_exceeded, toolCalls: [] };
   }
-
-  const taskId = await store.startTask(input.sessionId, model.model);
-  const history = await store.history(input.sessionId, limits.historyMessages);
+  const { taskId } = admission;
+  const history = completeToolExchanges(await store.history(input.sessionId, limits.historyMessages));
   const userMessage: ChatMessage = { role: "user", content: input.message };
   const conversation: ChatMessage[] = [...history, userMessage];
   const newMessages: ChatMessage[] = [userMessage];
@@ -178,6 +223,11 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
     if (toolCallCount >= limits.maxToolCalls) {
       await record("limit_reached", call.arguments, null);
       return refuse("No more tool calls are allowed for this request. Answer with what you have.");
+    }
+    const timeLeft = limits.maxDurationMs - (now() - started);
+    if (timeLeft <= 0) {
+      await record("limit_reached", call.arguments, { reason: "out of time" });
+      return refuse("There is no time left for this request. Answer with what you have.");
     }
     toolCallCount += 1;
 
@@ -208,7 +258,8 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
 
     const toolStarted = now();
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), limits.toolTimeoutMs);
+    // A tool never runs past the run's own time limit.
+    const timer = setTimeout(() => controller.abort(), Math.min(limits.toolTimeoutMs, timeLeft));
     try {
       const result = await Promise.race([
         tool.run(parsed, { actor: input.actor, signal: controller.signal }),
@@ -304,15 +355,24 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
     newMessages.push({ role: "assistant", content: reply });
   }
 
-  await store.addMessages(input.sessionId, newMessages);
-  await store.finishTask(taskId, {
-    status: status!,
-    steps,
-    toolCallCount,
-    inputTokens,
-    outputTokens,
-    costMicroUsd: cost,
-    error,
-  });
+  // The run is always closed with what it spent, even if saving the
+  // conversation fails (its cost must count towards the daily caps).
+  try {
+    await store.addMessages(input.sessionId, completeToolExchanges(newMessages));
+  } catch (err) {
+    error = `${error ? `${error}; ` : ""}saving the conversation failed: ${err instanceof Error ? err.message : String(err)}`;
+    if (status === "completed") status = "failed";
+    reply = status === "failed" ? FALLBACK_REPLIES.failed : reply;
+  } finally {
+    await store.finishTask(taskId, {
+      status: status!,
+      steps,
+      toolCallCount,
+      inputTokens,
+      outputTokens,
+      costMicroUsd: cost,
+      error,
+    });
+  }
   return { taskId, status: status!, reply, toolCalls: calls };
 };

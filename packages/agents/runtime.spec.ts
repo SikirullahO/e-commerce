@@ -1,6 +1,6 @@
 import { AgentLimits } from "./config";
 import { ToolRegistry } from "./registry";
-import { ActorRef, AgentStore, FALLBACK_REPLIES, runAgent, SessionNotFoundError, ToolDecision } from "./runtime";
+import { ActorRef, AgentStore, completeToolExchanges, FALLBACK_REPLIES, runAgent, SessionNotFoundError, ToolDecision } from "./runtime";
 import { s } from "./schema";
 import { scriptedModel, toolCall } from "./scripted-model";
 import { AgentActor, AgentTool, ChatMessage, ModelError } from "./types";
@@ -30,14 +30,21 @@ const memoryStore = (owner: ActorRef = { type: "user", id: CUSTOMER.role === "cu
     tasks: [] as { status: string; steps: number; toolCallCount: number; costMicroUsd: number; error?: string | null }[],
     audit: [] as { kind: string; details?: Record<string, unknown> }[],
     spent: { mine: 0, all: 0 },
+    failSaving: false,
   };
   const store: AgentStore = {
     ownsSession: async (_id, actor) => actor.type === owner.type && actor.id === owner.id,
     history: async () => [...state.messages],
     addMessages: async (_id, messages) => {
+      if (state.failSaving) throw new Error("disk full");
       state.messages.push(...messages);
     },
-    startTask: async () => "task-1",
+    startTaskWithinBudget: async (_id, _model, _actor, budget) =>
+      state.spent.all >= budget.dailyMicroUsd
+        ? { exceeded: "platform" }
+        : state.spent.mine >= budget.perActorDailyMicroUsd
+          ? { exceeded: "actor" }
+          : { taskId: "task-1" },
     recordToolCall: async (_task, call) => {
       state.toolCalls.push(call);
     },
@@ -47,7 +54,6 @@ const memoryStore = (owner: ActorRef = { type: "user", id: CUSTOMER.role === "cu
     recordAuditEvent: async (_actor, _task, kind, details) => {
       state.audit.push({ kind, details });
     },
-    spendToday: async () => state.spent,
   };
   return { store, state };
 };
@@ -276,6 +282,53 @@ describe("agent runtime", () => {
     expect(await run(idle, capped.store)).toMatchObject({ status: "budget_exceeded", taskId: null });
     expect(idle.requests).toHaveLength(0);
     expect(capped.state.audit).toEqual([{ kind: "daily_budget_reached", details: { scope: "actor" } }]);
+  });
+
+  it("always closes the run with its cost, even when saving the conversation fails", async () => {
+    const { store, state } = memoryStore();
+    state.failSaving = true;
+    const model = scriptedModel([{ content: "Hi", inputTokens: 1_000 }], { inputUsdPerMillion: 1 });
+    const result = await run(model, store);
+    expect(result).toMatchObject({ status: "failed", reply: FALLBACK_REPLIES.failed });
+    expect(state.tasks[0]).toMatchObject({ status: "failed", costMicroUsd: 1_000 });
+    expect(state.tasks[0].error).toContain("disk full");
+  });
+
+  it("gives every tool call a reply, so a broken run never breaks the next request", () => {
+    const call = (id: string) => ({ id, name: "lookup", arguments: "{}" });
+    const fixed = completeToolExchanges([
+      { role: "user", content: "hi" },
+      { role: "assistant", content: "", toolCalls: [call("a"), call("b"), call("c")] },
+      { role: "tool", toolCallId: "a", content: "A" },
+      { role: "user", content: "again" },
+      { role: "tool", toolCallId: "zzz", content: "stray" },
+    ]);
+    expect(fixed.map((m) => (m.role === "tool" ? `tool:${m.toolCallId}` : m.role))).toEqual([
+      "user",
+      "assistant",
+      "tool:a",
+      "tool:b",
+      "tool:c",
+      "user",
+    ]);
+  });
+
+  it("never lets tools run past the run's time limit", async () => {
+    const { store, state } = memoryStore();
+    let clock = 0;
+    const model = scriptedModel([
+      () => {
+        clock = 9_990; // 10 ms left of the 10 s run
+        return { toolCalls: [toolCall("lookup", { term: "slow" }, "a"), toolCall("lookup", { term: "x" }, "b")] };
+      },
+      { content: "too late" },
+    ]);
+    const started = Date.now();
+    await run(model, store, { now: () => clock });
+    // The slow tool was cut off at the run's remaining 10 ms, not its own 1 s timeout.
+    expect(Date.now() - started).toBeLessThan(900);
+    clock = 20_000;
+    expect(state.toolCalls[0].decision).toBe("failed");
   });
 
   it("only works in the actor's own session", async () => {

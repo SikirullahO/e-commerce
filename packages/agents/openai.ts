@@ -86,7 +86,10 @@ export const createOpenAiModel = (settings: OpenAiSettings, fetchImpl: typeof fe
       try {
         body = (await response.json()) as typeof body;
       } catch {
-        throw new ModelError(`OpenAI returned an unreadable response (${response.status})`, response.status >= 500);
+        throw new ModelError(
+          `OpenAI returned an unreadable response (${response.status})`,
+          response.status === 429 || response.status >= 500,
+        );
       }
       if (!response.ok) {
         // Rate limits and provider errors are temporary; bad requests and keys are not.
