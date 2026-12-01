@@ -49,7 +49,7 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
        policy enforcement in backend code, mock-model tests (§9, §10, §22, §24)
 9. [x] Human-in-the-loop approvals: requests bound to exact parameters, policies,
        revalidation before execution (§15, §16)
-10. [ ] Customer agent: read-only shopping help first, then cart help with confirmation (§8A)
+10. [x] Customer agent: read-only shopping help first, then cart help with confirmation (§8A)
 11. [ ] Seller agent: analytics, listing help, inventory suggestions, approved changes (§8B)
 12. [ ] Administrator agent: analytics and monitoring, prepared actions for human review (§8C)
 13. [ ] Approval dashboard in the admin app (§17)
