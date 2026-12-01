@@ -47,7 +47,7 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
 
 8. [x] Agent infrastructure: bounded runtime, typed tool registry, budgets, audit trail,
        policy enforcement in backend code, mock-model tests (§9, §10, §22, §24)
-9. [ ] Human-in-the-loop approvals: requests bound to exact parameters, policies,
+9. [x] Human-in-the-loop approvals: requests bound to exact parameters, policies,
        revalidation before execution (§15, §16)
 10. [ ] Customer agent: read-only shopping help first, then cart help with confirmation (§8A)
 11. [ ] Seller agent: analytics, listing help, inventory suggestions, approved changes (§8B)
