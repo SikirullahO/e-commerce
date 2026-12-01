@@ -4,7 +4,7 @@ import {
   setShopProductPrices,
   setShopProductShortDescription,
 } from "@packages/db/repositories/products";
-import { formatMinorUnits, toMinorUnits } from "@packages/utils/money";
+import { DEFAULT_CURRENCY, formatMinorUnits, toMinorUnits } from "@packages/utils/money";
 import { redactSensitive } from "../redact";
 import { Infer, s } from "../schema";
 import { ActionRefusedError, AgentActor, StaleActionError, WriteTool } from "../types";
@@ -59,6 +59,10 @@ export const changeProductPriceTool: WriteTool<Infer<typeof priceInput>> = {
 
   async prepare(input, { actor }) {
     const product = await loadProduct(actor, input.productId);
+    // The amounts are naira; other currencies are priced in the dashboard.
+    if (product.currency !== DEFAULT_CURRENCY) {
+      throw new ActionRefusedError(`This product is priced in ${product.currency}; change its price in the dashboard.`);
+    }
     const saleMinor = toMinor(input.salePrice, product.currency);
     const regularMinor = input.regularPrice === undefined ? product.regularPriceMinor : toMinor(input.regularPrice, product.currency);
     if (saleMinor > regularMinor) {
@@ -104,7 +108,9 @@ export const changeProductPriceTool: WriteTool<Infer<typeof priceInput>> = {
       { shopId, productId: input.productId, expected: { saleMinor, regularMinor }, saleMinor: saleNew, regularMinor: regularNew },
       db,
     );
-    if (!changed) throw new StaleActionError("The price changed since you reviewed this. Ask again for a new request.");
+    if (!changed) {
+      throw new StaleActionError("The price, or an offer on this product, changed since you reviewed this. Ask again for a new request.");
+    }
     return { productId: input.productId, salePriceMinor: saleNew, regularPriceMinor: regularNew };
   },
 };
@@ -123,7 +129,13 @@ const descriptionInput = s.object({
 });
 
 /** What a listing must never carry: contact details and links pull buyers off Ebuy. */
-const OFF_PLATFORM = [/https?:\/\/|www\./i, /[\w.+-]+@[\w-]+\.[a-z]{2,}/i, /(?:\+?234|\b0)[789][01]\d[\s-]?\d{3}[\s-]?\d{4}\b/, /<[^>]+>/];
+const OFF_PLATFORM = [
+  /https?:\/\/|www\./i,
+  /[\w.+-]+@[\w-]+\.[a-z]{2,}/i,
+  // Nigerian phone numbers: 0803…, +234 803…, 234-803-…, +234 (0)803…
+  /(?:\+?234[\s-]?(?:\(0\)[\s-]?)?|\b0)[789][01]\d[\s-]?\d{3}[\s-]?\d{4}\b/,
+  /<[^>]+>/,
+];
 
 export const updateProductDescriptionTool: WriteTool<Infer<typeof descriptionInput>> = {
   name: "update_product_description",
@@ -176,8 +188,8 @@ export const publishProductTool: WriteTool<Infer<typeof publishInput>> = {
   async prepare(input, { actor }) {
     const product = await loadProduct(actor, input.productId);
     if (product.status !== "Draft") throw new ActionRefusedError("That product is not a draft.");
-    if (product.images.length === 0) throw new ActionRefusedError("Add at least one photo before publishing.");
     if (product.removedAt) throw new ActionRefusedError("Ebuy took this product down; it cannot be published until Ebuy restores it.");
+    if (product.images.length === 0) throw new ActionRefusedError("Add at least one photo before publishing.");
     return {
       resource: { type: "product", id: product.id },
       summary: `Publish "${shortTitle(product.title)}" at ${naira(product.salePriceMinor, product.currency)} with ${product.stock} in stock.`,
@@ -190,7 +202,9 @@ export const publishProductTool: WriteTool<Infer<typeof publishInput>> = {
 
   async execute(input, { actor, db }) {
     const published = await publishShopDraft({ shopId: shopOf(actor), productId: input.productId }, db);
-    if (!published) throw new StaleActionError("The product is no longer a draft with photos. Check it in your dashboard.");
+    if (!published) {
+      throw new StaleActionError("The product is no longer a draft with photos, or Ebuy took it down. Check it in your dashboard.");
+    }
     return { productId: input.productId, status: "Active" };
   },
 };

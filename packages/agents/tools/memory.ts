@@ -27,7 +27,7 @@ const customerOf = (actor: AgentActor) => {
  */
 const PERSONAL = [
   /[\w.+-]+@[\w-]+\.[a-z]{2,}/i, // email
-  /(?:\+?234[\s-]?|\b0)[789][01]\d[\s-]?\d{3}[\s-]?\d{4}\b/, // Nigerian phone number
+  /(?:\+?234[\s-]?(?:\(0\)[\s-]?)?|\b0)[789][01]\d[\s-]?\d{3}[\s-]?\d{4}\b/, // Nigerian phone number
   /\baccount\s*(?:no\.?|number)?\s*(?:is|:)?\s*\d{10}\b/i, // bank account number
   /\b\d+[a-z]?,?\s+(?:[a-z]+\s+){1,4}(?:street|st|road|rd|avenue|ave|close|crescent|lane|way|drive)\b/i, // street address
   /\b(?:my|home|delivery)\s+address\b/i,

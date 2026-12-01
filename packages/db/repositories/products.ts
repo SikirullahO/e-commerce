@@ -368,7 +368,8 @@ export const setShopProductStock = async (
   ).length === 1;
 
 /**
- * Sets a product's prices only if both are still what the seller reviewed.
+ * Sets a product's prices only if both are still what the seller reviewed
+ * and any running or coming offer stays below the new selling price.
  * False if they changed, or the product is not this shop's.
  */
 export const setShopProductPrices = async (
@@ -385,6 +386,8 @@ export const setShopProductPrices = async (
     await query(
       `UPDATE products SET sale_price_minor = $5, regular_price_minor = $6
        WHERE id = $1 AND shop_id = $2 AND deleted_at IS NULL AND sale_price_minor = $3 AND regular_price_minor = $4
+         -- A running or coming offer must stay below the selling price.
+         AND (offer_price_minor IS NULL OR ending_date <= now() OR offer_price_minor < $5)
        RETURNING id`,
       [input.productId, input.shopId, input.expected.saleMinor, input.expected.regularMinor, input.saleMinor, input.regularMinor],
       db,
@@ -406,12 +409,12 @@ export const setShopProductShortDescription = async (
     )
   ).length === 1;
 
-/** Publishes a draft of this shop that has at least one image. False otherwise. */
+/** Publishes a draft of this shop that has at least one image and was not taken down by Ebuy. False otherwise. */
 export const publishShopDraft = async (input: { shopId: string; productId: string }, db?: Queryable) =>
   (
     await query(
       `UPDATE products p SET status = 'Active'
-       WHERE p.id = $1 AND p.shop_id = $2 AND p.deleted_at IS NULL AND p.status = 'Draft'
+       WHERE p.id = $1 AND p.shop_id = $2 AND p.deleted_at IS NULL AND p.status = 'Draft' AND p.removed_at IS NULL
          AND EXISTS (SELECT 1 FROM product_images i WHERE i.product_id = p.id)
        RETURNING p.id`,
       [input.productId, input.shopId],
