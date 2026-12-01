@@ -17,6 +17,7 @@ import {
 import axiosInstance from "apps/seller-ui/src/utils/axiosInstance";
 import useSeller from "apps/seller-ui/src/hooks/useSeller";
 import RevenueChart, { RevenuePoint } from "apps/seller-ui/src/shared/components/revenue-chart";
+import ProductInsights from "apps/seller-ui/src/shared/modules/insights/product-insights";
 
 type OrderStatus =
   | "processing"
@@ -250,6 +251,8 @@ const DashboardPage = () => {
           ))}
         </ul>
       </nav>
+
+      <ProductInsights />
 
       <section aria-labelledby="recent-orders" className="mt-8 rounded-lg border border-slate-800 bg-slate-900">
         <div className="flex items-center justify-between border-b border-slate-800 p-4">
