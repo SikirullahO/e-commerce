@@ -1,11 +1,11 @@
 import axiosInstance from "../utils/axiosInstance";
 
 export type ReasonKind =
-  | "because_you_viewed"
+  | "based_on_your_interest"
   | "goes_with_cart"
   | "popular_in_category"
   | "bought_together"
-  | "viewed_together"
+  | "liked_together"
   | "similar_item"
   | "trending";
 
@@ -35,16 +35,16 @@ export const fetchBoughtTogether = (productId: string, limit = 5) => get(`produc
 /** The reason shown under a recommended product. */
 export const reasonText = ({ reason, basedOn }: RecommendedProduct["recommendation"]) => {
   switch (reason) {
-    case "because_you_viewed":
-      return basedOn ? `Because you looked at ${basedOn}` : "Based on what you looked at";
+    case "based_on_your_interest":
+      return basedOn ? `Shoppers interested in ${basedOn} also liked this` : "Based on your interests";
     case "goes_with_cart":
       return basedOn ? `Goes with ${basedOn} in your cart` : "Goes with your cart";
     case "popular_in_category":
       return basedOn ? `Popular in ${basedOn}` : "Popular";
     case "bought_together":
-      return basedOn === "1" ? "Bought together by a shopper" : `Bought together by ${basedOn} shoppers`;
-    case "viewed_together":
-      return "Shoppers who viewed this also viewed it";
+      return `Bought together by ${basedOn} shoppers`;
+    case "liked_together":
+      return "Shoppers interested in this also liked it";
     case "similar_item":
       return basedOn ? `Similar item in ${basedOn}` : "Similar item";
     default:

@@ -24,7 +24,8 @@ const RecommendedProducts = ({
   columns?: string;
 }) => {
   const products = useQuery({ queryKey, queryFn: fetcher, enabled, staleTime: 60_000 });
-  if (!enabled || products.isError || (products.data && products.data.length === 0)) return null;
+  // Nothing until there is something to show, so an empty row never flashes in and out.
+  if (!enabled || !products.data || products.data.length === 0) return null;
 
   return (
     <section aria-label={title} className="my-10">
@@ -32,16 +33,12 @@ const RecommendedProducts = ({
         <SectionTitle title={title} />
       </div>
       <div className={`m-auto grid grid-cols-1 gap-5 ${columns}`}>
-        {products.data
-          ? products.data.map((product) => (
-              <div key={product.id} className="flex flex-col">
-                <ProductCard product={product} />
-                <p className="mt-1 px-1 text-xs text-gray-500">{reasonText(product.recommendation)}</p>
-              </div>
-            ))
-          : Array.from({ length: 5 }).map((_, index) => (
-              <div key={index} className="h-[250px] animate-pulse rounded-xl bg-gray-300" />
-            ))}
+        {products.data.map((product) => (
+          <div key={product.id} className="flex flex-col">
+            <ProductCard product={product} />
+            <p className="mt-1 px-1 text-xs text-gray-500">{reasonText(product.recommendation)}</p>
+          </div>
+        ))}
       </div>
     </section>
   );
