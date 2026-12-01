@@ -4,6 +4,7 @@ import {
   MEMORY_TOPICS,
   saveCustomerMemory,
 } from "@packages/db/repositories/customer-memory";
+import { deleteSellerMemory, saveSellerMemory, SELLER_MEMORY_TOPICS } from "@packages/db/repositories/seller-memory";
 import { redactSensitive } from "../redact";
 import { Infer, s } from "../schema";
 import type { AgentActor, OwnDataTool } from "../types";
@@ -86,5 +87,62 @@ export const forgetPreferenceTool: OwnDataTool<Infer<typeof forgetInput>> = {
   sideEffects: "Deletes a note from the customer's assistant memory",
   async run(input, { actor, signal }) {
     return { forgotten: await deleteCustomerMemory(customerOf(actor), input.noteId, signal) };
+  },
+};
+
+// ----------------------------------------------------------------- sellers
+
+const sellerOf = (actor: AgentActor) => {
+  if (actor.role !== "seller") throw new Error("seller memory tools need a seller");
+  return actor.sellerId;
+};
+
+const rememberBusinessInput = s.object({
+  topic: s.enumOf(SELLER_MEMORY_TOPICS, "What the preference is about"),
+  note: s.string({
+    min: 2,
+    max: 200,
+    description: "The preference in a few words, as the seller said it (e.g. 'reports in naira, weekly totals first')",
+  }),
+});
+
+export const rememberBusinessPreferenceTool: OwnDataTool<Infer<typeof rememberBusinessInput>> = {
+  name: "remember_business_preference",
+  description:
+    "Remember a lasting preference the seller clearly stated about how they run their shop (reporting, pricing, stock or listing style), so you can use it next time. Never for guesses or personal details.",
+  parameters: rememberBusinessInput,
+  roles: ["seller"],
+  risk: "own_data",
+  sideEffects: "Adds a note to the seller's assistant memory, which they can delete in their settings",
+  async run(input, { actor, signal }) {
+    if (looksPersonal(input.note)) {
+      return { saved: false, why: "That looks like personal information. Only business preferences are remembered." };
+    }
+    const result = await saveSellerMemory(sellerOf(actor), input, signal);
+    switch (result.status) {
+      case "saved":
+      case "exists":
+        return { saved: true, noteId: result.note.id };
+      case "full":
+        return { saved: false, why: `The memory is full (${MAX_MEMORY_NOTES} notes). The seller can remove notes in their settings.` };
+      case "not_allowed":
+        return { saved: false, why: "Nothing can be remembered for this account right now." };
+      case "empty":
+        return { saved: false, why: "There was nothing to remember." };
+    }
+  },
+};
+
+const forgetBusinessInput = s.object({ noteId: s.uuid("The id of the remembered note") });
+
+export const forgetBusinessPreferenceTool: OwnDataTool<Infer<typeof forgetBusinessInput>> = {
+  name: "forget_business_preference",
+  description: "Forget one remembered note when the seller asks you to, or says it is no longer true.",
+  parameters: forgetBusinessInput,
+  roles: ["seller"],
+  risk: "own_data",
+  sideEffects: "Deletes a note from the seller's assistant memory",
+  async run(input, { actor, signal }) {
+    return { forgotten: await deleteSellerMemory(sellerOf(actor), input.noteId, signal) };
   },
 };
