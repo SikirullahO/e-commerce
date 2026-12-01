@@ -36,10 +36,19 @@ export type SaveMemoryResult =
   | { status: "saved"; note: MemoryNote }
   | { status: "exists"; note: MemoryNote }
   | { status: "full" }
+  | { status: "empty" }
   | { status: "personalization_off" };
 
-/** Saves a note, unless it is already there, the memory is full, or personalisation is off. */
-export const saveCustomerMemory = (userId: string, input: { topic: MemoryTopic; note: string }) =>
+/** The caller gave up (the agent's step timed out): roll back rather than change anything. */
+const stopIfAborted = (signal?: AbortSignal) => {
+  if (signal?.aborted) throw new Error("timed out before the change was saved");
+};
+
+/**
+ * Saves a note, unless it is already there, the memory is full, or
+ * personalisation is off. With `signal`, nothing is saved once it is aborted.
+ */
+export const saveCustomerMemory = (userId: string, input: { topic: MemoryTopic; note: string }, signal?: AbortSignal) =>
   withTransaction(async (client): Promise<SaveMemoryResult> => {
     // The user row lock serialises saves (the limit holds) and waits for a
     // personalisation change in progress.
@@ -50,6 +59,7 @@ export const saveCustomerMemory = (userId: string, input: { topic: MemoryTopic; 
     );
     if (!user?.enabled) return { status: "personalization_off" };
     const note = noNul(input.note).trim().slice(0, 200);
+    if (!note) return { status: "empty" };
     const existing = await queryOne<MemoryNote>(
       `SELECT ${COLUMNS} FROM ai_customer_memory WHERE user_id = $1 AND topic = $2 AND lower(note) = lower($3)`,
       [userId, input.topic, note],
@@ -63,12 +73,17 @@ export const saveCustomerMemory = (userId: string, input: { topic: MemoryTopic; 
       [userId, input.topic, note],
       client,
     );
+    stopIfAborted(signal);
     return { status: "saved", note: saved! };
   });
 
 /** Deletes one of the customer's notes. False if it is not theirs (or gone). */
-export const deleteCustomerMemory = async (userId: string, noteId: string, db?: Queryable) =>
-  (await query("DELETE FROM ai_customer_memory WHERE id = $1 AND user_id = $2 RETURNING id", [noteId, userId], db)).length === 1;
+export const deleteCustomerMemory = (userId: string, noteId: string, signal?: AbortSignal) =>
+  withTransaction(async (client) => {
+    const deleted = await query("DELETE FROM ai_customer_memory WHERE id = $1 AND user_id = $2 RETURNING id", [noteId, userId], client);
+    stopIfAborted(signal);
+    return deleted.length === 1;
+  });
 
 /** Deletes all of the customer's notes; returns how many. */
 export const clearCustomerMemory = async (userId: string, db?: Queryable) =>

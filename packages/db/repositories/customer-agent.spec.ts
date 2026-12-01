@@ -210,9 +210,29 @@ describe("the assistant's memory", () => {
     ]);
     expect(toolResult(0)).toMatchObject({ ok: true, data: { saved: true } });
 
-    for (const note of ["my email is ada@example.com", "call me on 0803 123 4567", "deliver to 5 Allen Street", "my card pin is 1234"]) {
+    for (const note of [
+      "my email is ada@example.com",
+      "call me on 0803 123 4567",
+      "my number is +2348031234567",
+      "deliver to 5 Allen Street",
+      "account number 0123456789",
+      "my card pin is 1234",
+      "my BVN is 22222222222",
+    ]) {
       expect(await rememberPreferenceTool.run({ topic: "other", note }, { actor: ada.actor, signal })).toMatchObject({ saved: false });
     }
+    // Ordinary preferences that only look similar are kept.
+    for (const note of ["laptop with a dedicated graphics card", "prefers flat shoes", "budget 50000-100000", "sizes 40 41 42 43 44"]) {
+      expect(await rememberPreferenceTool.run({ topic: "other", note }, { actor: bola.actor, signal })).toMatchObject({ saved: true });
+    }
+    // Nothing is saved once the assistant has given up on the step.
+    const gaveUp = new AbortController();
+    gaveUp.abort();
+    await expect(rememberPreferenceTool.run({ topic: "brand", note: "likes Tecno" }, { actor: bola.actor, signal: gaveUp.signal })).rejects.toThrow(
+      /timed out/,
+    );
+    expect((await listCustomerMemory(bola.user.id)).map((x) => x.note)).not.toContain("likes Tecno");
+    await query("DELETE FROM ai_customer_memory WHERE user_id = $1", [bola.user.id]);
     // Saying it twice keeps one note.
     await rememberPreferenceTool.run({ topic: "size", note: "Wears size 42 shoes" }, { actor: ada.actor, signal });
     const notes = await listCustomerMemory(ada.user.id);

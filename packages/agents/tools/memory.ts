@@ -20,12 +20,17 @@ const customerOf = (actor: AgentActor) => {
   return actor.userId;
 };
 
-/** Personal details a shopping preference never needs. */
+/**
+ * Personal details a shopping preference never needs. Narrow on purpose:
+ * "graphics card", "flat shoes" or "budget 50000-100000" are preferences.
+ */
 const PERSONAL = [
-  /[\w.+-]+@[\w-]+\.[\w.]+/, // email
-  /(?:\+?\d[\s-]?){10,}/, // phone or account numbers (prices have fewer digits)
-  /\b(street|road|close|avenue|crescent|estate|house|flat|apartment|address)\b/i,
-  /\b(password|pin|otp|bvn|nin|cvv|card)\b/i,
+  /[\w.+-]+@[\w-]+\.[a-z]{2,}/i, // email
+  /(?:\+?234[\s-]?|\b0)[789][01]\d[\s-]?\d{3}[\s-]?\d{4}\b/, // Nigerian phone number
+  /\baccount\s*(?:no\.?|number)?\s*(?:is|:)?\s*\d{10}\b/i, // bank account number
+  /\b\d+[a-z]?,?\s+(?:[a-z]+\s+){1,4}(?:street|st|road|rd|avenue|ave|close|crescent|lane|way|drive)\b/i, // street address
+  /\b(?:my|home|delivery)\s+address\b/i,
+  /\b(?:card\s+number|pin\s+(?:is|:)|otp|bvn|nin)\b/i, // card numbers, PINs and identity numbers
 ];
 
 const looksPersonal = (note: string) => redactSensitive(note).removed.length > 0 || PERSONAL.some((pattern) => pattern.test(note));
@@ -47,11 +52,11 @@ export const rememberPreferenceTool: OwnDataTool<Infer<typeof rememberInput>> = 
   roles: ["customer"],
   risk: "own_data",
   sideEffects: "Adds a note to the customer's assistant memory, which they can delete in their account",
-  async run(input, { actor }) {
+  async run(input, { actor, signal }) {
     if (looksPersonal(input.note)) {
       return { saved: false, why: "That looks like personal information. Only shopping preferences are remembered." };
     }
-    const result = await saveCustomerMemory(customerOf(actor), input);
+    const result = await saveCustomerMemory(customerOf(actor), input, signal);
     switch (result.status) {
       case "saved":
         return { saved: true, noteId: result.note.id };
@@ -64,6 +69,8 @@ export const rememberPreferenceTool: OwnDataTool<Infer<typeof rememberInput>> = 
         };
       case "personalization_off":
         return { saved: false, why: "The customer turned personalisation off, so nothing is remembered." };
+      case "empty":
+        return { saved: false, why: "There was nothing to remember." };
     }
   },
 };
@@ -77,7 +84,7 @@ export const forgetPreferenceTool: OwnDataTool<Infer<typeof forgetInput>> = {
   roles: ["customer"],
   risk: "own_data",
   sideEffects: "Deletes a note from the customer's assistant memory",
-  async run(input, { actor }) {
-    return { forgotten: await deleteCustomerMemory(customerOf(actor), input.noteId) };
+  async run(input, { actor, signal }) {
+    return { forgotten: await deleteCustomerMemory(customerOf(actor), input.noteId, signal) };
   },
 };
