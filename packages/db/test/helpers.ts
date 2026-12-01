@@ -13,7 +13,7 @@ export const resetTables = async () => {
       product_images, product_discount_codes, user_analytics, user_actions,
       product_analytics, processed_events, shop_followers, seller_payout_accounts, product_reviews, notifications,
       seller_payouts, seller_payout_items, admins, admin_audit_events,
-      ai_agent_sessions, ai_agent_audit_events, ai_approval_requests, ai_approval_events, ai_customer_memory
+      ai_agent_sessions, ai_agent_audit_events, ai_approval_requests, ai_approval_events, ai_customer_memory, ai_seller_memory
     RESTART IDENTITY CASCADE;
     COMMIT;
   `);
