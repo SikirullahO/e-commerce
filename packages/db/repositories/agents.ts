@@ -48,7 +48,8 @@ const clip = (text: string) => {
   return clean.length > MAX_CONTENT ? `${clean.slice(0, MAX_CONTENT - 1)}…` : clean;
 };
 /** JSON for jsonb columns, without NUL escapes (which jsonb rejects). */
-const toJson = (value: unknown) => noNul(JSON.stringify(value ?? null)).replace(/\\u0000/g, "");
+const toJson = (value: unknown) =>
+  JSON.stringify(value ?? null, (_key, v: unknown) => (typeof v === "string" ? noNul(v) : v));
 
 /** Starts a conversation for the actor with their role's agent. */
 export const createAgentSession = async (actor: AgentActorRef, db?: Queryable) =>
