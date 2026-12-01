@@ -113,19 +113,19 @@ describe("personal recommendations", () => {
     const agbada = await product(s2.id, "Agbada", { category: "Fashion", subCategory: "Women" });
     const phone = await product(s2.id, "Phone", { category: "Electronics", subCategory: "Mobiles" });
     const me = await buyer();
-    const other = await buyer("Chidi");
-
     await act(me.id, kaftan.id);
-    await act(other.id, kaftan.id);
-    await act(other.id, agbada.id);
-    await act(other.id, phone.id);
+    // Three shoppers (the minimum, so no one person shows) looked at the kaftan and more.
+    for (const name of ["Chidi", "Dayo", "Efe"]) {
+      const other = await buyer(name);
+      for (const p of [kaftan, agbada, phone]) await act(other.id, p.id);
+    }
 
     const recs = await recommendForUser(me.id, 5);
-    expect(recs[0]).toMatchObject({ productId: agbada.id, reason: "because_you_viewed", basedOn: "Kaftan" });
+    expect(recs[0]).toMatchObject({ reason: "based_on_your_interest", basedOn: "Kaftan" });
+    // Electronics is not one of my categories, but shoppers like me liked it.
+    expect(ids(recs).slice(0, 2).sort()).toEqual([agbada.id, phone.id].sort());
     // What I already looked at is not suggested back to me.
     expect(ids(recs)).not.toContain(kaftan.id);
-    // Electronics is not one of my categories, but a shopper like me viewed it.
-    expect(ids(recs)).toContain(phone.id);
   });
 
   it("leaves out what the buyer bought or has in their cart", async () => {
@@ -165,11 +165,15 @@ describe("personal recommendations", () => {
     const kaftan = await product(s.id, "Kaftan");
     const secret = await product((await shop()).id, "Secret interest", { category: "Electronics", subCategory: "Mobiles" });
     const me = await buyer();
-    const private_ = await buyer("Private");
     await act(me.id, kaftan.id);
-    await act(private_.id, kaftan.id);
-    await act(private_.id, secret.id);
-    await setPersonalization(private_.id, false);
+    // Three shoppers link the kaftan and the secret interest, but one opts out:
+    // two are left, below the minimum, so nothing is learned from them.
+    const shoppers = [await buyer("One"), await buyer("Two"), await buyer("Private")];
+    for (const s of shoppers) {
+      await act(s.id, kaftan.id);
+      await act(s.id, secret.id);
+    }
+    await setPersonalization(shoppers[2].id, false);
 
     const recs = await recommendForUser(me.id, 5);
     expect(recs.find((r) => r.productId === secret.id)?.reason ?? "trending").toBe("trending");
@@ -213,12 +217,12 @@ describe("product recommendations", () => {
     expect(await boughtTogether(shirt.id, 5)).toEqual([]);
 
     await buy((await buyer()).id, [shirt.id, tie.id]);
+    await buy((await buyer()).id, [shirt.id, tie.id]);
     await buy((await buyer()).id, [shirt.id, tie.id, shoes.id]);
+    // Shoes were bought with the shirt by one shopper only: not shown, so no
+    // single shopper's purchases can be read off a product page.
     const recs = await boughtTogether(shirt.id, 5);
-    expect(recs.map((r) => [r.productId, r.basedOn])).toEqual([
-      [tie.id, "2"],
-      [shoes.id, "1"],
-    ]);
+    expect(recs.map((r) => [r.productId, r.basedOn])).toEqual([[tie.id, "3"]]);
   });
 
   it("suggests items that go with the cart", async () => {
@@ -226,28 +230,34 @@ describe("product recommendations", () => {
     const shirt = await product(s.id, "Shirt");
     const tie = await product((await shop()).id, "Tie");
     const me = await buyer();
-    const other = await buyer();
-    await act(other.id, shirt.id);
-    await act(other.id, tie.id);
+    for (let i = 0; i < 3; i += 1) {
+      const other = await buyer();
+      await act(other.id, shirt.id);
+      await act(other.id, tie.id);
+    }
     await addToCart(me.id, shirt.id, 1);
 
     const [first] = await recommendForCart(me.id, 5);
     expect(first).toMatchObject({ productId: tie.id, reason: "goes_with_cart", basedOn: "Shirt" });
   });
 
-  it("ranks trending by recent activity and shows at most two per shop", async () => {
+  it("ranks trending by how many shoppers engage, and shows at most two per shop", async () => {
     const big = await shop("Big");
     const a = await product(big.id, "A");
     const b = await product(big.id, "B");
     const c = await product(big.id, "C");
-    const other = await product((await shop()).id, "Other");
-    const viewer = await buyer();
-    for (const p of [a, a, a, b, b, c, other]) await act(viewer.id, p.id);
+    const pushed = await product((await shop()).id, "Pushed");
+    const viewers = [await buyer(), await buyer(), await buyer()];
+    for (const v of viewers) await act(v.id, a.id);
+    for (const v of viewers.slice(0, 2)) await act(v.id, b.id);
+    await act(viewers[0].id, c.id);
+    // One account viewing a product over and over counts once.
+    for (let i = 0; i < 10; i += 1) await act(viewers[0].id, pushed.id);
 
     const recs = ids(await trendingProducts(10));
     expect(recs.slice(0, 2)).toEqual([a.id, b.id]);
     expect(recs).not.toContain(c.id); // a third product from the same shop
-    expect(recs).toContain(other.id);
+    expect(recs.indexOf(pushed.id)).toBeGreaterThan(1);
   });
 });
 
@@ -260,10 +270,16 @@ describe("seller insights", () => {
     await buy((await buyer()).id, [popular.id]);
     await query("UPDATE products SET stock = 0 WHERE id = $1", [popular.id]);
 
+    // Often added to carts and really bought: sales come from orders, so it is not flagged.
+    const selling = await product(s.id, "Selling");
+    await query("INSERT INTO product_analytics (product_id, shop_id, cart_adds) VALUES ($1, $2, 6)", [selling.id, s.id]);
+    for (let i = 0; i < 2; i += 1) await buy((await buyer()).id, [selling.id]);
+
     const insights = await productInsights(s.id);
     expect(insights.map((i) => [i.title, i.kind])).toEqual([
       ["Popular", "out_of_stock_demand"],
       ["Browsed", "low_conversion"],
     ]);
+    expect(insights.find((i) => i.title === "Popular")?.purchases).toBe(1);
   });
 });
