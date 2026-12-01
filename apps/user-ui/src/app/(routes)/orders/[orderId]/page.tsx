@@ -23,6 +23,7 @@ import {
 import OrderTimeline from "apps/user-ui/src/shared/modules/orders/order-timeline";
 import ProductImage from "apps/user-ui/src/shared/components/product-image";
 import { colorName } from "apps/user-ui/src/utils/colors";
+import MessageSellerLink from "apps/user-ui/src/shared/modules/chat/message-seller-link";
 
 const OrderDetails = () => {
   const { orderId } = useParams<{ orderId: string }>();
@@ -182,9 +183,19 @@ const OrderDetails = () => {
                   {shopOrder.shopName}
                 </Link>
               </h2>
-              <span className="text-sm rounded-full bg-gray-100 px-3 py-0.5">
-                {SHOP_ORDER_STATUS_TEXT[shopOrder.status]}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm rounded-full bg-gray-100 px-3 py-0.5">
+                  {SHOP_ORDER_STATUS_TEXT[shopOrder.status]}
+                </span>
+                <MessageSellerLink
+                  shopId={shopOrder.shopId}
+                  orderId={o.id}
+                  about={`order ${o.orderNumber}`}
+                  className="inline-flex items-center gap-1 text-sm text-brand hover:underline"
+                >
+                  Message seller
+                </MessageSellerLink>
+              </div>
             </div>
 
             {o.status !== "expired" && o.status !== "pending_payment" && (

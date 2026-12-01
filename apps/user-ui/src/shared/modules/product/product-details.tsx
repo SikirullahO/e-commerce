@@ -14,6 +14,7 @@ import { useStore } from "apps/user-ui/src/store";
 import { trackEvent } from "apps/user-ui/src/utils/trackEvent";
 import useCart from "apps/user-ui/src/hooks/useCart";
 import { formatMoney } from "apps/user-ui/src/utils/money";
+import MessageSellerLink from "apps/user-ui/src/shared/modules/chat/message-seller-link";
 
 type ProductImage = { id?: string; url: string | null };
 type ProductSpecification = { name: string; value: string };
@@ -281,6 +282,9 @@ const ProductDetails = ({ product }: { product: ProductDetailsData }) => {
                 <MapPin size={18} />
                 {product.Shop.address || "Location not available"}
               </p>
+              <div className="mt-3">
+                <MessageSellerLink shopId={product.Shop.id} productId={product.id} about={product.title} />
+              </div>
             </div>
           )}
         </div>

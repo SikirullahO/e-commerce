@@ -14,6 +14,7 @@ import useHydrated from "apps/user-ui/src/hooks/useHydrated";
 import { formatDate } from "apps/user-ui/src/utils/dates";
 import { linkHost, safeExternalUrl } from "apps/user-ui/src/utils/links";
 import FollowButton from "./follow-button";
+import MessageSellerLink from "apps/user-ui/src/shared/modules/chat/message-seller-link";
 
 const TABS = ["Products", "Offers", "Reviews"] as const;
 type Tab = (typeof TABS)[number];
@@ -124,7 +125,10 @@ const ShopProfile = ({ shopId }: { shopId: string }) => {
                 <h1 className="font-Poppins text-2xl font-semibold text-gray-900">{shop.name}</h1>
                 {shop.bio && <p className="mt-1 text-sm text-gray-600">{shop.bio}</p>}
               </div>
-              <FollowButton shop={shop} />
+              <div className="flex flex-wrap items-center gap-2">
+                <FollowButton shop={shop} />
+                <MessageSellerLink shopId={shop.id}>Message shop</MessageSellerLink>
+              </div>
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-gray-600">
               <Ratings rating={shop.reviewCount > 0 ? shop.rating : 0} size={14} showValue />

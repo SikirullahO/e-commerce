@@ -12,6 +12,7 @@ import useDeviceTracking from "apps/user-ui/src/hooks/useDeviceTracking";
 import { useStore } from "apps/user-ui/src/store";
 import useCart from "apps/user-ui/src/hooks/useCart";
 import { formatMoney } from "apps/user-ui/src/utils/money";
+import { inboxLink } from "apps/user-ui/src/api/chat";
 
 const ProductDetailsCard = ({
   data,
@@ -115,7 +116,9 @@ const ProductDetailsCard = ({
                   <button
                     className="flex cursor-pointer items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium"
                     onClick={() =>
-                      router.push(`/inbox?shopId=${data?.Shop?.id}`)
+                      router.push(
+                        inboxLink(data?.Shop?.id, { productId: data?.id, label: data?.title }),
+                      )
                     }
                   >
                     💬 Chat with Seller

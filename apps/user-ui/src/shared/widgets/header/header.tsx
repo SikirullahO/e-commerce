@@ -7,6 +7,7 @@ import { CartIcon } from "../../../assets/svgs/cart-icon";
 import HeaderBottom from "./header-bottom";
 import useUser from "apps/user-ui/src/hooks/useUser";
 import NotificationBell from "apps/user-ui/src/shared/modules/notifications/notification-bell";
+import InboxButton from "apps/user-ui/src/shared/modules/chat/inbox-button";
 import axiosInstance from "apps/user-ui/src/utils/axiosInstance";
 import { useStore } from "apps/user-ui/src/store";
 import useCart from "apps/user-ui/src/hooks/useCart";
@@ -140,6 +141,7 @@ const Header = () => {
 
           {/* Wishlist and Cart Icons */}
           <div className="flex items-center gap-5">
+            {!isLoading && user && <InboxButton />}
             {!isLoading && user && <NotificationBell />}
             <Link href={"/wishlist"} className="relative">
               <HeartIcon />
