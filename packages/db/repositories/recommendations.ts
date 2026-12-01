@@ -355,7 +355,10 @@ export const clearActivity = (userId: string) =>
     await client.query("DELETE FROM user_analytics WHERE user_id = $1", [userId]);
   });
 
-/** Turns personalisation on or off. Turning it off also deletes the activity kept so far. */
+/**
+ * Turns personalisation on or off. Turning it off also deletes the activity
+ * kept so far and what the shopping assistant remembered.
+ */
 export const setPersonalization = (userId: string, enabled: boolean) =>
   withTransaction(async (client) => {
     // The row lock makes an event being recorded either finish first (and be
@@ -364,6 +367,7 @@ export const setPersonalization = (userId: string, enabled: boolean) =>
     if (!enabled) {
       await client.query("DELETE FROM user_actions WHERE user_id = $1", [userId]);
       await client.query("DELETE FROM user_analytics WHERE user_id = $1", [userId]);
+      await client.query("DELETE FROM ai_customer_memory WHERE user_id = $1", [userId]);
     }
   });
 
