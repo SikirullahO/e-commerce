@@ -1,0 +1,12 @@
+{
+  "name": "@e-commerce/agent-service",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "dev": "node ../../scripts/build-service.mjs agent-service --watch",
+    "build": "node ../../scripts/build-service.mjs agent-service",
+    "start": "cd ../.. && node --enable-source-maps apps/agent-service/dist/main.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "jest -c jest.config.cjs"
+  }
+}

@@ -20,6 +20,7 @@ const authServiceUrl = process.env.AUTH_SERVICE_URL || "http://localhost:6001";
 const productServiceUrl =
   process.env.PRODUCT_SERVICE_URL || "http://localhost:6002";
 const orderServiceUrl = process.env.ORDER_SERVICE_URL || "http://localhost:6003";
+const agentServiceUrl = process.env.AGENT_SERVICE_URL || "http://localhost:6004";
 
 app.use(
   cors({
@@ -110,6 +111,7 @@ const proxyTo = (serviceName: string, target: string) =>
 
 app.use("/product", proxyTo("product-service", productServiceUrl));
 app.use("/order", proxyTo("order-service", orderServiceUrl));
+app.use("/agent", proxyTo("agent-service", agentServiceUrl));
 app.use("/", proxyTo("auth-service", authServiceUrl));
 
 const port = process.env.PORT || 8081;
