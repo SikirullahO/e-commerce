@@ -119,6 +119,9 @@ export const updateSellerOrderStatus = async (
 
     const result = await advanceShopOrder(req.params.shopOrderId, shopId, status);
     if (result === "not_found") throw new NotFoundError("Order not found.");
+    if (result === "cancellation_pending") {
+      throw new ConflictError("The buyer asked to cancel this order. Answer the request in Requests first.");
+    }
     if (result === "invalid_transition") {
       throw new ConflictError(`This order cannot be marked as ${status.replace(/_/g, " ")} now.`);
     }

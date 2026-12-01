@@ -25,6 +25,11 @@ const amountSetting = (name: string, currency: string) => {
   }
 };
 
+/** Days after delivery a buyer can ask for a return (or take a problem to Ebuy). */
+const returnWindowDays = integerSetting("RETURN_WINDOW_DAYS", 7, 0, 60);
+/** Days after a seller declines a request during which the buyer can take it to Ebuy. */
+const escalationDays = integerSetting("CASE_ESCALATION_DAYS", 7, 1, 60);
+
 export const orderConfig = {
   /** Platform commission on goods, in basis points (100 = 1%). */
   commissionBps: integerSetting("PLATFORM_COMMISSION_BPS", 0, 0, 10_000),
@@ -32,6 +37,17 @@ export const orderConfig = {
   shippingPerShopMinor: amountSetting("SHIPPING_FLAT_FEE_PER_SHOP", DEFAULT_CURRENCY),
   /** Minutes stock stays reserved for an unpaid online order. */
   reservationMinutes: integerSetting("ORDER_RESERVATION_MINUTES", 30, 5, 24 * 60),
-  /** Days after delivery before a seller's held share is due (time for the buyer to report a problem). */
-  payoutHoldDays: integerSetting("PAYOUT_HOLD_DAYS", 3, 0, 60),
+  /**
+   * Days after delivery before a seller's held share is due. Never shorter
+   * than the return and escalation windows, so money is not paid out while a
+   * buyer can still ask for some of it back.
+   */
+  payoutHoldDays: Math.max(integerSetting("PAYOUT_HOLD_DAYS", 3, 0, 60), returnWindowDays, escalationDays),
+  /** Rules for cancellation requests, returns and disputes. */
+  casePolicy: {
+    returnWindowDays,
+    /** Days a seller has to answer a request before the buyer can take it to Ebuy. */
+    answerDays: integerSetting("CASE_ANSWER_DAYS", 3, 1, 30),
+    escalationDays,
+  },
 };

@@ -11,6 +11,7 @@ export const ADMIN_PERMISSIONS: readonly AdminPermission[] = [
   "manage_categories",
   "manage_payouts",
   "moderate_chats",
+  "manage_disputes",
   "view_audit_log",
   "manage_admins",
 ];

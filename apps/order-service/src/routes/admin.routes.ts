@@ -14,6 +14,15 @@ import {
   adminOwedShopOrders,
   adminRecordPayout,
 } from "../controllers/payout.controller";
+import {
+  adminDisputes,
+  adminOwedOrderRefunds,
+  adminRecordOrderRefund,
+  adminResolveDispute,
+  caseThreadHandlers,
+} from "../controllers/case.controller";
+
+const adminThread = caseThreadHandlers("admin");
 
 const router: Router = express.Router();
 
@@ -28,5 +37,11 @@ router.get("/admin/payouts/owed", requirePermission("manage_payouts"), adminOwed
 router.get("/admin/payouts/owed/:sellerId", requirePermission("manage_payouts"), adminOwedShopOrders);
 router.get("/admin/payouts", requirePermission("manage_payouts"), adminListPayouts);
 router.post("/admin/payouts", requirePermission("manage_payouts"), adminRecordPayout);
+router.get("/admin/disputes", requirePermission("manage_disputes"), adminDisputes);
+router.get("/admin/disputes/:caseId", requirePermission("manage_disputes"), adminThread.get);
+router.post("/admin/disputes/:caseId/messages", requirePermission("manage_disputes"), adminThread.message);
+router.post("/admin/disputes/:caseId/resolve", requirePermission("manage_disputes"), adminResolveDispute);
+router.get("/admin/order-refunds", requirePermission("manage_refunds"), adminOwedOrderRefunds);
+router.post("/admin/order-refunds/:id", requirePermission("manage_refunds"), adminRecordOrderRefund);
 
 export default router;
