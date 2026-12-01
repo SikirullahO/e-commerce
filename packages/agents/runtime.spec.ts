@@ -9,6 +9,7 @@ import {
   runAgent,
   SessionNotFoundError,
   ToolDecision,
+  toPlainText,
 } from "./runtime";
 import { s } from "./schema";
 import { scriptedModel, toolCall } from "./scripted-model";
@@ -520,5 +521,13 @@ describe("context limits and memory", () => {
     expect(state.toolCalls[0].decision).toBe("executed");
     // But never for admins.
     expect(() => new ToolRegistry().register({ ...remember, name: "admin_note", roles: ["admin"] })).toThrow(/cannot be for admins/);
+  });
+});
+
+describe("toPlainText", () => {
+  it("removes Markdown the chat windows would show as symbols", () => {
+    expect(toPlainText("### Hats\n- **Red Hat**\n  * Price: `₦4,500`\n* __Blue Cap__")).toBe("Hats\n- Red Hat\n  - Price: ₦4,500\n- Blue Cap");
+    // Prices and ordinary text are left alone.
+    expect(toPlainText("2 x 3 = 6, size 42 * 2")).toBe("2 x 3 = 6, size 42 * 2");
   });
 });

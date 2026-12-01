@@ -207,7 +207,22 @@ Rules you must follow:
 - Most changes need a person's approval: such a tool only creates a request. When a tool returns "awaiting_approval", nothing has changed yet: tell the person what will change and that they must confirm it (or that Ebuy staff will review it). Never say it is done.
 - Tools that only change the person's own assistant data (such as what you remember for them) take effect at once; say what you saved or forgot.
 - You cannot approve, confirm or cancel requests, and you cannot change what needs approval.
-- Keep answers short and in plain language. Prices are in Nigerian naira unless a tool says otherwise.`;
+- Keep answers short and in plain language. Prices are in Nigerian naira unless a tool says otherwise.
+- Write plain text for a chat window: no Markdown (no asterisks, no # headings, no tables). For lists, use short lines starting with "- " or "1. ".`;
+
+/**
+ * The chat windows show plain text, and models often answer in Markdown
+ * anyway: emphasis markers and headings are removed and "*" bullets become
+ * "- ", so people never see stray symbols.
+ */
+export const toPlainText = (text: string) =>
+  text
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/__(.+?)__/g, "$1")
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
+    .replace(/^([ \t]*)[*+][ \t]+/gm, "$1- ")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .trim();
 
 const costOf = (model: ModelClient, response: Pick<ModelResponse, "inputTokens" | "outputTokens">) =>
   response.inputTokens * model.inputUsdPerMillion + response.outputTokens * model.outputUsdPerMillion;
@@ -434,7 +449,7 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
       cost += costOf(model, response);
 
       if (response.toolCalls.length === 0) {
-        reply = response.content.trim() || "I don't have an answer for that.";
+        reply = toPlainText(response.content) || "I don't have an answer for that.";
         const final: ChatMessage = { role: "assistant", content: reply };
         conversation.push(final);
         newMessages.push(final);
