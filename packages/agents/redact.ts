@@ -23,14 +23,20 @@ const passesLuhn = (digits: string) => {
 
 const RULES: { kind: RedactionKind; pattern: RegExp; replace: (match: string, ...groups: string[]) => string | null }[] = [
   {
-    // 13–19 digits, optionally in groups separated by spaces or dashes.
+    // 13–19 digits, optionally in groups separated by spaces or dashes. Not
+    // after "+" (international phone numbers), and 13 digits only for Visa
+    // (a 13-digit 234… number is a Nigerian phone number).
     kind: "card_number",
-    pattern: /\b\d(?:[ -]?\d){12,18}\b/g,
-    replace: (match) => (passesLuhn(match.replace(/\D/g, "")) ? "[card number removed]" : null),
+    pattern: /(?<![+\d])\b\d(?:[ -]?\d){12,18}\b/g,
+    replace: (match) => {
+      const digits = match.replace(/\D/g, "");
+      if (digits.length < 15 && !digits.startsWith("4")) return null;
+      return passesLuhn(digits) ? "[card number removed]" : null;
+    },
   },
   {
     kind: "card_code",
-    pattern: /\b(cvv2?|cvc2?|security code)(\s*(?:is|:|=)?\s*)\d{3,4}\b/gi,
+    pattern: /\b(cvv2?|cvc2?|security code)(\s*(?:is\s*[:=]?|[:=])?\s*)\d{3,4}\b/gi,
     replace: (_match, label, separator) => `${label}${separator}[removed]`,
   },
   {
@@ -46,7 +52,7 @@ const RULES: { kind: RedactionKind; pattern: RegExp; replace: (match: string, ..
   },
   {
     kind: "password",
-    pattern: /\b(password|passcode|pin)(\s*(?:is|:|=)\s*)([^\s,;]+)/gi,
+    pattern: /\b(password|passcode|pin)(\s*(?:is\s*[:=]?|[:=])\s*)([^\s,;]+)/gi,
     replace: (_match, label, separator) => `${label}${separator}[removed]`,
   },
 ];
