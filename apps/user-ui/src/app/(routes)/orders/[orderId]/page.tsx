@@ -24,6 +24,7 @@ import OrderTimeline from "apps/user-ui/src/shared/modules/orders/order-timeline
 import ProductImage from "apps/user-ui/src/shared/components/product-image";
 import { colorName } from "apps/user-ui/src/utils/colors";
 import MessageSellerLink from "apps/user-ui/src/shared/modules/chat/message-seller-link";
+import OrderHelp, { useOrderCases } from "apps/user-ui/src/shared/modules/orders/order-help";
 
 const OrderDetails = () => {
   const { orderId } = useParams<{ orderId: string }>();
@@ -47,6 +48,8 @@ const OrderDetails = () => {
     retry: (count, error) =>
       (error as { response?: { status?: number } }).response?.status !== 404 && count < 2,
   });
+
+  const cases = useOrderCases(orderId, Boolean(user && orderId));
 
   const pay = useMutation({
     mutationFn: () => startPayment(orderId),
@@ -243,6 +246,9 @@ const OrderDetails = () => {
                 </Link>
               )}
             </div>
+            {(o.status === "paid" || o.status === "confirmed") && cases.data && (
+              <OrderHelp order={o} shopOrder={shopOrder} cases={cases.data.cases} policy={cases.data.policy} />
+            )}
           </section>
         ))}
 
