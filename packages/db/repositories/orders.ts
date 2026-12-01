@@ -577,6 +577,13 @@ export const NEXT_STATUS: Partial<Record<ShopOrderStatus, ShopOrderStatus>> = {
 
 export type FulfilmentResult = "updated" | "not_found" | "invalid_transition" | "cancellation_pending";
 
+/** A cancellation request waiting for the shop, or a dispute about one waiting for Ebuy. */
+const PENDING_CANCELLATION_SQL = (so: string) => `
+  SELECT 1 FROM order_cases oc WHERE oc.shop_order_id = ${so}.id
+    AND ((oc.kind = 'cancellation' AND oc.status = 'requested')
+         OR (oc.kind = 'dispute' AND oc.status = 'open' AND EXISTS (
+               SELECT 1 FROM order_cases src WHERE src.id = oc.escalated_from AND src.kind = 'cancellation')))`;
+
 /**
  * Moves a shop order one fulfilment step forward (processing -> packed ->
  * shipped -> out_for_delivery -> delivered). The transition is checked in the UPDATE itself, so concurrent
@@ -596,9 +603,9 @@ export const advanceShopOrder = async (
   const updated = await queryOne<{ id: string }>(
     `UPDATE shop_orders SET status = $3
      WHERE id = $1 AND shop_id = $2 AND status = $4
-       -- A buyer's cancellation request must be answered before the order moves on.
-       AND NOT EXISTS (SELECT 1 FROM order_cases oc WHERE oc.shop_order_id = shop_orders.id
-                       AND oc.kind = 'cancellation' AND oc.status = 'requested')
+       -- A buyer's cancellation request must be settled before the order moves
+       -- on: answered by the shop, or decided by Ebuy if it was escalated.
+       AND NOT EXISTS (${PENDING_CANCELLATION_SQL("shop_orders")})
      RETURNING id`,
     [shopOrderId, shopId, to, from],
     db,
@@ -606,8 +613,7 @@ export const advanceShopOrder = async (
   if (updated) return "updated";
 
   const exists = await queryOne<{ pending: boolean }>(
-    `SELECT EXISTS (SELECT 1 FROM order_cases oc WHERE oc.shop_order_id = so.id
-                    AND oc.kind = 'cancellation' AND oc.status = 'requested') AS pending
+    `SELECT EXISTS (${PENDING_CANCELLATION_SQL("so")}) AS pending
      FROM shop_orders so WHERE so.id = $1 AND so.shop_id = $2`,
     [shopOrderId, shopId],
     db,

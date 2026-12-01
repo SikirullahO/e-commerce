@@ -200,6 +200,67 @@ describe("disputes", () => {
     expect(escalated.status).toBe("escalated");
   });
 
+  it("keeps the order from shipping while an escalated cancellation waits for Ebuy", async () => {
+    const m = await setup();
+    const o = await m.order();
+    const request = caseId(await requestCancellation(m.buyer.id, o.shopOrderId, { reason: "changed_mind", details: "Please cancel" }));
+    await ago("order_cases", "created_at", request, POLICY.answerDays + 1);
+    const dispute = caseId(await openDispute(m.buyer.id, o.shopOrderId, { reason: "seller_not_responding", details: "No answer" }, POLICY));
+    expect(await m.step(o.shopOrderId, "packed")).toBe("cancellation_pending");
+
+    // A partial refund lets the order go ahead; it is not cancelled.
+    expect(await resolveDispute(admin, dispute, { outcome: "refund_buyer", refundMinor: 500000, note: "Partial goodwill refund" })).toBe(
+      "resolved",
+    );
+    const [so] = await query<{ status: string }>("SELECT status FROM shop_orders WHERE id = $1", [o.shopOrderId]);
+    expect(so.status).toBe("processing");
+    expect(await m.step(o.shopOrderId, "packed")).toBe("updated");
+    // A decided dispute cannot be opened again.
+    await m.step(o.shopOrderId, "shipped");
+    expect(await openDispute(m.buyer.id, o.shopOrderId, { reason: "not_received", details: "Still waiting" }, POLICY)).toMatchObject({
+      status: "not_eligible",
+    });
+  });
+
+  it("lets the buyer escalate a return the seller approved but never received", async () => {
+    const m = await setup();
+    const o = await m.order(true);
+    await m.deliver(o.shopOrderId);
+    const ret = caseId(
+      await requestReturn(m.buyer.id, o.shopOrderId, { reason: "damaged", details: "Broken", items: [{ orderItemId: o.itemId, quantity: 1 }] }, POLICY),
+    );
+    await respondToCase(m.shop.id, ret, { action: "approve" });
+    expect(await openDispute(m.buyer.id, o.shopOrderId, { reason: "seller_not_responding", details: "I sent it back" }, POLICY)).toMatchObject({
+      status: "not_eligible",
+    });
+    // updated_at is set by a trigger; skip it for this one change.
+    await query(`
+      BEGIN;
+      SET LOCAL session_replication_role = replica;
+      UPDATE order_cases SET updated_at = now() - interval '${POLICY.answerDays + 1} days' WHERE id = '${ret}';
+      COMMIT;
+    `);
+    caseId(await openDispute(m.buyer.id, o.shopOrderId, { reason: "seller_not_responding", details: "I sent it back a week ago" }, POLICY));
+  });
+
+  it("does not refund items twice after Ebuy refunded them in a dispute", async () => {
+    const m = await setup();
+    const o = await m.order(true);
+    await m.deliver(o.shopOrderId);
+    const ret = caseId(
+      await requestReturn(m.buyer.id, o.shopOrderId, { reason: "damaged", details: "Broken", items: [{ orderItemId: o.itemId, quantity: 2 }] }, POLICY),
+    );
+    await respondToCase(m.shop.id, ret, { action: "decline", response: "Looks fine to us" });
+    const dispute = caseId(await openDispute(m.buyer.id, o.shopOrderId, { reason: "request_declined", details: "It is broken" }, POLICY));
+    // Cash order: the refund is decided and counted, though Ebuy does not pay it.
+    expect(await resolveDispute(admin, dispute, { outcome: "refund_buyer", refundMinor: 2000000, note: "Photos show damage" })).toBe(
+      "resolved",
+    );
+    expect(
+      await requestReturn(m.buyer.id, o.shopOrderId, { reason: "damaged", details: "Broken", items: [{ orderItemId: o.itemId, quantity: 1 }] }, POLICY),
+    ).toMatchObject({ status: "not_eligible" });
+  });
+
   it("is not available for an order that has not been sent and has no request", async () => {
     const m = await setup();
     const o = await m.order();

@@ -39,7 +39,11 @@ export type Settlement =
 const settlementSql = (hold: string, narrow = "") => `
   SELECT so.id AS shop_order_id, so.shop_id, sh.seller_id, o.order_number, o.currency,
          o.payment_method, so.status, so.total_minor, so.commission_minor,
-         GREATEST(so.seller_payout_minor - refunded.minor, 0)::bigint AS seller_payout_minor,
+         -- Refunds reduce what is still to be paid; money already sent (by the
+         -- Paystack split or a recorded payout) is shown as sent, and the
+         -- refund is reclaimed separately.
+         CASE WHEN item.payout_id IS NOT NULL OR COALESCE(pay.by_split, false) THEN so.seller_payout_minor
+              ELSE GREATEST(so.seller_payout_minor - refunded.minor, 0)::bigint END AS seller_payout_minor,
          so.seller_payout_minor AS full_payout_minor, refunded.minor AS refunded_minor,
          so.created_at, delivered.at AS delivered_at,
          item.payout_id,

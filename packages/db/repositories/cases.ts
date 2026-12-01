@@ -66,8 +66,23 @@ export interface OrderCase {
   /** For online orders: the refund owed or made, if any. */
   refund: { amountMinor: number; refundedAt: Date | null } | null;
   createdAt: Date;
+  /** Last change (for an approved return: when it was approved). */
+  updatedAt: Date;
   closedAt: Date | null;
 }
+
+/**
+ * What a shop order has refunded so far through cases: completed returns,
+ * accepted cancellations and disputes decided for the buyer (online or cash),
+ * or the Ebuy refunds recorded for it, whichever is more. `so` is the
+ * shop_orders alias.
+ */
+const REFUNDED_SQL = (so: string) => `GREATEST(
+    COALESCE((SELECT sum(rc.refund_minor) FROM order_cases rc WHERE rc.shop_order_id = ${so}.id
+              AND ((rc.kind = 'return' AND rc.status = 'completed')
+                   OR (rc.kind = 'cancellation' AND rc.status = 'accepted')
+                   OR (rc.kind = 'dispute' AND rc.status = 'resolved' AND rc.outcome = 'refund_buyer'))), 0),
+    COALESCE((SELECT sum(rr.amount_minor) FROM order_refunds rr WHERE rr.shop_order_id = ${so}.id), 0))`;
 
 const CASE_SELECT = `
   SELECT c.id, c.shop_order_id AS "shopOrderId", c.order_id AS "orderId", o.order_number AS "orderNumber",
@@ -83,7 +98,7 @@ const CASE_SELECT = `
          c.outcome, c.outcome_note AS "outcomeNote",
          (SELECT json_build_object('amountMinor', r.amount_minor, 'refundedAt', r.refunded_at)
           FROM order_refunds r WHERE r.case_id = c.id) AS refund,
-         c.created_at AS "createdAt", c.closed_at AS "closedAt"
+         c.created_at AS "createdAt", c.updated_at AS "updatedAt", c.closed_at AS "closedAt"
   FROM order_cases c
   JOIN orders o ON o.id = c.order_id
   JOIN shops sh ON sh.id = c.shop_id
@@ -115,6 +130,8 @@ interface ShopOrderState {
   subtotalMinor: number;
   discountMinor: number;
   totalMinor: number;
+  /** The shop order's total less everything refunded so far. */
+  leftMinor: number;
   deliveredAt: Date | null;
 }
 
@@ -123,6 +140,7 @@ const lockBuyerShopOrder = (client: PoolClient, shopOrderId: string, userId: str
     `SELECT so.id, so.order_id AS "orderId", so.shop_id AS "shopId", so.status,
             o.status AS "orderStatus", o.payment_method AS "paymentMethod", o.currency,
             so.subtotal_minor AS "subtotalMinor", so.discount_minor AS "discountMinor", so.total_minor AS "totalMinor",
+            (so.total_minor - ${REFUNDED_SQL("so")})::bigint AS "leftMinor",
             (SELECT max(e.created_at) FROM shop_order_status_events e
              WHERE e.shop_order_id = so.id AND e.status = 'delivered') AS "deliveredAt"
      FROM shop_orders so JOIN orders o ON o.id = so.order_id
@@ -186,6 +204,14 @@ const insertCase = async (
   }
 };
 
+/** Ebuy has already decided a dispute on this shop order. */
+const hasDecidedDispute = async (client: PoolClient, shopOrderId: string) =>
+  (await queryOne(
+    `SELECT 1 FROM order_cases WHERE shop_order_id = $1 AND kind = 'dispute' AND status = 'resolved'`,
+    [shopOrderId],
+    client,
+  )) !== null;
+
 const hasOpenCase = async (client: PoolClient, shopOrderId: string) =>
   (await queryOne(
     `SELECT 1 FROM order_cases WHERE shop_order_id = $1 AND status IN ('requested', 'approved', 'open')`,
@@ -240,6 +266,9 @@ export const requestReturn = (
       return { status: "not_eligible", why: `Returns close ${policy.returnWindowDays} days after delivery.` };
     }
     if (await hasOpenCase(client, so.id)) return { status: "case_open" };
+    if (await hasDecidedDispute(client, so.id)) {
+      return { status: "not_eligible", why: "Ebuy has already decided on this order. Contact Ebuy support for anything else." };
+    }
 
     // How many of each item can still be returned (bought less already returned).
     const available = await query<{ id: string; unitPriceMinor: number; left: number }>(
@@ -264,9 +293,14 @@ export const requestReturn = (
       goodsMinor += line.unitPriceMinor * item.quantity;
     }
     if (goodsMinor === 0) return { status: "invalid_items" };
-    // The order's discount is shared across its goods in proportion.
-    const refundMinor =
-      so.subtotalMinor > 0 ? Math.floor((goodsMinor * (so.subtotalMinor - so.discountMinor)) / so.subtotalMinor) : 0;
+    // The order's discount is shared across its goods in proportion (exact
+    // integer maths), and nothing beyond what is left of the order is refunded.
+    const share =
+      so.subtotalMinor > 0
+        ? Number((BigInt(goodsMinor) * BigInt(so.subtotalMinor - so.discountMinor)) / BigInt(so.subtotalMinor))
+        : 0;
+    const refundMinor = Math.min(share, so.leftMinor);
+    if (refundMinor <= 0) return { status: "not_eligible", why: "This order has already been refunded in full." };
 
     return insertCase(client, {
       shopOrder: so,
@@ -297,9 +331,19 @@ export const openDispute = (
     if (so.orderStatus !== "paid" && so.orderStatus !== "confirmed") {
       return { status: "not_eligible", why: "Only placed orders can be disputed." };
     }
+    if (await hasDecidedDispute(client, so.id)) {
+      return { status: "not_eligible", why: "Ebuy has already decided on this order. Contact Ebuy support for anything else." };
+    }
 
-    const latest = await queryOne<{ id: string; status: CaseStatus; kind: CaseKind; createdAt: Date; closedAt: Date | null }>(
-      `SELECT id, status, kind, created_at AS "createdAt", closed_at AS "closedAt" FROM order_cases
+    const latest = await queryOne<{
+      id: string;
+      status: CaseStatus;
+      kind: CaseKind;
+      createdAt: Date;
+      updatedAt: Date;
+      closedAt: Date | null;
+    }>(
+      `SELECT id, status, kind, created_at AS "createdAt", updated_at AS "updatedAt", closed_at AS "closedAt" FROM order_cases
        WHERE shop_order_id = $1 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
       [so.id],
       client,
@@ -307,9 +351,11 @@ export const openDispute = (
 
     let escalatedFrom: string | null = null;
     if (latest && OPEN_STATUSES.includes(latest.status)) {
-      // An unanswered request can be taken to Ebuy once the seller's time is up.
+      // A request the seller has not answered, or a return they approved but
+      // never confirmed receiving, can be taken to Ebuy once their time is up.
       if (latest.kind === "dispute") return { status: "case_open" };
-      if (latest.status !== "requested" || withinDays(latest.createdAt, policy.answerDays)) {
+      const waitingSince = latest.status === "approved" ? latest.updatedAt : latest.createdAt;
+      if (withinDays(waitingSince, policy.answerDays)) {
         return {
           status: "not_eligible",
           why: `The shop has ${policy.answerDays} days to answer your request before Ebuy can step in.`,
@@ -320,6 +366,7 @@ export const openDispute = (
     } else if (latest && latest.status === "declined" && withinDays(latest.closedAt, policy.escalationDays)) {
       escalatedFrom = latest.id;
     } else {
+      if (so.status === "cancelled") return { status: "not_eligible", why: "This order was cancelled." };
       const sent = ["shipped", "out_for_delivery"].includes(so.status);
       const recentlyDelivered = so.status === "delivered" && withinDays(so.deliveredAt, policy.returnWindowDays);
       if (!sent && !recentlyDelivered) {
@@ -567,8 +614,7 @@ export const resolveDispute = (
     const dispute = await queryOne<{ status: CaseStatus; shopOrderId: string; escalatedKind: CaseKind | null; leftMinor: number; orderNumber: string }>(
       `SELECT c.status, c.shop_order_id AS "shopOrderId",
               (SELECT e.kind FROM order_cases e WHERE e.id = c.escalated_from) AS "escalatedKind",
-              (so.total_minor - COALESCE((SELECT sum(r.amount_minor) FROM order_refunds r WHERE r.shop_order_id = so.id), 0))::bigint
-                AS "leftMinor",
+              (so.total_minor - ${REFUNDED_SQL("so")})::bigint AS "leftMinor",
               o.order_number AS "orderNumber"
        FROM order_cases c JOIN shop_orders so ON so.id = c.shop_order_id JOIN orders o ON o.id = c.order_id
        WHERE c.id = $1 AND c.kind = 'dispute' FOR UPDATE OF c, so`,
@@ -580,16 +626,19 @@ export const resolveDispute = (
     const refundMinor = decision.outcome === "refund_buyer" ? decision.refundMinor : null;
     if (refundMinor !== null && (refundMinor <= 0 || refundMinor > dispute.leftMinor)) return "too_much";
 
+    // Refunding everything that is left of an unsent order the buyer asked to
+    // cancel cancels it (before the case closes, so the case notifications are
+    // the ones sent). A partial refund leaves the order to go ahead.
+    if (refundMinor !== null && refundMinor === dispute.leftMinor && dispute.escalatedKind === "cancellation") {
+      await cancelUnsentShopOrder(client, dispute.shopOrderId);
+    }
     await client.query(
       `UPDATE order_cases SET status = 'resolved', closed_at = now(), outcome = $2, outcome_note = $3,
          resolved_by = $4, refund_minor = $5
        WHERE id = $1`,
       [caseId, decision.outcome, decision.note, actor.id, refundMinor],
     );
-    if (refundMinor !== null) {
-      if (dispute.escalatedKind === "cancellation") await cancelUnsentShopOrder(client, dispute.shopOrderId);
-      await createRefundIfOnline(client, caseId, dispute.shopOrderId, refundMinor);
-    }
+    if (refundMinor !== null) await createRefundIfOnline(client, caseId, dispute.shopOrderId, refundMinor);
     await recordAuditEvent(client, actor, {
       action: "dispute.resolved",
       targetType: "order_case",
