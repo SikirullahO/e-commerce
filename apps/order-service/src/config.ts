@@ -1,4 +1,5 @@
 import { DEFAULT_CURRENCY, toMinorUnits } from "@packages/utils/money";
+import { activeProviderId } from "@packages/payments";
 
 /**
  * Order settings from the environment. Invalid values stop the service at
@@ -31,6 +32,8 @@ const returnWindowDays = integerSetting("RETURN_WINDOW_DAYS", 7, 0, 60);
 const escalationDays = integerSetting("CASE_ESCALATION_DAYS", 7, 1, 60);
 
 export const orderConfig = {
+  /** The provider new online payments go through (PAYMENT_PROVIDER, default Paystack). */
+  paymentProvider: activeProviderId(),
   /** Platform commission on goods, in basis points (100 = 1%). */
   commissionBps: integerSetting("PLATFORM_COMMISSION_BPS", 0, 0, 10_000),
   /** Flat shipping fee charged per shop in an order, in minor units. */

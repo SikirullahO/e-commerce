@@ -12,17 +12,9 @@ import {
   PayoutAccount,
   savePayoutAccount,
 } from "@packages/db/repositories/payout-accounts";
-import {
-  Bank,
-  createSubaccount,
-  listBanks,
-  PaystackError,
-  resolveAccount,
-  updateSubaccount,
-} from "@packages/payments/paystack";
+import { activeProviderId, Bank, getPayoutProvider, PaymentProviderError, PayoutProvider } from "@packages/payments";
 import { parsePayoutAccountInput, platformPercentage } from "../utils/payout.validation";
 
-const BANKS_CACHE_KEY = "paystack:banks:ng";
 const BANKS_CACHE_SECONDS = 24 * 60 * 60;
 const SETUP_LOCK_SECONDS = 60;
 /** Deletes the lock only if it still holds this request's token. */
@@ -30,26 +22,26 @@ const RELEASE_LOCK_SCRIPT = `
   if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) end
   return 0`;
 
-/**
- * Paystack's test bank. Test-mode keys can verify account 0000000000 at this
- * bank, so it is offered only when a test key is configured.
- */
-const TEST_BANK: Bank = { name: "Paystack Test Bank (test mode)", code: "001" };
-const isTestMode = () => (process.env.PAYSTACK_SECRET_KEY ?? "").startsWith("sk_test_");
+/** The provider sellers are paid through (PAYMENT_PROVIDER, or Paystack); checked at startup. */
+const PROVIDER_ID = activeProviderId();
+const payoutProvider = () => getPayoutProvider(PROVIDER_ID);
 
-const loadBanks = async (): Promise<Bank[]> => {
-  const cached = await redis.get(BANKS_CACHE_KEY);
+const loadBanks = async (provider: PayoutProvider): Promise<Bank[]> => {
+  const cacheKey = `payout-banks:${provider.id}:ng`;
+  const cached = await redis.get(cacheKey);
   if (cached) return JSON.parse(cached) as Bank[];
-  const banks = await listBanks();
-  // An empty list means Paystack had a problem; do not keep it for a day.
-  if (banks.length === 0) throw new PaystackError("Paystack returned no banks");
-  await redis.set(BANKS_CACHE_KEY, JSON.stringify(banks), "EX", BANKS_CACHE_SECONDS);
+  const banks = await provider.listBanks();
+  // An empty list means the provider had a problem; do not keep it for a day.
+  if (banks.length === 0) throw new PaymentProviderError("The provider returned no banks", provider.id);
+  await redis.set(cacheKey, JSON.stringify(banks), "EX", BANKS_CACHE_SECONDS);
   return banks;
 };
 
-const availableBanks = async (): Promise<Bank[]> => {
-  const banks = await loadBanks();
-  return isTestMode() ? [TEST_BANK, ...banks.filter((bank) => bank.code !== TEST_BANK.code)] : banks;
+/** The provider's banks, with its test bank first when test credentials are configured. */
+const availableBanks = async (provider: PayoutProvider): Promise<Bank[]> => {
+  const banks = await loadBanks(provider);
+  const test = provider.isTestMode() ? provider.testBank : null;
+  return test ? [test, ...banks.filter((bank) => bank.code !== test.code)] : banks;
 };
 
 /** What the seller UI may show: never the full account number. */
@@ -59,17 +51,18 @@ const toApiPayoutAccount = (account: PayoutAccount | null) =>
     bankName: account.bankName,
     accountName: account.accountName,
     accountNumberLast4: account.accountNumberLast4,
-    connected: account.paystackSubaccountCode !== null,
+    // Connected to the provider payments currently go through.
+    connected: account.providerAccountCode !== null && account.provider === PROVIDER_ID,
     updatedAt: account.updatedAt,
   };
 
 // banks a seller can be paid into
 export const getPayoutBanks = async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    res.status(200).json({ success: true, banks: await availableBanks() });
+    res.status(200).json({ success: true, banks: await availableBanks(payoutProvider()) });
   } catch (error) {
-    if (error instanceof PaystackError) {
-      console.error("Paystack bank list failed:", error.message);
+    if (error instanceof PaymentProviderError) {
+      console.error(`Bank list from ${error.provider} failed:`, error.message);
       return next(new ServiceUnavailableError("The bank list could not be loaded. Please try again."));
     }
     next(error);
@@ -89,11 +82,11 @@ export const getPayoutAccount = async (req: Request, res: Response, next: NextFu
 };
 
 /**
- * Verifies the seller's bank account with Paystack, saves it, and creates (or
- * updates) the Paystack subaccount their share of each payment settles into.
- * If the account is verified but Paystack will not create the subaccount, the
- * account is still saved and reported as not connected, so the seller can
- * finish signing up and try connecting again later.
+ * Verifies the seller's bank account with the payment provider, saves it, and
+ * creates (or updates) the settlement account their share of each payment is
+ * sent to. If the account is verified but the provider will not set up the
+ * settlement account, the account is still saved and reported as not
+ * connected, so the seller can finish signing up and try again later.
  */
 export const savePayoutAccountDetails = async (
   req: Request,
@@ -110,8 +103,10 @@ export const savePayoutAccountDetails = async (
   try {
     if (!seller.shop) throw new ValidationError("Create your shop before adding a bank account.");
     const { bankCode, accountNumber } = parsePayoutAccountInput(req.body);
+    const provider = payoutProvider();
+    const providerName = provider.id === "paystack" ? "Paystack" : provider.id;
 
-    const bank = (await availableBanks()).find((item) => item.code === bankCode);
+    const bank = (await availableBanks(provider)).find((item) => item.code === bankCode);
     if (!bank) throw new ValidationError("Choose your bank from the list.");
 
     locked = (await redis.set(lockKey, lockToken, "EX", SETUP_LOCK_SECONDS, "NX")) === "OK";
@@ -119,13 +114,13 @@ export const savePayoutAccountDetails = async (
 
     let accountName: string;
     try {
-      ({ accountName } = await resolveAccount(accountNumber, bank.code));
+      ({ accountName } = await provider.resolveAccount(accountNumber, bank.code));
     } catch (error) {
-      if (error instanceof PaystackError && error.status !== undefined && error.status < 500) {
+      if (error instanceof PaymentProviderError && error.status !== undefined && error.status < 500) {
         throw new ValidationError("This account number could not be found at the bank you chose.");
       }
-      if (error instanceof PaystackError) {
-        console.error("Paystack account lookup failed:", error.message);
+      if (error instanceof PaymentProviderError) {
+        console.error(`${providerName} account lookup failed:`, error.message);
         throw new ServiceUnavailableError("Your bank account could not be checked. Please try again.");
       }
       throw error;
@@ -142,49 +137,47 @@ export const savePayoutAccountDetails = async (
       bankName: bank.name,
       accountName,
       accountNumberLast4: accountNumber.slice(-4),
+      provider: provider.id,
     };
-    const subaccountInput = {
+    const settlementInput = {
       businessName: seller.shop.name,
       bankCode: bank.code,
       accountNumber,
-      percentageCharge: platformPercentage(process.env.PLATFORM_COMMISSION_BPS),
+      platformPercentage: platformPercentage(process.env.PLATFORM_COMMISSION_BPS),
     };
     const existing = await findPayoutAccount(seller.id);
+    // A settlement account at another provider cannot be reused here.
+    const existingCode = existing?.provider === provider.id ? existing.providerAccountCode : null;
 
     let saved: PayoutAccount;
     let connectError: string | null = null;
-    if (existing?.paystackSubaccountCode) {
-      // Switch Paystack first: saving the new details before that would show
-      // a bank that payouts do not go to.
+    if (existingCode) {
+      // Switch the provider first: saving the new details before that would
+      // show a bank that payouts do not go to.
       try {
-        await updateSubaccount(existing.paystackSubaccountCode, subaccountInput);
+        await provider.saveSettlementAccount(settlementInput, existingCode);
       } catch (error) {
-        if (!(error instanceof PaystackError)) throw error;
-        console.error(`Paystack subaccount update failed for seller ${seller.id}:`, error.message);
+        if (!(error instanceof PaymentProviderError)) throw error;
+        console.error(`${providerName} settlement account update failed for seller ${seller.id}:`, error.message);
         throw new ServiceUnavailableError(
-          "Paystack could not switch your payouts to this account, so your current account is still used. Please try again.",
+          `${providerName} could not switch your payouts to this account, so your current account is still used. Please try again.`,
         );
       }
-      saved = await savePayoutAccount({
-        ...details,
-        paystackSubaccountCode: existing.paystackSubaccountCode,
-      });
+      saved = await savePayoutAccount({ ...details, providerAccountCode: existingCode });
     } else {
       // Save the verified account first, so a failed save can never leave a
-      // Paystack subaccount that is not recorded here.
-      saved = await savePayoutAccount({ ...details, paystackSubaccountCode: null });
+      // settlement account at the provider that is not recorded here.
+      saved = await savePayoutAccount({ ...details, providerAccountCode: null });
       let created: string | null = null;
       try {
-        ({ subaccountCode: created } = await createSubaccount(subaccountInput));
-        saved = await savePayoutAccount({ ...details, paystackSubaccountCode: created });
+        created = await provider.saveSettlementAccount(settlementInput, null);
+        saved = await savePayoutAccount({ ...details, providerAccountCode: created });
       } catch (error) {
         if (created) {
-          console.error(
-            `Paystack subaccount ${created} was created for seller ${seller.id} but could not be saved.`,
-          );
+          console.error(`${providerName} account ${created} was created for seller ${seller.id} but could not be saved.`);
         }
-        if (!(error instanceof PaystackError)) throw error;
-        console.error(`Paystack subaccount setup failed for seller ${seller.id}:`, error.message);
+        if (!(error instanceof PaymentProviderError)) throw error;
+        console.error(`${providerName} settlement account setup failed for seller ${seller.id}:`, error.message);
         connectError = error.message;
       }
     }
@@ -193,7 +186,7 @@ export const savePayoutAccountDetails = async (
       success: true,
       account: toApiPayoutAccount(saved),
       message: connectError
-        ? `Your account was verified, but Paystack has not connected it yet (${connectError}). You can try again from the Payments page in your dashboard.`
+        ? `Your account was verified, but ${providerName} has not connected it yet (${connectError}). You can try again from the Payments page in your dashboard.`
         : "Your bank account is connected.",
     });
   } catch (error) {
