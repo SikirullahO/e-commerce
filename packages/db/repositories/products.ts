@@ -465,6 +465,19 @@ export const getBrowseFacets = async (currency: string, db?: Queryable): Promise
   return row ?? { colors: [], sizes: [], maxPriceMinor: 0 };
 };
 
+/** Live products by id, in the order given (for ranked lists such as recommendations). */
+export const findLiveProductsByIds = (ids: string[], db?: Queryable) =>
+  ids.length === 0
+    ? Promise.resolve([] as ProductWithShop[])
+    : query<ProductWithShop>(
+        `${PRODUCT_SELECT}, ${SHOP_SUMMARY}
+         FROM products p JOIN shops s ON s.id = p.shop_id
+         WHERE p.id = ANY ($1::uuid[]) AND ${LIVE}
+         ORDER BY array_position($1::uuid[], p.id)`,
+        [ids],
+        db,
+      );
+
 export const findLiveProductBySlug = (slug: string, db?: Queryable) =>
   queryOne<ProductWithShop>(
     `${PRODUCT_SELECT}, ${SHOP_SUMMARY}
