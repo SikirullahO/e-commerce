@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AxiosError } from "axios";
 import { Bell, CheckCircle2, Landmark, Loader2, Save, Trash2, TriangleAlert } from "lucide-react";
 import axiosInstance from "apps/seller-ui/src/utils/axiosInstance";
+import AssistantMemoryPanel from "apps/seller-ui/src/shared/components/assistant/memory-panel";
 import {
   closeOwnShop,
   fetchOwnShop,
@@ -255,6 +256,7 @@ const SettingsPage = () => {
         ) : (
           <>
             <LowStockForm shop={shop.data} />
+            <AssistantMemoryPanel />
             <DangerZone shop={shop.data} />
           </>
         )}

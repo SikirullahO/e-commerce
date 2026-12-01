@@ -11,6 +11,7 @@ export interface AssistantMessage {
 export interface PendingApproval {
   id: string;
   summary: string;
+  changes?: { field: string; from: unknown; to: unknown }[];
   approver: "actor" | "admin";
   expiresAt: string;
 }
