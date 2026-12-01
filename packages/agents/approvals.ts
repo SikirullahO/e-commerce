@@ -3,7 +3,9 @@ import { withTransaction } from "@packages/db";
 import { findSellerWithShopById, findUserById } from "@packages/db/repositories/accounts";
 import { findActiveAdminById } from "@packages/db/repositories/admins";
 import {
+  ApprovalPolicy,
   ApprovalRequest,
+  cancelApprovalRequestBySystem,
   completeApprovalRequest,
   createApprovalRequest,
   Decider,
@@ -52,7 +54,7 @@ export const canonicalJson = (value: unknown): string => {
   return JSON.stringify(value ?? null);
 };
 
-/** Binds a request to exactly what was reviewed. */
+/** Binds a request to exactly what was reviewed, and to who must approve it. */
 export const approvalHash = (binding: {
   action: string;
   actorType: string;
@@ -61,6 +63,8 @@ export const approvalHash = (binding: {
   resourceId: string;
   params: unknown;
   expected: unknown;
+  approver: "actor" | "admin";
+  reviewPermission: string | null;
 }) => createHash("sha256").update(canonicalJson(binding)).digest("hex");
 
 const hashOf = (request: ApprovalRequest) =>
@@ -72,7 +76,18 @@ const hashOf = (request: ApprovalRequest) =>
     resourceId: request.resourceId,
     params: request.params,
     expected: request.expected,
+    approver: request.approver,
+    reviewPermission: request.reviewPermission,
   });
+
+/** Who must approve, under the policy as it is now. */
+const approverUnder = (policy: ApprovalPolicy, amountMinor: number | null | undefined) => {
+  const overLimit = policy.reviewAboveMinor !== null && amountMinor != null && amountMinor > policy.reviewAboveMinor;
+  return {
+    approver: (policy.mode === "review" || overLimit ? "admin" : "actor") as "actor" | "admin",
+    overLimit,
+  };
+};
 
 /** The requester as they are now: deleted, suspended or demoted accounts lose their requests. */
 const loadActor = async (request: ApprovalRequest): Promise<AgentActor | null> => {
@@ -96,7 +111,7 @@ const REFUSED_BY_POLICY = "The assistant can't do this. You can do it yourself f
 
 export type ApprovalDecisionResult =
   | { ok: true; request: ApprovalRequest }
-  | { ok: false; code: "not_found" | "forbidden" | "expired"; message: string; request?: ApprovalRequest };
+  | { ok: false; code: "not_found" | "forbidden" | "expired" | "conflict"; message: string; request?: ApprovalRequest };
 
 export const createApprovalService = (registry: ToolRegistry) => {
   const writeTool = (name: string): WriteTool | null => {
@@ -112,10 +127,17 @@ export const createApprovalService = (registry: ToolRegistry) => {
       throw new ActionRefusedError(REFUSED_BY_POLICY);
     }
     const prepared = await tool.prepare(input, { actor, signal });
+    // The runtime gave up (and told the model so): make no request.
+    if (signal.aborted) throw new Error("timed out before the request was made");
+    if (
+      prepared.resource.type.length < 1 || prepared.resource.type.length > 40 ||
+      prepared.resource.id.length < 1 || prepared.resource.id.length > 100
+    ) {
+      throw new Error(`${tool.name} prepared a resource the approval record cannot hold`);
+    }
     const ref = actorRef(actor);
-    const overLimit =
-      policy.reviewAboveMinor !== null && prepared.amountMinor != null && prepared.amountMinor > policy.reviewAboveMinor;
-    const approver = policy.mode === "review" || overLimit ? "admin" : "actor";
+    const { approver, overLimit } = approverUnder(policy, prepared.amountMinor);
+    const reviewPermission = approver === "admin" ? policy.reviewPermission : null;
     const params = storable(input as Record<string, unknown>);
     const expected = storable(prepared.expected);
     const { request, reused } = await createApprovalRequest({
@@ -134,6 +156,8 @@ export const createApprovalService = (registry: ToolRegistry) => {
         resourceId: prepared.resource.id,
         params,
         expected,
+        approver,
+        reviewPermission,
       }),
       expected,
       summary: prepared.summary,
@@ -151,9 +175,14 @@ export const createApprovalService = (registry: ToolRegistry) => {
       risk: prepared.risk,
       amountMinor: prepared.amountMinor ?? null,
       approver,
-      reviewPermission: approver === "admin" ? policy.reviewPermission : null,
+      reviewPermission,
       expiresMinutes: policy.expiresMinutes,
     });
+    if (signal.aborted && !reused) {
+      // Gave up while the request was being saved: take it back.
+      await cancelApprovalRequestBySystem(request.id, "The assistant stopped before it could tell you about this request.");
+      throw new Error("timed out while the request was made");
+    }
     return { id: request.id, summary: request.summary, approver: request.approver, expiresAt: request.expiresAt, reused };
   };
 
@@ -185,6 +214,10 @@ export const createApprovalService = (registry: ToolRegistry) => {
       if (!policy || policy.mode === "forbidden" || NEVER_BY_AGENT.has(request.action)) {
         return await fail("This action is no longer allowed.");
       }
+      // Rules tightened since the request was made: the person can no longer confirm it alone.
+      if (request.approver === "actor" && approverUnder(policy, request.amountMinor).approver === "admin") {
+        return await fail("The rules for this action changed and it now needs Ebuy staff review. Ask the assistant again.");
+      }
       const actor = await loadActor(request);
       const check = actor ? checkToolPolicy(tool, actor) : null;
       if (!actor || !check || (!check.allowed && check.decision === "denied")) {
@@ -209,6 +242,13 @@ export const createApprovalService = (registry: ToolRegistry) => {
   ): Promise<ApprovalDecisionResult> => {
     const outcome = await decideApprovalRequest(id, decider, decision, note);
     switch (outcome.outcome) {
+      case "conflict":
+        return {
+          ok: false,
+          code: "conflict",
+          message: `This request was already ${outcome.request.status}.`,
+          request: outcome.request,
+        };
       case "not_found":
         return { ok: false, code: "not_found", message: "Approval request not found." };
       case "forbidden":

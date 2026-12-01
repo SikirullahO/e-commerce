@@ -4,7 +4,7 @@ import { createSeller, createUser } from "./accounts";
 import { createShop } from "./shops";
 import { createProduct } from "./products";
 import { createAdmin, createAdminRole, findActiveAdminById, findAdminRoleByName } from "./admins";
-import { createAgentSession } from "./agents";
+import { createAgentSession, deleteIdleAgentSessions } from "./agents";
 import {
   createApprovalRequest,
   expireApprovalRequests,
@@ -161,6 +161,37 @@ describe("an agent's proposed change", () => {
     expect(count).toBe(1);
   });
 
+  it("makes a new request when the same change is asked for after the old one ran out of time", async () => {
+    const ctx = await sellerWithProduct();
+    const one = await proposeStock(ctx, 10);
+    // Past its time, but the expiry job has not run yet.
+    await query("UPDATE ai_approval_requests SET expires_at = now() - interval '1 second' WHERE id = $1", [one.approvalId]);
+    const two = await proposeStock(ctx, 10);
+    expect(two.approvalId).not.toBe(one.approvalId);
+    expect((await findApprovalRequestFor(one.approvalId, ctx.me))!.status).toBe("expired");
+    expect(await approvals.decide(two.approvalId, ctx.me, "approve")).toMatchObject({ ok: true, request: { status: "completed" } });
+  });
+
+  it("makes no request when the assistant has already given up on the step", async () => {
+    const ctx = await sellerWithProduct();
+    const sessionId = await createAgentSession(ctx.me);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      approvals.propose({
+        tool: updateProductStockTool,
+        input: { productId: ctx.product.id, stock: 9 },
+        actor: ctx.actor,
+        agent: "seller",
+        sessionId,
+        taskId: null as unknown as string,
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow(/timed out/);
+    const [{ count }] = await query<{ count: number }>("SELECT count(*)::int AS count FROM ai_approval_requests");
+    expect(count).toBe(0);
+  });
+
   it("refuses other shops' products before any request exists", async () => {
     const mine = await sellerWithProduct("a@example.com");
     const theirs = await sellerWithProduct("b@example.com");
@@ -204,8 +235,18 @@ describe("who may decide", () => {
 
     // The requester can cancel; a cancelled request can no longer be confirmed.
     expect(await approvals.decide(approvalId, ctx.me, "cancel")).toMatchObject({ ok: true, request: { status: "cancelled" } });
-    expect(await approvals.decide(approvalId, ctx.me, "approve")).toMatchObject({ ok: true, request: { status: "cancelled" } });
+    expect(await approvals.decide(approvalId, ctx.me, "cancel")).toMatchObject({ ok: true, request: { status: "cancelled" } });
+    expect(await approvals.decide(approvalId, ctx.me, "approve")).toMatchObject({
+      ok: false,
+      code: "conflict",
+      message: "This request was already cancelled.",
+    });
     expect(await stockOf(ctx.product.id)).toBe(3);
+
+    // Cancelling after it was carried out is not reported as a success either.
+    const done = await proposeStock(ctx, 12);
+    await approvals.decide(done.approvalId, ctx.me, "approve");
+    expect(await approvals.decide(done.approvalId, ctx.me, "cancel")).toMatchObject({ ok: false, code: "conflict" });
   });
 
   it("is an admin with the policy's permission in review mode, never the requester", async () => {
@@ -264,7 +305,17 @@ describe("who may decide", () => {
       action: "suspend_seller",
       resource: { type: "seller", id: "x" },
       params,
-      paramsHash: approvalHash({ action: "suspend_seller", actorType: "admin", actorId: adminId, resourceType: "seller", resourceId: "x", params, expected: {} }),
+      paramsHash: approvalHash({
+        action: "suspend_seller",
+        actorType: "admin",
+        actorId: adminId,
+        resourceType: "seller",
+        resourceId: "x",
+        params,
+        expected: {},
+        approver: "admin",
+        reviewPermission: "manage_sellers",
+      }),
       expected: {},
       summary: "Suspend a seller",
       changes: [],
@@ -317,6 +368,23 @@ describe("what was reviewed is what runs", () => {
     const [audit] = await query<{ kind: string }>("SELECT kind FROM ai_agent_audit_events WHERE kind = 'approval_actor_not_allowed'");
     expect(audit).toBeDefined();
 
+    // A request made under looser rules cannot be confirmed alone once staff review is required.
+    const roleId = (await findAdminRoleByName("Super admin"))!.id;
+    const boss = { id: await createAdmin({ name: "Boss", email: "boss@example.com", passwordHash: "h", roleId }), email: "boss@example.com" };
+    const tightened = await sellerWithProduct("c@example.com");
+    const loose = await proposeStock(tightened, 20);
+    await updateApprovalPolicy(boss, "update_product_stock", { mode: "review", reviewPermission: "manage_sellers", reviewAboveMinor: null, expiresMinutes: 30 });
+    expect(await approvals.decide(loose.approvalId, tightened.me, "approve")).toMatchObject({
+      ok: true,
+      request: { status: "failed", error: expect.stringMatching(/now needs Ebuy staff review/) },
+    });
+    expect(await stockOf(tightened.product.id)).toBe(3);
+    // Asking again makes a new request for staff, not the old one.
+    const strict = await proposeStock(tightened, 20);
+    expect(strict.approvalId).not.toBe(loose.approvalId);
+    expect(strict.told.data.whoApproves).toBe("Ebuy staff");
+    await updateApprovalPolicy(boss, "update_product_stock", { mode: "confirm", reviewPermission: null, reviewAboveMinor: null, expiresMinutes: 30 });
+
     // An action forbidden after it was asked for is not carried out.
     const other = await sellerWithProduct("b@example.com");
     const second = await proposeStock(other, 7);
@@ -328,6 +396,20 @@ describe("what was reviewed is what runs", () => {
     // And new requests for it are refused.
     const third = await proposeStock(other, 8);
     expect(third.told).toEqual({ ok: false, error: "The assistant can't do this. You can do it yourself from your account." });
+  });
+
+  it("lets idle conversations be deleted while keeping their finished requests", async () => {
+    const ctx = await sellerWithProduct();
+    const { approvalId } = await proposeStock(ctx, 10);
+    await approvals.decide(approvalId, ctx.me, "approve");
+    await query("UPDATE ai_agent_sessions SET last_active_at = now() - interval '100 days'");
+    expect(await deleteIdleAgentSessions(90)).toBe(1);
+    const kept = (await findApprovalRequestFor(approvalId, ctx.me))!;
+    expect(kept).toMatchObject({ status: "completed", sessionId: null, taskId: null });
+    // Clearing the links is the only change allowed on a finished request.
+    await expect(query("UPDATE ai_approval_requests SET session_id = NULL, error = 'x' WHERE id = $1", [approvalId])).rejects.toThrow(
+      /finished approval request/,
+    );
   });
 
   it("expires requests nobody decided in time", async () => {

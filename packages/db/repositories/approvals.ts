@@ -1,5 +1,6 @@
 import { PoolClient } from "pg";
 import { query, queryOne, Queryable, withTransaction } from "../index";
+import { noNul, toJsonb as toJson } from "../text";
 import { Actor as AdminActor, recordAuditEvent } from "./admins";
 import type { AgentName, ActorType } from "./agents";
 
@@ -94,9 +95,6 @@ const REQUEST_COLUMNS = `id, agent, actor_type AS "actorType", actor_id AS "acto
   decided_at AS "decidedAt", decision_note AS "decisionNote", result, error,
   created_at AS "createdAt", updated_at AS "updatedAt"`;
 
-const noNul = (text: string) => text.replace(/\u0000/g, "");
-const toJson = (value: unknown) =>
-  JSON.stringify(value ?? null, (_key, v: unknown) => (typeof v === "string" ? noNul(v) : v));
 const clip = (text: string, max: number) => {
   const clean = noNul(text);
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
@@ -228,6 +226,25 @@ export interface NewApprovalRequest {
  */
 export const createApprovalRequest = (input: NewApprovalRequest) =>
   withTransaction(async (client) => {
+    // An identical request past its time is closed first, so a new one is made
+    // (the expiry job runs only once a minute).
+    const stale = await query<{ id: string }>(
+      `UPDATE ai_approval_requests SET status = 'expired'
+       WHERE actor_type = $1 AND actor_id = $2 AND params_hash = $3 AND status = 'pending' AND expires_at <= now()
+       RETURNING id`,
+      [input.actor.type, input.actor.id, input.paramsHash],
+      client,
+    );
+    await addSystemEvents(client, stale.map((row) => row.id), "pending", "expired", {});
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const result = await insertOrReuse(client, input);
+      if (result) return result;
+    }
+    throw new Error("Could not create the approval request; try again.");
+  });
+
+const insertOrReuse = async (client: PoolClient, input: NewApprovalRequest) => {
+  {
     const created = await queryOne<ApprovalRequest>(
       `INSERT INTO ai_approval_requests
          (agent, actor_type, actor_id, session_id, task_id, action, resource_type, resource_id, params,
@@ -271,7 +288,22 @@ export const createApprovalRequest = (input: NewApprovalRequest) =>
       [input.actor.type, input.actor.id, input.paramsHash],
       client,
     );
-    return { request: open!, reused: true };
+    // Null if the open one was decided in the meantime: the caller tries again.
+    return open ? { request: open, reused: true } : null;
+  }
+};
+
+/** Cancels a pending request the system made by mistake (e.g. after the agent gave up). */
+export const cancelApprovalRequestBySystem = (id: string, reason: string) =>
+  withTransaction(async (client) => {
+    const cancelled = await queryOne<{ id: string }>(
+      `UPDATE ai_approval_requests SET status = 'cancelled', decision_note = $2
+       WHERE id = $1 AND status = 'pending' RETURNING id`,
+      [id, clip(reason, 500)],
+      client,
+    );
+    if (cancelled) await addEvent(client, id, "pending", "cancelled", SYSTEM, { reason: clip(reason, 300) });
+    return cancelled !== null;
   });
 
 /** Whether this person may see the request: its requester, or an admin able to review it. */
@@ -342,8 +374,10 @@ export type DecisionOutcome =
   | { outcome: "execute"; request: ApprovalRequest }
   /** The decision was recorded (rejected or cancelled). */
   | { outcome: "decided"; request: ApprovalRequest }
-  /** Already decided earlier: nothing changed (a repeated click). */
+  /** Already decided the same way earlier: nothing changed (a repeated click). */
   | { outcome: "unchanged"; request: ApprovalRequest }
+  /** Already decided differently (e.g. rejecting a request that was carried out). */
+  | { outcome: "conflict"; request: ApprovalRequest }
   | { outcome: "expired"; request: ApprovalRequest }
   /** Not this person's to decide, or no such request. */
   | { outcome: "not_found" }
@@ -377,7 +411,13 @@ export const decideApprovalRequest = (
       return { outcome: "forbidden", reason: "Someone else at Ebuy must review this. You can cancel it." };
     }
 
-    if (request.status !== "pending") return { outcome: "unchanged", request };
+    if (request.status !== "pending") {
+      const same =
+        decision === "approve"
+          ? ["approved", "executing", "completed", "failed"].includes(request.status)
+          : request.status === (decision === "reject" ? "rejected" : "cancelled");
+      return { outcome: same ? "unchanged" : "conflict", request };
+    }
     if (request.expiresAt.getTime() <= Date.now()) {
       const expired = await queryOne<ApprovalRequest>(
         `UPDATE ai_approval_requests SET status = 'expired' WHERE id = $1 RETURNING ${REQUEST_COLUMNS}`,
