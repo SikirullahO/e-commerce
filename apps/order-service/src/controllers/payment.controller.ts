@@ -52,6 +52,11 @@ export const payOrder = async (req: Request, res: Response, next: NextFunction) 
 
     const providerId = orderConfig.paymentProvider;
     const provider = getPaymentProvider(providerId);
+    const order = await findUserOrder(req.params.orderId, userId);
+    if (!order) throw new NotFoundError("Order not found.");
+    if (!provider.supportsCurrency(order.currency)) {
+      throw new ConflictError(`Online payment is not available for orders in ${order.currency}. Choose pay on delivery instead.`);
+    }
     const reference = `ebuy_${crypto.randomUUID().replace(/-/g, "")}`;
     const started = await startPayment(req.params.orderId, userId, reference, providerId);
     if (started.status === "not_found") throw new NotFoundError("Order not found.");
@@ -59,9 +64,6 @@ export const payOrder = async (req: Request, res: Response, next: NextFunction) 
 
     let authorizationUrl: string;
     try {
-      if (!provider.supportsCurrency(started.payment.currency)) {
-        throw new PaymentProviderError(`${provider.displayName} does not take ${started.payment.currency}`, providerId);
-      }
       // Sellers with a connected settlement account are paid their share by the provider.
       const split = provider.planSplit(
         started.payment.amountMinor,
@@ -157,7 +159,8 @@ export const paymentWebhook = async (req: Request, res: Response) => {
     console.error(`${provider.displayName} webhook cannot be verified:`, error);
     return res.status(500).json({ status: "error", message: "Webhook not configured." });
   }
-  if (!event.valid) return res.status(401).json({ status: "error", message: "Invalid signature." });
+  if (event.status === "invalid_signature") return res.status(401).json({ status: "error", message: "Invalid signature." });
+  if (event.status === "malformed") return res.status(400).json({ status: "error", message: "Unreadable event." });
   if (!event.reference) return res.status(200).json({ status: "ignored" });
 
   const reference = event.reference;

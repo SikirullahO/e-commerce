@@ -1,6 +1,7 @@
 import { query, queryOne, Queryable, withTransaction } from "../index";
 import type { SellerVerificationStatus } from "./accounts";
 import { Actor, recordAuditEvent } from "./admins";
+import type { PaymentProviderId } from "@packages/payments/provider";
 
 /**
  * Seller verification and suspension for platform administrators. Every
@@ -26,7 +27,7 @@ export interface AdminSellerSummary {
   shopClosed: boolean;
   /** Products not deleted by the seller. */
   productCount: number;
-  /** The seller's bank account is connected to Paystack for payouts. */
+  /** The seller's bank account is connected to the active payment provider for payouts. */
   payoutReady: boolean;
 }
 
@@ -38,7 +39,14 @@ const escapeLike = (term: string) => term.replace(/[\\%_]/g, (char) => `\\${char
  * lists newest first.
  */
 export const listSellersForAdmin = (
-  options: { status?: SellerListFilter; search?: string; limit: number; offset: number },
+  options: {
+    status?: SellerListFilter;
+    search?: string;
+    limit: number;
+    offset: number;
+    /** The provider payments currently go through; "connected" means connected there. */
+    provider?: PaymentProviderId;
+  },
   db?: Queryable,
 ) =>
   query<AdminSellerSummary>(
@@ -50,7 +58,7 @@ export const listSellersForAdmin = (
             (SELECT count(*)::int FROM products p WHERE p.shop_id = sh.id AND p.deleted_at IS NULL)
               AS "productCount",
             EXISTS (SELECT 1 FROM seller_payout_accounts pa
-                    WHERE pa.seller_id = se.id AND pa.provider_account_code IS NOT NULL)
+                    WHERE pa.seller_id = se.id AND pa.provider_account_code IS NOT NULL AND pa.provider = $5)
               AS "payoutReady"
      FROM sellers se LEFT JOIN shops sh ON sh.seller_id = se.id
      WHERE ($1::text IS NULL
@@ -67,6 +75,7 @@ export const listSellersForAdmin = (
       options.search ? `%${escapeLike(options.search)}%` : null,
       options.limit,
       options.offset,
+      options.provider ?? "paystack",
     ],
     db,
   );
@@ -110,6 +119,8 @@ export interface AdminSellerDetail {
 /** Everything an admin needs to verify or suspend one seller. */
 export const findSellerForAdmin = async (
   sellerId: string,
+  /** The provider payments currently go through; "connected" means connected there. */
+  provider: PaymentProviderId = "paystack",
   db?: Queryable,
 ): Promise<AdminSellerDetail | null> => {
   const seller = await queryOne<AdminSellerDetail["seller"]>(
@@ -134,9 +145,9 @@ export const findSellerForAdmin = async (
     queryOne<NonNullable<AdminSellerDetail["payoutAccount"]>>(
       `SELECT bank_name AS "bankName", account_name AS "accountName",
               account_number_last4 AS "accountNumberLast4",
-              (provider_account_code IS NOT NULL) AS connected
+              (provider_account_code IS NOT NULL AND provider = $2) AS connected
        FROM seller_payout_accounts WHERE seller_id = $1`,
-      [sellerId],
+      [sellerId, provider],
       db,
     ),
     queryOne<AdminSellerDetail["counts"]>(

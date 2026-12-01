@@ -16,6 +16,7 @@ import {
 import { Actor } from "@packages/db/repositories/admins";
 import { parsePage, parseReason } from "@packages/utils/admin-input";
 import { isUuid } from "@packages/utils/ids";
+import { activeProviderId } from "@packages/payments";
 
 const PAGE_SIZE = 25;
 const FILTERS: SellerListFilter[] = ["pending", "verified", "rejected", "suspended"];
@@ -54,6 +55,7 @@ export const getSellers = wrap(async (req, res) => {
   const page = parsePage(req.query.page);
 
   const rows = await listSellersForAdmin({
+    provider: activeProviderId(),
     status: status as SellerListFilter | undefined,
     search: search || undefined,
     limit: PAGE_SIZE + 1,
@@ -70,7 +72,7 @@ export const getSellers = wrap(async (req, res) => {
 /** GET /admin/sellers/:id */
 export const getSeller = wrap(async (req, res) => {
   actorOf(req);
-  const detail = await findSellerForAdmin(sellerId(req));
+  const detail = await findSellerForAdmin(sellerId(req), activeProviderId());
   if (!detail) throw new NotFoundError("Seller not found.");
   res.status(200).json({ success: true, ...detail });
 });
