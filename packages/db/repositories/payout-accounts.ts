@@ -1,5 +1,8 @@
 import { queryOne, Queryable } from "../index";
 
+/** Payment providers a seller can be paid through (see packages/payments). */
+export type PayoutProviderId = "paystack";
+
 /** A seller's verified payout bank account. Never holds the full account number. */
 export interface PayoutAccount {
   sellerId: string;
@@ -7,8 +10,10 @@ export interface PayoutAccount {
   bankName: string;
   accountName: string;
   accountNumberLast4: string;
-  /** Null until Paystack has created the seller's subaccount. */
-  paystackSubaccountCode: string | null;
+  /** The provider holding the seller's settlement account. */
+  provider: PayoutProviderId;
+  /** The provider's code for it (Paystack: subaccount code); null until connected. */
+  providerAccountCode: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -19,13 +24,14 @@ export interface SavePayoutAccountInput {
   bankName: string;
   accountName: string;
   accountNumberLast4: string;
-  paystackSubaccountCode: string | null;
+  provider: PayoutProviderId;
+  providerAccountCode: string | null;
 }
 
 const COLUMNS = `
   seller_id AS "sellerId", bank_code AS "bankCode", bank_name AS "bankName",
   account_name AS "accountName", account_number_last4 AS "accountNumberLast4",
-  paystack_subaccount_code AS "paystackSubaccountCode",
+  provider, provider_account_code AS "providerAccountCode",
   created_at AS "createdAt", updated_at AS "updatedAt"`;
 
 export const findPayoutAccount = (sellerId: string, db?: Queryable) =>
@@ -36,22 +42,25 @@ export const findPayoutAccount = (sellerId: string, db?: Queryable) =>
   );
 
 /**
- * Creates or replaces the seller's payout account. A known subaccount code
- * is kept when the new one is null, so a failed Paystack call never
- * disconnects a seller who was already connected.
+ * Creates or replaces the seller's payout account. A known provider account
+ * code is kept when the new one is null (and the provider is unchanged), so a
+ * failed provider call never disconnects a seller who was already connected.
  */
 export const savePayoutAccount = async (input: SavePayoutAccountInput, db?: Queryable) => {
   const row = await queryOne<PayoutAccount>(
     `INSERT INTO seller_payout_accounts
-       (seller_id, bank_code, bank_name, account_name, account_number_last4, paystack_subaccount_code)
-     VALUES ($1, $2, $3, $4, $5, $6)
+       (seller_id, bank_code, bank_name, account_name, account_number_last4, provider_account_code, provider)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      ON CONFLICT (seller_id) DO UPDATE SET
        bank_code = EXCLUDED.bank_code,
        bank_name = EXCLUDED.bank_name,
        account_name = EXCLUDED.account_name,
        account_number_last4 = EXCLUDED.account_number_last4,
-       paystack_subaccount_code = COALESCE(EXCLUDED.paystack_subaccount_code,
-                                           seller_payout_accounts.paystack_subaccount_code)
+       provider_account_code = CASE
+         WHEN EXCLUDED.provider = seller_payout_accounts.provider
+           THEN COALESCE(EXCLUDED.provider_account_code, seller_payout_accounts.provider_account_code)
+         ELSE EXCLUDED.provider_account_code END,
+       provider = EXCLUDED.provider
      RETURNING ${COLUMNS}`,
     [
       input.sellerId,
@@ -59,7 +68,8 @@ export const savePayoutAccount = async (input: SavePayoutAccountInput, db?: Quer
       input.bankName,
       input.accountName,
       input.accountNumberLast4,
-      input.paystackSubaccountCode,
+      input.providerAccountCode,
+      input.provider,
     ],
     db,
   );

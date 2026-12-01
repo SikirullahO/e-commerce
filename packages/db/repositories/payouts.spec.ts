@@ -43,7 +43,8 @@ const marketplace = async (withBank = true) => {
       bankName: "GTBank",
       accountName: "Ada Obi",
       accountNumberLast4: "1234",
-      paystackSubaccountCode: null,
+      provider: "paystack",
+      providerAccountCode: null,
     });
   }
   const shop = await createShop({
@@ -291,7 +292,8 @@ describe("manual payouts", () => {
       bankName: "Access Bank",
       accountName: "Ada Obi",
       accountNumberLast4: "9876",
-      paystackSubaccountCode: null,
+      provider: "paystack",
+      providerAccountCode: null,
     });
     expect(await pay(m.seller.id, [mine.shopOrderId])).toEqual({ status: "account_changed" });
     expect(await query("SELECT 1 FROM seller_payouts")).toEqual([]);

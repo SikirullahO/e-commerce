@@ -50,7 +50,7 @@ export const listSellersForAdmin = (
             (SELECT count(*)::int FROM products p WHERE p.shop_id = sh.id AND p.deleted_at IS NULL)
               AS "productCount",
             EXISTS (SELECT 1 FROM seller_payout_accounts pa
-                    WHERE pa.seller_id = se.id AND pa.paystack_subaccount_code IS NOT NULL)
+                    WHERE pa.seller_id = se.id AND pa.provider_account_code IS NOT NULL)
               AS "payoutReady"
      FROM sellers se LEFT JOIN shops sh ON sh.seller_id = se.id
      WHERE ($1::text IS NULL
@@ -134,7 +134,7 @@ export const findSellerForAdmin = async (
     queryOne<NonNullable<AdminSellerDetail["payoutAccount"]>>(
       `SELECT bank_name AS "bankName", account_name AS "accountName",
               account_number_last4 AS "accountNumberLast4",
-              (paystack_subaccount_code IS NOT NULL) AS connected
+              (provider_account_code IS NOT NULL) AS connected
        FROM seller_payout_accounts WHERE seller_id = $1`,
       [sellerId],
       db,

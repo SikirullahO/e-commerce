@@ -41,7 +41,8 @@ const setup = async () => {
     bankName: "GTBank",
     accountName: "S",
     accountNumberLast4: "1234",
-    paystackSubaccountCode: null,
+    provider: "paystack",
+    providerAccountCode: null,
   });
   const shop = await createShop({ sellerId: seller.id, name: `Shop ${n}`, bio: "b", category: "Fashion", address: "a", openingHours: "o" });
   const product = await createProduct({

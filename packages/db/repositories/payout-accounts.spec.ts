@@ -20,7 +20,8 @@ const details = (sellerId: string, code: string | null) => ({
   bankName: "Zenith Bank",
   accountName: "ADA OBI",
   accountNumberLast4: "1234",
-  paystackSubaccountCode: code,
+  provider: "paystack" as const,
+  providerAccountCode: code,
 });
 
 describe("payout accounts", () => {
@@ -40,7 +41,8 @@ describe("payout accounts", () => {
     expect(updated).toMatchObject({
       bankName: "GTBank",
       accountNumberLast4: "9876",
-      paystackSubaccountCode: "ACCT_abc",
+      provider: "paystack",
+      providerAccountCode: "ACCT_abc",
     });
     expect(await findPayoutAccount(id)).toMatchObject({ bankName: "GTBank" });
   });
@@ -49,7 +51,7 @@ describe("payout accounts", () => {
     const { id } = await seller();
     await savePayoutAccount(details(id, "ACCT_keep"));
     const saved = await savePayoutAccount(details(id, null));
-    expect(saved.paystackSubaccountCode).toBe("ACCT_keep");
+    expect(saved.providerAccountCode).toBe("ACCT_keep");
   });
 
   it("rejects an account number suffix that is not four digits", async () => {

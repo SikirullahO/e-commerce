@@ -206,7 +206,7 @@ describe("seller lists", () => {
     const { seller } = await newSeller();
     await query(
       `INSERT INTO seller_payout_accounts (seller_id, bank_code, bank_name, account_name, account_number_last4,
-         paystack_subaccount_code)
+         provider_account_code)
        VALUES ($1, '058', 'GTBank', 'Ada Obi', '1234', 'ACCT_x')`,
       [seller.id],
     );
