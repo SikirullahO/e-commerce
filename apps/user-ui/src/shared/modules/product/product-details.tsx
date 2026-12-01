@@ -15,6 +15,8 @@ import { trackEvent } from "apps/user-ui/src/utils/trackEvent";
 import useCart from "apps/user-ui/src/hooks/useCart";
 import { formatMoney } from "apps/user-ui/src/utils/money";
 import MessageSellerLink from "apps/user-ui/src/shared/modules/chat/message-seller-link";
+import RecommendedProducts from "apps/user-ui/src/shared/modules/recommendations/recommended-products";
+import { fetchBoughtTogether, fetchSimilar, recommendationKeys } from "apps/user-ui/src/api/recommendations";
 
 type ProductImage = { id?: string; url: string | null };
 type ProductSpecification = { name: string; value: string };
@@ -323,6 +325,19 @@ const ProductDetails = ({ product }: { product: ProductDetailsData }) => {
           target={{ kind: "product", id: product.id }}
           rating={product.ratings ?? 0}
           reviewCount={product.reviewCount ?? 0}
+        />
+      </div>
+
+      <div className="w-[95%] md:w-[85%] mx-auto">
+        <RecommendedProducts
+          title="Frequently bought together"
+          queryKey={recommendationKeys.together(product.id)}
+          fetcher={() => fetchBoughtTogether(product.id, 5)}
+        />
+        <RecommendedProducts
+          title="Similar items"
+          queryKey={recommendationKeys.similar(product.id)}
+          fetcher={() => fetchSimilar(product.id, 5)}
         />
       </div>
     </div>

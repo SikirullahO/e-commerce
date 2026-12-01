@@ -7,6 +7,8 @@ import { Loader2 } from "lucide-react";
 import useCart from "apps/user-ui/src/hooks/useCart";
 import { apiErrorMessage, CartItem } from "apps/user-ui/src/api/commerce";
 import { formatMoney } from "apps/user-ui/src/utils/money";
+import RecommendedProducts from "apps/user-ui/src/shared/modules/recommendations/recommended-products";
+import { fetchForCart, recommendationKeys } from "apps/user-ui/src/api/recommendations";
 
 const PROBLEM_TEXT: Record<NonNullable<CartItem["problem"]>, string> = {
   unavailable: "No longer available. Remove it to continue.",
@@ -231,6 +233,13 @@ const CartPage = () => {
             </aside>
           </div>
         )}
+        {/* Based on what is in the cart right now; refreshed when it changes. */}
+        <RecommendedProducts
+          title="You might also need"
+          enabled={cart.signedIn && cart.items.length > 0}
+          queryKey={[...recommendationKeys.forCart, cart.items.map((item) => item.productId).sort().join(",")]}
+          fetcher={() => fetchForCart(5)}
+        />
       </div>
     </div>
   );

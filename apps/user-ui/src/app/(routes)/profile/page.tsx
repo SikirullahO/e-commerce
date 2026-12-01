@@ -14,6 +14,7 @@ import {
   LogOut,
   MapPin,
   Package,
+  Sparkles,
   ShoppingCart,
   Store,
   Tag,
@@ -28,12 +29,14 @@ import AddressesPanel from "apps/user-ui/src/shared/modules/profile/addresses-pa
 import OrdersPanel from "apps/user-ui/src/shared/modules/profile/orders-panel";
 import PasswordPanel from "apps/user-ui/src/shared/modules/profile/password-panel";
 import NotificationsPanel from "apps/user-ui/src/shared/modules/profile/notifications-panel";
+import PersonalizationPanel from "apps/user-ui/src/shared/modules/profile/personalization-panel";
 
 const TABS = [
   { key: "profile", label: "Profile", icon: User },
   { key: "orders", label: "My orders", icon: Package },
   { key: "notifications", label: "Notifications", icon: Bell },
   { key: "addresses", label: "Shipping addresses", icon: MapPin },
+  { key: "personalization", label: "Personalisation", icon: Sparkles },
   { key: "password", label: "Change password", icon: KeyRound },
 ] as const;
 
@@ -209,6 +212,7 @@ const Profile = () => {
             {tab === "orders" && <OrdersPanel />}
             {tab === "notifications" && <NotificationsPanel />}
             {tab === "addresses" && <AddressesPanel />}
+            {tab === "personalization" && <PersonalizationPanel />}
             {tab === "password" && <PasswordPanel />}
           </div>
 
