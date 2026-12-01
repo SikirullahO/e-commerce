@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { PaymentProviderError } from "./provider";
 
 /**
  * Minimal Paystack client for the transaction initialize/verify API and
@@ -9,12 +10,10 @@ import crypto from "crypto";
 const API_BASE = "https://api.paystack.co";
 const REQUEST_TIMEOUT_MS = 15_000;
 
-export class PaystackError extends Error {
-  constructor(
-    message: string,
-    public readonly status?: number,
-  ) {
-    super(message);
+/** A Paystack failure; a PaymentProviderError, so callers can handle any provider alike. */
+export class PaystackError extends PaymentProviderError {
+  constructor(message: string, status?: number) {
+    super(message, "paystack", status);
   }
 }
 
@@ -144,10 +143,8 @@ export const isValidWebhookSignature = (
   );
 };
 
-export interface Bank {
-  name: string;
-  code: string;
-}
+export type { Bank } from "./provider";
+import type { Bank } from "./provider";
 
 const MAX_BANK_PAGES = 20;
 
