@@ -57,7 +57,6 @@ export const registry = new ToolRegistry()
 /** Approval requests for the write tools above. */
 export const approvals = createApprovalService(registry);
 
-/** The customer agent, with the same delivery and return rules the order service uses. */
 /** The delivery fee per shop, read exactly as the order service reads it (unset means none). */
 const shippingPerShopMinor = (() => {
   const raw = process.env.SHIPPING_FLAT_FEE_PER_SHOP;
@@ -69,6 +68,7 @@ const shippingPerShopMinor = (() => {
   }
 })();
 
+/** The customer agent, with the same delivery and return rules the order service uses. */
 export const customer = customerAgent({
   shippingPerShopNaira: fromMinorUnits(shippingPerShopMinor, DEFAULT_CURRENCY),
   returnWindowDays: wholeNumber("RETURN_WINDOW_DAYS", 7, 0, 60),

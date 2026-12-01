@@ -78,13 +78,9 @@ export const postMessage = wrap(async (req, res) => {
   answering.add(userId);
   try {
     const me = { type: "user" as const, id: userId };
-    let sessionId: string;
-    if (requested) {
-      if (!(await ownsAgentSession(requested, me))) throw new NotFoundError("Conversation not found.");
-      sessionId = requested;
-    } else {
-      sessionId = await createAgentSession(me);
-    }
+    // A conversation that is gone (deleted elsewhere, or by retention) is
+    // replaced by a new one; someone else's is never used.
+    const sessionId = requested && (await ownsAgentSession(requested, me)) ? requested : await createAgentSession(me);
     // The actor comes from the session only.
     const actor: AgentActor = { role: "customer", userId };
     const result = await runAgent(
