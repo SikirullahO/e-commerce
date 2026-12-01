@@ -24,12 +24,23 @@ const ApprovalCard = ({ approval, onDone }: { approval: PendingApproval; onDone:
   const queryClient = useQueryClient();
   const decide = useMutation({
     mutationFn: (decision: "confirm" | "cancel") => decideApproval(approval.id, decision),
-    onSuccess: (result, decision) => {
+    onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: assistantKeys.state });
-      if (decision === "cancel") onDone("Cancelled. Nothing was changed.");
-      else if (result.status === "completed") onDone("Done.");
-      else onDone(result.error ?? "That could not be done. Nothing was changed.");
+      // The request as it is now (a second tab may have decided it first).
+      switch (result.status) {
+        case "completed":
+          return onDone("Done.");
+        case "approved":
+        case "executing":
+          return onDone("Confirmed. It is being done now.");
+        case "cancelled":
+          return onDone("Cancelled. Nothing was changed.");
+        case "expired":
+          return onDone("That suggestion expired. Nothing was changed. Ask again if you still want it.");
+        default:
+          return onDone(result.error ?? "That could not be done. Nothing was changed.");
+      }
     },
   });
   if (approval.approver !== "actor") {
@@ -85,6 +96,7 @@ const AssistantWidget = () => {
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [loaded, setLoaded] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   const endRef = useRef<HTMLDivElement>(null);
@@ -103,7 +115,8 @@ const AssistantWidget = () => {
   }, [state.data, loaded]);
 
   useEffect(() => {
-    if (open) inputRef.current?.focus();
+    // Into the panel (the input may still be disabled while it loads).
+    if (open) dialogRef.current?.focus();
     // Back to the button that opened it, for keyboard users.
     else if (wasOpen.current) openerRef.current?.focus();
     wasOpen.current = open;
@@ -114,8 +127,16 @@ const AssistantWidget = () => {
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
+  // Then to the message box once the assistant is ready.
+  const ready = Boolean(state.data?.enabled);
+  useEffect(() => {
+    if (open && ready) inputRef.current?.focus();
+  }, [open, ready]);
+
   // A different person signed in (or out): never show the previous one's conversation.
   const userId: string | undefined = user?.id;
+  const activeUser = useRef(userId);
+  activeUser.current = userId;
   useEffect(() => {
     setSessionId(null);
     setMessages([]);
@@ -128,14 +149,7 @@ const AssistantWidget = () => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [messages, approvals]);
 
-  const send = useMutation({
-    mutationFn: sendAssistantMessage,
-    onSuccess: (data) => {
-      setSessionId(data.sessionId);
-      setMessages((current) => [...current, { id: `a-${Date.now()}`, role: "assistant", content: data.reply }]);
-      setApprovals((current) => [...current.filter((a) => !data.approvals.some((b) => b.id === a.id)), ...data.approvals]);
-    },
-  });
+  const send = useMutation({ mutationFn: sendAssistantMessage });
 
   const clear = useMutation({
     mutationFn: () => (sessionId ? deleteConversation(sessionId) : Promise.resolve()),
@@ -151,9 +165,28 @@ const AssistantWidget = () => {
   const submit = () => {
     const message = draft.trim();
     if (!message || send.isPending) return;
-    setMessages((current) => [...current, { id: `u-${Date.now()}`, role: "user", content: message }]);
+    const id = `u-${Date.now()}`;
+    const sentBy = userId;
+    setMessages((current) => [...current, { id, role: "user", content: message }]);
     setDraft("");
-    send.mutate({ message, sessionId });
+    send.mutate(
+      { message, sessionId },
+      {
+        onSuccess: (data) => {
+          // Signed out or switched account meanwhile: not this person's answer.
+          if (activeUser.current !== sentBy) return;
+          setSessionId(data.sessionId);
+          setMessages((current) => [...current, { id: `a-${Date.now()}`, role: "assistant", content: data.reply }]);
+          setApprovals((current) => [...current.filter((a) => !data.approvals.some((b) => b.id === a.id)), ...data.approvals]);
+        },
+        onError: () => {
+          if (activeUser.current !== sentBy) return;
+          // Not sent: take the bubble back and give the text back to edit or resend.
+          setMessages((current) => current.filter((m) => m.id !== id));
+          setDraft((current) => current || message);
+        },
+      },
+    );
   };
 
   const settle = (id: string, text: string) => {
@@ -176,9 +209,11 @@ const AssistantWidget = () => {
       )}
       {open && (
         <section
+          ref={dialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-label="Ebuy shopping assistant"
-          className="fixed bottom-0 right-0 z-50 flex h-[min(600px,100dvh)] w-full flex-col border border-gray-200 bg-white shadow-2xl sm:bottom-5 sm:right-5 sm:w-[380px] sm:rounded-xl"
+          className="fixed bottom-0 right-0 z-50 flex h-[min(600px,100dvh)] outline-none w-full flex-col border border-gray-200 bg-white shadow-2xl sm:bottom-5 sm:right-5 sm:w-[380px] sm:rounded-xl"
         >
           <header className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
             <div>
