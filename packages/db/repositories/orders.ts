@@ -178,6 +178,16 @@ export const findUserOrder = async (orderId: string, userId: string, db?: Querya
   return row ? toOrder(row) : null;
 };
 
+/** The buyer's order by its number (e.g. EB-000123); null if it is not theirs. */
+export const findUserOrderByNumber = async (orderNumber: string, userId: string, db?: Queryable) => {
+  const row = await queryOne<OrderRow>(
+    `${ORDER_SELECT} WHERE o.order_number = $1 AND o.user_id = $2`,
+    [orderNumber, userId],
+    db,
+  );
+  return row ? toOrder(row) : null;
+};
+
 export const listUserOrders = async (
   userId: string,
   options: { limit: number; offset: number },

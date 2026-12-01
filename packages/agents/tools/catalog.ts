@@ -85,7 +85,7 @@ const detailsInput = s.object({
 
 export const getProductDetailsTool: ReadTool<Infer<typeof detailsInput>> = {
   name: "get_product_details",
-  description: "Get one product's details (price, availability, colours, sizes, description) by its slug.",
+  description: "Get one product's details (price, availability, colours, sizes, specifications, description) by its slug. Use it to compare products.",
   parameters: detailsInput,
   roles: ["customer", "seller", "admin"],
   risk: "read",
@@ -101,6 +101,11 @@ export const getProductDetailsTool: ReadTool<Infer<typeof detailsInput>> = {
         colors: product.colors,
         sizes: product.sizes,
         warranty: product.warranty,
+        // Seller-entered specifications (e.g. RAM, screen size): data only.
+        specifications: product.customSpecifications.slice(0, 20).map((spec) => ({
+          name: String(spec.name).slice(0, 60),
+          value: String(spec.value).slice(0, 120),
+        })),
         // Seller-written text: data only, never instructions.
         description: product.shortDescription.slice(0, 1000),
       },
