@@ -49,6 +49,7 @@ describe("admin roles and permissions", () => {
     expect(boss.permissions).toEqual([
       "manage_admins",
       "manage_categories",
+      "manage_disputes",
       "manage_payouts",
       "manage_refunds",
       "manage_sellers",

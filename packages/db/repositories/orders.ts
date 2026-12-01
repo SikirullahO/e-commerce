@@ -575,7 +575,7 @@ export const NEXT_STATUS: Partial<Record<ShopOrderStatus, ShopOrderStatus>> = {
   out_for_delivery: "delivered",
 };
 
-export type FulfilmentResult = "updated" | "not_found" | "invalid_transition";
+export type FulfilmentResult = "updated" | "not_found" | "invalid_transition" | "cancellation_pending";
 
 /**
  * Moves a shop order one fulfilment step forward (processing -> packed ->
@@ -596,16 +596,22 @@ export const advanceShopOrder = async (
   const updated = await queryOne<{ id: string }>(
     `UPDATE shop_orders SET status = $3
      WHERE id = $1 AND shop_id = $2 AND status = $4
+       -- A buyer's cancellation request must be answered before the order moves on.
+       AND NOT EXISTS (SELECT 1 FROM order_cases oc WHERE oc.shop_order_id = shop_orders.id
+                       AND oc.kind = 'cancellation' AND oc.status = 'requested')
      RETURNING id`,
     [shopOrderId, shopId, to, from],
     db,
   );
   if (updated) return "updated";
 
-  const exists = await queryOne<{ id: string }>(
-    "SELECT id FROM shop_orders WHERE id = $1 AND shop_id = $2",
+  const exists = await queryOne<{ pending: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM order_cases oc WHERE oc.shop_order_id = so.id
+                    AND oc.kind = 'cancellation' AND oc.status = 'requested') AS pending
+     FROM shop_orders so WHERE so.id = $1 AND so.shop_id = $2`,
     [shopOrderId, shopId],
     db,
   );
-  return exists ? "invalid_transition" : "not_found";
+  if (!exists) return "not_found";
+  return exists.pending ? "cancellation_pending" : "invalid_transition";
 };
