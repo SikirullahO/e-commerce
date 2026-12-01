@@ -55,7 +55,26 @@ const limiter = rateLimit({
   keyGenerator: (req) => ipKeyGenerator(req.ip ?? "unknown"),
 });
 
-app.use(limiter);
+// Open chats and unread badges poll every few seconds. Those reads get their
+// own, larger allowance so a buyer reading a conversation is not locked out of
+// the rest of the site; sending messages stays under the general limit (and
+// the chat service's own per-minute limit).
+const isPollingRead = (req: express.Request) =>
+  req.method === "GET" &&
+  (/^\/api\/(seller\/)?chat\//.test(req.path) || /^\/api\/(seller\/)?notifications\/unread-count$/.test(req.path));
+const pollLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: Number(process.env.RATE_LIMIT_POLL_MAX) || 2000,
+  message: {
+    status: "error",
+    message: "Too many requests, please try again later!",
+  },
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(req.ip ?? "unknown"),
+});
+
+app.use((req, res, next) => (isPollingRead(req) ? pollLimiter(req, res, next) : limiter(req, res, next)));
 
 app.get("/gateway-health", (_req, res) => {
   res.send({ message: "Welcome to api-gateway!" });
