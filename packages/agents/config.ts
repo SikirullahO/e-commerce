@@ -1,0 +1,67 @@
+/**
+ * Agent limits and model settings from the environment, with conservative
+ * defaults. Invalid values stop the service at startup.
+ */
+
+export interface AgentLimits {
+  /** Model calls per run. */
+  maxSteps: number;
+  /** Tool calls per run. */
+  maxToolCalls: number;
+  /** Wall-clock time per run. */
+  maxDurationMs: number;
+  /** Time one tool may take. */
+  toolTimeoutMs: number;
+  /** Extra attempts for a model call that failed for a temporary reason. */
+  modelRetries: number;
+  maxOutputTokens: number;
+  /** Earlier messages of the conversation sent as context. */
+  historyMessages: number;
+  /** Largest tool result passed back to the model, in characters. */
+  maxToolResultChars: number;
+  /** Spending caps, in millionths of a US dollar. */
+  runBudgetMicroUsd: number;
+  dailyBudgetPerActorMicroUsd: number;
+  dailyBudgetMicroUsd: number;
+}
+
+const numberSetting = (name: string, fallback: number, min: number, max: number) => {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < min || value > max) {
+    throw new Error(`${name} must be a number from ${min} to ${max}`);
+  }
+  return value;
+};
+
+const usd = (name: string, fallback: number, max: number) => Math.round(numberSetting(name, fallback, 0, max) * 1_000_000);
+
+export const loadAgentLimits = (): AgentLimits => ({
+  maxSteps: Math.floor(numberSetting("AGENT_MAX_STEPS", 6, 1, 20)),
+  maxToolCalls: Math.floor(numberSetting("AGENT_MAX_TOOL_CALLS", 8, 0, 30)),
+  maxDurationMs: Math.floor(numberSetting("AGENT_MAX_DURATION_MS", 45_000, 5_000, 300_000)),
+  toolTimeoutMs: Math.floor(numberSetting("AGENT_TOOL_TIMEOUT_MS", 10_000, 500, 60_000)),
+  modelRetries: Math.floor(numberSetting("AGENT_MODEL_RETRIES", 2, 0, 5)),
+  maxOutputTokens: Math.floor(numberSetting("AGENT_MAX_OUTPUT_TOKENS", 800, 50, 4_000)),
+  historyMessages: Math.floor(numberSetting("AGENT_HISTORY_MESSAGES", 20, 0, 100)),
+  maxToolResultChars: Math.floor(numberSetting("AGENT_MAX_TOOL_RESULT_CHARS", 6_000, 500, 50_000)),
+  runBudgetMicroUsd: usd("AGENT_RUN_BUDGET_USD", 0.05, 5),
+  dailyBudgetPerActorMicroUsd: usd("AGENT_DAILY_BUDGET_PER_USER_USD", 0.5, 50),
+  dailyBudgetMicroUsd: usd("AGENT_DAILY_BUDGET_USD", 5, 1_000),
+});
+
+export interface OpenAiSettings {
+  apiKey: string | null;
+  model: string;
+  inputUsdPerMillion: number;
+  outputUsdPerMillion: number;
+}
+
+/** OpenAI settings; the key stays null (agents off) until OPENAI_API_KEY is set. */
+export const loadOpenAiSettings = (): OpenAiSettings => ({
+  apiKey: process.env.OPENAI_API_KEY?.trim() || null,
+  model: process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini",
+  inputUsdPerMillion: numberSetting("OPENAI_INPUT_USD_PER_1M", 0.15, 0, 1_000),
+  outputUsdPerMillion: numberSetting("OPENAI_OUTPUT_USD_PER_1M", 0.6, 0, 1_000),
+});
