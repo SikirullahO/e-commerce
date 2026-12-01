@@ -26,6 +26,7 @@ import {
   fetchSellerUnreadCount,
   sellerNotificationKeys,
 } from "apps/seller-ui/src/shared/modules/notifications/notifications-api";
+import { fetchSellerUnreadChats, sellerChatKeys } from "apps/seller-ui/src/shared/modules/chat/chat-api";
 
 interface NavItem {
   href: string;
@@ -33,8 +34,8 @@ interface NavItem {
   icon: LucideIcon;
   /** Not built yet: shown, but not linked. */
   soon?: boolean;
-  /** Show the unread notification count next to this item. */
-  unreadBadge?: boolean;
+  /** Show an unread count next to this item: notifications or chats. */
+  badge?: "notifications" | "chat";
 }
 
 const SECTIONS: { title?: string; items: NavItem[] }[] = [
@@ -66,8 +67,8 @@ const SECTIONS: { title?: string; items: NavItem[] }[] = [
   {
     title: "Account",
     items: [
-      { href: "/dashboard/inbox", label: "Inbox", icon: Mail, soon: true },
-      { href: "/dashboard/notifications", label: "Notifications", icon: BellRing, unreadBadge: true },
+      { href: "/dashboard/inbox", label: "Inbox", icon: Mail, badge: "chat" },
+      { href: "/dashboard/notifications", label: "Notifications", icon: BellRing, badge: "notifications" },
       { href: "/dashboard/settings", label: "Settings", icon: Settings },
     ],
   },
@@ -90,7 +91,13 @@ const SidebarWrapper = () => {
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
   });
-  const unreadCount = unread.data ?? 0;
+  const unreadChats = useQuery({
+    queryKey: sellerChatKeys.unread,
+    queryFn: fetchSellerUnreadChats,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  });
+  const counts = { notifications: unread.data ?? 0, chat: unreadChats.data ?? 0 };
   const shop = seller?.shop as
     | { name: string; address: string; avatarUrl: string | null }
     | null
@@ -127,7 +134,7 @@ const SidebarWrapper = () => {
               </h2>
             )}
             <ul className="space-y-1">
-              {section.items.map(({ href, label, icon: Icon, soon, unreadBadge }) => {
+              {section.items.map(({ href, label, icon: Icon, soon, badge }) => {
                 if (soon) {
                   return (
                     <li key={href}>
@@ -155,9 +162,9 @@ const SidebarWrapper = () => {
                     >
                       <Icon size={18} aria-hidden="true" className={active ? "text-sky-400" : "text-slate-400"} />
                       {label}
-                      {unreadBadge && unreadCount > 0 && (
+                      {badge && counts[badge] > 0 && (
                         <span className="ml-auto rounded-full bg-sky-500 px-1.5 py-0.5 text-[11px] font-semibold text-white">
-                          {unreadCount > 99 ? "99+" : unreadCount}
+                          {counts[badge] > 99 ? "99+" : counts[badge]}
                           <span className="sr-only"> unread</span>
                         </span>
                       )}

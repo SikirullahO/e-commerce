@@ -17,6 +17,7 @@ type OrderStatus =
 
 interface SellerOrder {
   id: string;
+  orderId: string;
   orderNumber: string;
   status: OrderStatus;
   paymentMethod: "online" | "cash_on_delivery";
@@ -305,6 +306,14 @@ const OrdersPage = () => {
                                 <p className="text-gray-400">
                                   Not available for this order.
                                 </p>
+                              )}
+                              {order.status !== "cancelled" && (
+                                <Link
+                                  href={`/dashboard/inbox?orderId=${order.orderId}&about=${encodeURIComponent(`order ${order.orderNumber}`)}`}
+                                  className="mt-3 inline-flex items-center gap-1 text-sky-400 hover:underline"
+                                >
+                                  Message buyer
+                                </Link>
                               )}
                             </div>
                           </div>

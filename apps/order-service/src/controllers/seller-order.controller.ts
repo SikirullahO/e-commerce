@@ -49,6 +49,8 @@ const toApiSellerOrder = (order: SellerShopOrder) => {
   const money = (minor: number) => fromMinorUnits(minor, order.currency);
   return {
     id: order.id,
+    // The whole order (across shops), for messaging its buyer.
+    orderId: order.orderId,
     orderNumber: order.orderNumber,
     status: order.status,
     paymentMethod: order.paymentMethod,
