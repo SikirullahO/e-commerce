@@ -13,8 +13,12 @@ export type AgentActor =
   | { role: "seller"; sellerId: string; shopId: string | null }
   | { role: "admin"; adminId: string; permissions: readonly string[] };
 
-/** read: looks only. write: changes something, so it needs human approval. */
-export type ToolRisk = "read" | "write";
+/**
+ * read: looks only. own_data: changes only the acting person's own assistant
+ * data (such as what the assistant remembers for them), which they can see
+ * and delete. write: changes anything else, so a person must approve it.
+ */
+export type ToolRisk = "read" | "own_data" | "write";
 
 export interface ToolContext {
   actor: AgentActor;
@@ -39,6 +43,17 @@ export interface ReadTool<Input = unknown> extends ToolBase<Input> {
   risk: "read";
   sideEffects: "none";
   /** Runs with the validated input and the session's actor; returns data for the model. */
+  run(input: Input, context: ToolContext): Promise<unknown>;
+}
+
+/**
+ * Changes only the acting person's own assistant data, scoped by code to
+ * them; runs straight away (they can review and undo it in their account).
+ */
+export interface OwnDataTool<Input = unknown> extends ToolBase<Input> {
+  risk: "own_data";
+  /** What it changes, for reviewers. */
+  sideEffects: string;
   run(input: Input, context: ToolContext): Promise<unknown>;
 }
 
@@ -88,7 +103,7 @@ export interface WriteTool<Input = unknown> extends ToolBase<Input> {
   execute(input: Input, context: ExecuteContext): Promise<unknown>;
 }
 
-export type AgentTool<Input = unknown> = ReadTool<Input> | WriteTool<Input>;
+export type AgentTool<Input = unknown> = ReadTool<Input> | OwnDataTool<Input> | WriteTool<Input>;
 
 /** The action is not allowed or not possible; the message is safe to show the person. */
 export class ActionRefusedError extends Error {}

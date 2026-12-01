@@ -41,6 +41,10 @@ export class ToolRegistry {
     if (tool.risk === "read" && (tool.sideEffects !== "none" || typeof tool.run !== "function")) {
       throw new Error(`Read tool ${tool.name} must have no side effects and a run function`);
     }
+    if (tool.risk === "own_data" && (typeof tool.run !== "function" || tool.roles.includes("admin"))) {
+      // Admin data is never "their own": admin changes go through approvals.
+      throw new Error(`Own-data tool ${tool.name} needs a run function and cannot be for admins`);
+    }
     if (tool.risk === "write" && (typeof tool.prepare !== "function" || typeof tool.execute !== "function")) {
       // Write tools have no run(): they can only be prepared, then executed after approval.
       throw new Error(`Write tool ${tool.name} needs prepare and execute`);
