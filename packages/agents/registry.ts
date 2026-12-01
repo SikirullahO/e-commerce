@@ -26,6 +26,13 @@ export const checkToolPolicy = (tool: AgentTool, actor: AgentActor): PolicyDecis
   if (actor.role === "seller" && !actor.shopId) {
     return { allowed: false, decision: "denied", reason: "Set up your shop first." };
   }
+  if (actor.role === "seller" && actor.readOnly && tool.risk === "write") {
+    return {
+      allowed: false,
+      decision: "denied",
+      reason: "Changes are not available while your shop is closed or your account is suspended.",
+    };
+  }
   if (tool.risk === "write") {
     return { allowed: false, decision: "needs_approval", reason: "This action needs a person's approval first." };
   }

@@ -97,6 +97,7 @@ const loadActor = async (request: ApprovalRequest): Promise<AgentActor | null> =
   if (request.actorType === "seller") {
     const seller = await findSellerWithShopById(request.actorId);
     if (!seller || seller.suspendedAt) return null;
+    // A closed shop's listings cannot be changed.
     return { role: "seller", sellerId: seller.id, shopId: seller.shop && !seller.shop.closedAt ? seller.shop.id : null };
   }
   const admin = await findActiveAdminById(request.actorId);

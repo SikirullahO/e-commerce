@@ -143,10 +143,10 @@ describe("what the seller's assistant can see", () => {
     expect(details.product.detailedDescription).toBe("Made in Lagos");
 
     const feedback = (await getCustomerFeedbackTool.run({ limit: undefined }, { actor: a.actor, signal })) as {
-      averageRating: number;
+      averageOfTheseReviews: number;
       reviews: { review: string; about: string }[];
     };
-    expect(feedback).toMatchObject({ averageRating: 2, reviews: [{ review: "Colour faded after one wash", about: "Blue Ankara Shirt" }] });
+    expect(feedback).toMatchObject({ averageOfTheseReviews: 2, reviews: [{ review: "Colour faded after one wash", about: "Blue Ankara Shirt" }] });
     expect(JSON.stringify(feedback)).not.toMatch(/bola@example.com/);
     expect(await getCustomerFeedbackTool.run({ limit: undefined }, { actor: b.actor, signal })).toMatchObject({ count: 0 });
 
@@ -256,5 +256,58 @@ describe("the seller's assistant memory", () => {
     // Suspended sellers add nothing new.
     await query("UPDATE sellers SET suspended_at = now(), suspension_reason = 't' WHERE id = $1", [a.seller.id]);
     expect(await saveSellerMemory(a.seller.id, { topic: "pricing", note: "round to 500" })).toEqual({ status: "not_allowed" });
+  });
+});
+
+describe("what changed between the request and the confirmation", () => {
+  it("never leaves a running offer above the new price, and never publishes what Ebuy took down", async () => {
+    const ctx = await sellerWithShop();
+    const product = await ctx.product();
+    const cut = await ask(ctx, toolCall("change_product_price", { productId: product.id, salePrice: 12000 }));
+    // An offer at ₦13,000 starts before the seller confirms.
+    await query(
+      "UPDATE products SET offer_price_minor = 1300000, starting_date = now() - interval '1 hour', ending_date = now() + interval '1 day' WHERE id = $1",
+      [product.id],
+    );
+    expect(await approvals.decide(cut.result.approvals[0].id, ctx.me, "approve")).toMatchObject({
+      ok: true,
+      request: { status: "failed", error: expect.stringMatching(/an offer on this product/) },
+    });
+    expect(await priceOf(product.id)).toMatchObject({ sale: 1_500_000 });
+
+    const draft = await ctx.product({ status: "Draft" });
+    const publish = await ask(ctx, toolCall("publish_product", { productId: draft.id }));
+    await query("UPDATE products SET removed_at = now(), removal_reason = 'Counterfeit' WHERE id = $1", [draft.id]);
+    expect(await approvals.decide(publish.result.approvals[0].id, ctx.me, "approve")).toMatchObject({ ok: true, request: { status: "failed" } });
+    expect((await priceOf(draft.id))!.status).toBe("Draft");
+  });
+
+  it("only reprices naira products, and keeps every phone number format out of descriptions", async () => {
+    const ctx = await sellerWithShop();
+    const product = await ctx.product();
+    await query("UPDATE products SET currency = 'USD' WHERE id = $1", [product.id]);
+    expect((await ask(ctx, toolCall("change_product_price", { productId: product.id, salePrice: 80000 }))).told).toEqual({
+      ok: false,
+      error: "This product is priced in USD; change its price in the dashboard.",
+    });
+    for (const phone of ["+234 803 123 4567", "234-803-123-4567", "+234 (0)803 123 4567", "0803-123-4567"]) {
+      const { told } = await ask(
+        ctx,
+        toolCall("update_product_description", { productId: product.id, shortDescription: `Quality shoes, call ${phone} for bulk orders` }),
+      );
+      expect(told).toEqual({ ok: false, error: "A description cannot contain links, contact details, HTML or secrets." });
+    }
+  });
+
+  it("lets a closed shop or suspended seller look but not request changes", async () => {
+    const ctx = await sellerWithShop();
+    const product = await ctx.product();
+    const readOnly = { ...ctx, actor: { ...ctx.actor, readOnly: true } };
+    expect((await ask(readOnly, toolCall("get_my_products", {}))).told).toMatchObject({ ok: true });
+    expect((await ask(readOnly, toolCall("update_product_stock", { productId: product.id, stock: 1 }))).told).toEqual({
+      ok: false,
+      error: "Changes are not available while your shop is closed or your account is suspended.",
+    });
+    expect(await sellerContext(ctx.seller.id, ctx.shop.id, true)).toMatch(/no changes can be requested/);
   });
 });

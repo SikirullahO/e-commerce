@@ -87,17 +87,17 @@ const CUSTOMER: Persona = {
   unavailable: "The shopping assistant is not available right now.",
 };
 
-/** A closed shop counts as no shop: its listings cannot be managed. */
-const openShopId = (req: Request) => (req.seller?.shop && !req.seller.shop.closedAt ? req.seller.shop.id : null);
+/** A closed shop, or a suspended seller, can still look at their data but change nothing. */
+const sellerReadOnly = (req: Request) => Boolean(req.seller!.suspendedAt || req.seller!.shop?.closedAt);
 
 const SELLER: Persona = {
   ref: (req) => {
     if (!req.seller) throw new AuthError();
     return { type: "seller", id: req.seller.id };
   },
-  actor: (req) => ({ role: "seller", sellerId: req.seller!.id, shopId: openShopId(req) }),
+  actor: (req) => ({ role: "seller", sellerId: req.seller!.id, shopId: req.seller!.shop?.id ?? null, readOnly: sellerReadOnly(req) }),
   agent: seller,
-  context: (req) => sellerContext(req.seller!.id, openShopId(req)),
+  context: (req) => sellerContext(req.seller!.id, req.seller!.shop?.id ?? null, sellerReadOnly(req)),
   memory: {
     enabled: async (req) => !req.seller!.suspendedAt,
     list: listSellerMemory,

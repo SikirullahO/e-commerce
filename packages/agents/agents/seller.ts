@@ -31,14 +31,19 @@ You cannot see other sellers' data, buyers' contact details, payouts settings or
  * assistant to remember, and their recently confirmed changes (their
  * previously approved decisions), all as data.
  */
-export const sellerContext = async (sellerId: string, shopId: string | null) => {
+export const sellerContext = async (sellerId: string, shopId: string | null, readOnly = false) => {
   const [settings, notes, approved] = await Promise.all([
     shopId ? findShopSettings(shopId) : Promise.resolve(null),
     listSellerMemory(sellerId),
     listMyApprovalRequests({ type: "seller", id: sellerId }, { status: "completed", limit: 5, offset: 0 }),
   ]);
   const parts: string[] = [];
-  if (!shopId) parts.push("This seller has no open shop: explain that they need to set up or restore their shop first.");
+  if (!shopId) parts.push("This seller has no shop yet: explain that they need to set one up first.");
+  else if (readOnly) {
+    parts.push(
+      "This shop is closed or the account is suspended: you can look at its data, but no changes can be requested. Point the seller to their dashboard banner.",
+    );
+  }
   if (settings) parts.push(`The shop's low-stock alert is set at ${settings.lowStockThreshold} items.`);
   if (notes.length > 0) {
     await touchSellerMemory(sellerId);

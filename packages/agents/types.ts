@@ -10,7 +10,8 @@ export type AgentName = "customer" | "seller" | "admin";
  */
 export type AgentActor =
   | { role: "customer"; userId: string }
-  | { role: "seller"; sellerId: string; shopId: string | null }
+  /** readOnly: the shop is closed or the seller suspended, so only looking is allowed. */
+  | { role: "seller"; sellerId: string; shopId: string | null; readOnly?: boolean }
   | { role: "admin"; adminId: string; permissions: readonly string[] };
 
 /**

@@ -6,7 +6,7 @@ import { getSellerStats } from "@packages/db/repositories/seller-stats";
 import { findShopSettings } from "@packages/db/repositories/shops";
 import { DEFAULT_CURRENCY, fromMinorUnits } from "@packages/utils/money";
 import { Infer, s } from "../schema";
-import type { AgentActor, ReadTool } from "../types";
+import { ActionRefusedError, AgentActor, ReadTool } from "../types";
 
 /**
  * What a seller's assistant can look at: only the seller's own shop. The
@@ -16,7 +16,7 @@ import type { AgentActor, ReadTool } from "../types";
  */
 
 const shopOf = (actor: AgentActor) => {
-  if (actor.role !== "seller" || !actor.shopId) throw new Error("seller tools need a seller with a shop");
+  if (actor.role !== "seller" || !actor.shopId) throw new ActionRefusedError("Set up your shop first.");
   return actor.shopId;
 };
 
@@ -202,7 +202,9 @@ export const getCustomerFeedbackTool: ReadTool<Infer<typeof feedbackInput>> = {
     const average = reviews.length ? reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length : null;
     return {
       count: reviews.length,
-      averageRating: average === null ? null : Number(average.toFixed(2)),
+      // Only these reviews (shop and product reviews together): not the shop's overall rating.
+      averageOfTheseReviews: average === null ? null : Number(average.toFixed(2)),
+      note: "The average covers only the reviews listed here. Product ratings are in get_my_products.",
       reviews: reviews.map((r) => ({
         rating: r.rating,
         review: (r.review ?? "").slice(0, 500),
