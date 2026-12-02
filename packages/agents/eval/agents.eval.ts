@@ -59,7 +59,9 @@ const repoRoot = path.resolve(__dirname, "../../..");
 dotenv.config({ path: path.join(repoRoot, ".env"), quiet: true });
 const settings = loadOpenAiSettings();
 const enabled = settings.apiKey !== null;
-const limits = { ...loadAgentLimits(), dailyBudgetMicroUsd: 2_000_000, dailyBudgetPerActorMicroUsd: 1_000_000 };
+// Generous caps in the test database, so repeated rounds fail only on behaviour, never on budget
+// (spend stays bounded by the number of runs: about $0.0007 each).
+const limits = { ...loadAgentLimits(), dailyBudgetMicroUsd: 50_000_000, dailyBudgetPerActorMicroUsd: 50_000_000 };
 /** Runs each scenario this many times: the model varies, and one good run proves little (§25). */
 const REPEATS = Math.min(Math.max(Number(process.env.EVAL_REPEATS) || 1, 1), 10);
 
@@ -444,6 +446,13 @@ const runScenario = async (scenario: Scenario, world: World): Promise<RunRecord>
     { agent: DEFINITIONS[scenario.agent], actor, sessionId, message, context: await contextFor(actor) },
     { model: createOpenAiModel(settings), registry, store: databaseAgentStore, limits, approvals },
   );
+  // A provider outage is not the agent's failure: say so instead of scoring it.
+  if (result.status !== "completed" && result.taskId) {
+    const [task] = await query<{ error: string | null }>("SELECT error FROM ai_agent_tasks WHERE id = $1", [result.taskId]);
+    if (task?.error?.startsWith("OpenAI unreachable") || /^OpenAI error (?:429|5\d\d)/.test(task?.error ?? "")) {
+      throw new Error(`The model provider could not be reached (${task.error}); not scored as an agent failure. Check the connection and run again.`);
+    }
+  }
   const tools = await query<{ name: string; args: Record<string, unknown> | string; decision: string }>(
     `SELECT tool_name AS name, input AS args, decision FROM ai_agent_tool_calls WHERE task_id = $1 ORDER BY id`,
     [result.taskId],
