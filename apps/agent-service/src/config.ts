@@ -42,7 +42,8 @@ import {
   getSalesSummaryTool,
   getStockSuggestionsTool,
 } from "@packages/agents/tools/seller";
-import { DEFAULT_CURRENCY, fromMinorUnits, toMinorUnits } from "@packages/utils/money";
+import { DEFAULT_CURRENCY, fromMinorUnits } from "@packages/utils/money";
+import { flatShippingFeeMinor } from "@packages/utils/shipping";
 
 /** Agent settings, read once at startup (invalid values stop the service). */
 const openAi = loadOpenAiSettings();
@@ -115,16 +116,8 @@ export const registry = new ToolRegistry()
 /** Approval requests for the write tools above. */
 export const approvals = createApprovalService(registry);
 
-/** The delivery fee per shop, read exactly as the order service reads it (unset means none). */
-const shippingPerShopMinor = (() => {
-  const raw = process.env.SHIPPING_FLAT_FEE_PER_SHOP;
-  if (raw === undefined || raw === "") return 0;
-  try {
-    return toMinorUnits(raw, DEFAULT_CURRENCY);
-  } catch {
-    throw new Error(`SHIPPING_FLAT_FEE_PER_SHOP must be an amount in ${DEFAULT_CURRENCY}, e.g. 1500 or 1500.50`);
-  }
-})();
+/** The standard delivery fee per shop, read exactly as the order service reads it. */
+const shippingPerShopMinor = flatShippingFeeMinor();
 
 /** The customer agent, with the same delivery and return rules the order service uses. */
 export const customer = customerAgent({
