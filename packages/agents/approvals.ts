@@ -232,7 +232,13 @@ export const createApprovalService = (registry: ToolRegistry) => {
         return await fail("The account that asked for this can no longer do it.", "approval_actor_not_allowed");
       }
       return await withTransaction(async (client) => {
-        const result = await tool.execute(input, { actor, expected: request.expected, db: client, approvalId: request.id });
+        const result = await tool.execute(input, {
+          actor,
+          expected: request.expected,
+          db: client,
+          approvalId: request.id,
+          approvedBy: request.decidedById && request.decidedByType ? { type: request.decidedByType, id: request.decidedById } : null,
+        });
         return completeApprovalRequest(client, request.id, result ?? null);
       });
     } catch (err) {

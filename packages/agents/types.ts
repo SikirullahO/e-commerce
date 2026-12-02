@@ -87,6 +87,8 @@ export interface ExecuteContext {
   db: Queryable;
   /** Use as the idempotency key for anything outside the database. */
   approvalId: string;
+  /** The person who approved it (for audit records). */
+  approvedBy: { type: "user" | "seller" | "admin"; id: string } | null;
 }
 
 /** Changes something: only ever proposed by the agent, and carried out after a person approves. */

@@ -64,14 +64,25 @@ export class ToolRegistry {
     return this.tools.get(name);
   }
 
-  /** The tools an agent is offered (the policy still checks each call). */
-  forAgent(agent: AgentName): AgentTool[] {
-    return [...this.tools.values()].filter((tool) => tool.roles.includes(agent));
+  /**
+   * The tools an agent is offered: for a given actor, only those the policy
+   * would not deny (an admin sees only tools their permissions allow). The
+   * policy still checks each call.
+   */
+  forAgent(agent: AgentName, actor?: AgentActor): AgentTool[] {
+    return [...this.tools.values()].filter(
+      (tool) => {
+        if (!tool.roles.includes(agent)) return false;
+        if (!actor) return true;
+        const policy = checkToolPolicy(tool, actor);
+        return policy.allowed || policy.decision !== "denied";
+      },
+    );
   }
 
   /** What the model sees for each tool: name, description and input schema. */
-  specsFor(agent: AgentName): ToolSpec[] {
-    return this.forAgent(agent).map((tool) => ({
+  specsFor(agent: AgentName, actor?: AgentActor): ToolSpec[] {
+    return this.forAgent(agent, actor).map((tool) => ({
       name: tool.name,
       description: tool.description,
       parameters: tool.parameters.json,

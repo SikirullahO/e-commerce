@@ -264,7 +264,8 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
   const userMessage: ChatMessage = { role: "user", content: message };
   const conversation: ChatMessage[] = [...history.messages, userMessage];
   const newMessages: ChatMessage[] = [userMessage];
-  const tools = registry.specsFor(input.agent.name);
+  // Only the tools this person may use are offered (fewer tokens, fewer refused attempts).
+  const tools = registry.specsFor(input.agent.name, input.actor);
   const system = [
     input.agent.instructions.trim(),
     SYSTEM_RULES.trim(),
