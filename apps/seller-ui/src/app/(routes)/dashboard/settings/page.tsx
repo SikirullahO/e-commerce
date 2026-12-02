@@ -17,6 +17,8 @@ import {
 } from "apps/seller-ui/src/shared/modules/shop/shop-api";
 
 const TABS = ["General", "Custom domains", "Withdraw method"] as const;
+// Element ids cannot contain spaces.
+const slug = (name: string) => name.toLowerCase().replace(/\s+/g, "-");
 type Tab = (typeof TABS)[number];
 const RESTORE_DAYS = 30;
 
@@ -234,9 +236,9 @@ const SettingsPage = () => {
             key={name}
             type="button"
             role="tab"
-            id={`tab-${name}`}
+            id={`tab-${slug(name)}`}
             aria-selected={tab === name}
-            aria-controls={`panel-${name}`}
+            aria-controls={`panel-${slug(name)}`}
             onClick={() => setTab(name)}
             className={`-mb-px border-b-2 px-1 pb-3 text-sm font-semibold ${
               tab === name ? "border-sky-500 text-white" : "border-transparent text-slate-400 hover:text-slate-200"
@@ -247,7 +249,7 @@ const SettingsPage = () => {
         ))}
       </div>
 
-      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="mt-6 max-w-3xl space-y-6">
+      <div role="tabpanel" id={`panel-${slug(tab)}`} aria-labelledby={`tab-${slug(tab)}`} className="mt-6 max-w-3xl space-y-6">
         {tab === "Withdraw method" ? (
           <WithdrawMethod />
         ) : tab === "Custom domains" ? (

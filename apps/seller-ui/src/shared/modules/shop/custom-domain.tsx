@@ -40,20 +40,27 @@ const STATUS = {
 };
 
 const CopyButton = ({ value, label }: { value: string; label: string }) => {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
+  const copy = () => {
+    // The clipboard needs a secure page and permission; say so when it is refused.
+    const done = (result: "yes" | "failed") => {
+      setCopied(result);
+      setTimeout(() => setCopied(null), 1_500);
+    };
+    if (!navigator.clipboard?.writeText) return done("failed");
+    navigator.clipboard.writeText(value).then(
+      () => done("yes"),
+      () => done("failed"),
+    );
+  };
   return (
     <button
       type="button"
       aria-label={`Copy ${label}`}
-      onClick={() =>
-        navigator.clipboard.writeText(value).then(() => {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1_500);
-        })
-      }
+      onClick={copy}
       className="ml-2 inline-flex items-center gap-1 rounded border border-slate-700 px-2 py-0.5 text-xs text-slate-300 hover:bg-slate-800"
     >
-      <Copy size={12} aria-hidden /> {copied ? "Copied" : "Copy"}
+      <Copy size={12} aria-hidden /> {copied === "yes" ? "Copied" : copied === "failed" ? "Copy it by hand" : "Copy"}
     </button>
   );
 };
@@ -89,9 +96,18 @@ const CustomDomain = () => {
     },
   });
 
+  // Only the latest action's error is shown.
+  const resetErrors = () => {
+    add.reset();
+    verify.reset();
+    remove.reset();
+  };
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (input.trim() && !add.isPending) add.mutate(input.trim());
+    if (!input.trim() || add.isPending) return;
+    resetErrors();
+    add.mutate(input.trim());
   };
 
   if (data.isError) return <p role="alert" className="text-red-400">{errorMessage(data.error, "Your domain settings could not be loaded.")}</p>;
@@ -190,7 +206,10 @@ const CustomDomain = () => {
             <button
               type="button"
               disabled={verify.isPending}
-              onClick={() => verify.mutate()}
+              onClick={() => {
+                resetErrors();
+                verify.mutate();
+              }}
               className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-4 py-2 font-medium hover:bg-sky-500 disabled:opacity-50"
             >
               <RefreshCw size={14} className={verify.isPending ? "animate-spin" : ""} aria-hidden />
@@ -199,13 +218,21 @@ const CustomDomain = () => {
             <button
               type="button"
               disabled={remove.isPending}
-              onClick={() => window.confirm(`Remove ${domain.domain}? Your shop stops showing on it at once.`) && remove.mutate()}
+              onClick={() => {
+                if (!window.confirm(`Remove ${domain.domain}? Your shop stops showing on it at once.`)) return;
+                resetErrors();
+                remove.mutate();
+              }}
               className="inline-flex items-center gap-2 rounded-lg border border-red-900 px-4 py-2 text-red-300 hover:bg-red-950/40 disabled:opacity-50"
             >
               <Trash2 size={14} aria-hidden /> Remove domain
             </button>
           </div>
-          <p className="text-xs text-slate-500">Verified domains are checked again every day; one whose TXT record disappears stops showing your shop.</p>
+          <p className="text-xs text-slate-500">
+            Verified domains are checked again every day; one whose TXT record disappears stops showing your shop, and is removed after
+            30 days. A domain not verified within 7 days is removed. If another shop proves the domain with its own TXT record, the
+            domain moves to that shop.
+          </p>
         </div>
       )}
       {error && <p role="alert" className="mt-3 text-red-400">{errorMessage(error, "That could not be done. Please try again.")}</p>}
