@@ -51,6 +51,7 @@ export const verificationRecord = (domain: string, token: string) => ({
 export interface TxtResolver {
   resolveTxt(name: string): Promise<string[][]>;
   resolveCname(name: string): Promise<string[]>;
+  resolve4(name: string): Promise<string[]>;
 }
 
 export const systemResolver = (): TxtResolver => new Resolver({ timeout: 5_000, tries: 2 });
@@ -60,8 +61,24 @@ export type VerificationResult =
   | { ok: false; error: string; pointsToEbuy: boolean };
 
 /**
+ * Whether the domain sends visitors to `target`: a CNAME to it, or (for a
+ * root domain, where DNS companies offer ALIAS/ANAME records that answer
+ * with addresses) the same IPv4 addresses as the target.
+ */
+const pointsAt = async (domain: string, target: string, resolver: TxtResolver) => {
+  const wanted = target.toLowerCase();
+  const cname = await resolver.resolveCname(domain).catch(() => [] as string[]);
+  if (cname.some((name) => name.replace(/\.$/, "").toLowerCase() === wanted)) return true;
+  const [mine, theirs] = await Promise.all([
+    resolver.resolve4(domain).catch(() => [] as string[]),
+    resolver.resolve4(target).catch(() => [] as string[]),
+  ]);
+  return mine.length > 0 && mine.every((address) => theirs.includes(address));
+};
+
+/**
  * Looks up the TXT record proving control of the domain, and whether the
- * domain already points at Ebuy (a CNAME to `target`). Only the TXT record
+ * domain already points at Ebuy (see pointsAt). Only the TXT record
  * decides; the CNAME is reported so the seller knows traffic will arrive.
  */
 export const verifyShopDomain = async (
@@ -71,10 +88,7 @@ export const verifyShopDomain = async (
   resolver: TxtResolver = systemResolver(),
 ): Promise<VerificationResult> => {
   const record = verificationRecord(domain, token);
-  const pointsToEbuy = await resolver
-    .resolveCname(domain)
-    .then((names) => names.some((name) => name.replace(/\.$/, "").toLowerCase() === target.toLowerCase()))
-    .catch(() => false);
+  const pointsToEbuy = await pointsAt(domain, target, resolver);
   try {
     // A TXT record may arrive split into chunks; join each record first.
     const values = (await resolver.resolveTxt(record.name)).map((chunks) => chunks.join(""));

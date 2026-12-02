@@ -19,7 +19,7 @@ describe("parseShopDomain", () => {
 
 describe("verifyShopDomain", () => {
   const record = verificationRecord("shop.ada.ng", "a".repeat(32));
-  const resolver = (txt: string[][] | Error, cname: string[] | Error = []): TxtResolver => ({
+  const resolver = (txt: string[][] | Error, cname: string[] | Error = [], a: Record<string, string[]> = {}): TxtResolver => ({
     resolveTxt: async (name) => {
       expect(name).toBe("_ebuy-verify.shop.ada.ng");
       if (txt instanceof Error) throw txt;
@@ -29,6 +29,7 @@ describe("verifyShopDomain", () => {
       if (cname instanceof Error) throw cname;
       return cname;
     },
+    resolve4: async (name) => a[name] ?? [],
   });
 
   it("passes only with the exact token, even when the record arrives in chunks", async () => {
@@ -50,5 +51,13 @@ describe("verifyShopDomain", () => {
       ok: false,
       error: expect.stringMatching(/did not answer in time/),
     });
+  });
+
+  it("accepts a root domain's ALIAS record answering with Ebuy's addresses", async () => {
+    const ok = [["ebuy-verification=" + "a".repeat(32)]];
+    const alias = resolver(ok, [], { "shop.ada.ng": ["203.0.113.7"], "shops.ebuy.ng": ["203.0.113.7", "203.0.113.8"] });
+    expect(await verifyShopDomain("shop.ada.ng", "a".repeat(32), "shops.ebuy.ng", alias)).toEqual({ ok: true, pointsToEbuy: true });
+    const elsewhere = resolver(ok, [], { "shop.ada.ng": ["198.51.100.1"], "shops.ebuy.ng": ["203.0.113.7"] });
+    expect(await verifyShopDomain("shop.ada.ng", "a".repeat(32), "shops.ebuy.ng", elsewhere)).toEqual({ ok: true, pointsToEbuy: false });
   });
 });
