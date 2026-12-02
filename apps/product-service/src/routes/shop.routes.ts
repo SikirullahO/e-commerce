@@ -21,6 +21,7 @@ import {
   uploadOwnShopImage,
 } from "../controllers/seller-shop.controller";
 import { createEvent, endEvent, listEvents } from "../controllers/seller-event.controller";
+import { deleteOwnDelivery, getOwnDelivery, putOwnDelivery } from "../controllers/delivery.controller";
 import {
   deleteOwnDomain,
   getOwnDomain,
@@ -51,6 +52,11 @@ router.post("/seller/shop/images/:kind", isSellerAuthenticated, uploadOwnShopIma
 router.put("/seller/shop/settings", isSellerAuthenticated, updateOwnShopSettings);
 router.post("/seller/shop/close", isSellerAuthenticated, closeOwnShop);
 router.post("/seller/shop/restore", isSellerAuthenticated, restoreOwnShop);
+
+// The shop's own delivery prices (without them, the platform's flat fee applies).
+router.get("/seller/shop/delivery", isSellerAuthenticated, getOwnDelivery);
+router.put("/seller/shop/delivery", isSellerAuthenticated, putOwnDelivery);
+router.delete("/seller/shop/delivery", isSellerAuthenticated, deleteOwnDelivery);
 
 // The shop's own domain (proved with a DNS record), and lookups for the storefront and the web server.
 router.get("/seller/shop/domain", isSellerAuthenticated, getOwnDomain);
