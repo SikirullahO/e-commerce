@@ -5,7 +5,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { ChevronDown, ChevronRight, Loader2, Lock, ShieldCheck } from "lucide-react";
 import axiosInstance from "apps/admin-ui/src/utils/axiosInstance";
 import useAdmin, { AdminPermission } from "apps/admin-ui/src/hooks/useAdmin";
-import { errorMessage, formatDateTime } from "apps/admin-ui/src/shared/format";
+import { errorMessage, formatDateTime, moneyFromMinor } from "apps/admin-ui/src/shared/format";
 
 /**
  * The approval dashboard (specification §17). "To review" lists requests
@@ -89,6 +89,17 @@ const STATUS_TEXT: Record<Status, string> = {
 };
 const RISK_STYLE = { low: "bg-slate-700 text-slate-200", medium: "bg-amber-500/15 text-amber-300", high: "bg-red-500/15 text-red-300" };
 const AGENT_TEXT = { customer: "Shopping assistant", seller: "Business assistant", admin: "Operations assistant" };
+/** Every action an assistant can propose today (the filter also adds any it sees in the list). */
+const KNOWN_ACTIONS = [
+  "add_to_cart",
+  "update_product_stock",
+  "change_product_price",
+  "update_product_description",
+  "publish_product",
+  "suspend_seller",
+  "take_down_product",
+  "issue_refund",
+];
 /** Actions agents may never take, whatever the rules say (the database refuses them too). */
 const NEVER_BY_AGENT = new Set(["initiate_payment", "change_payout_details", "modify_admin_permissions", "change_platform_settings"]);
 const PERMISSIONS: AdminPermission[] = [
@@ -180,7 +191,7 @@ const RequestDetail = ({ id }: { id: string }) => {
       <p className="text-xs text-slate-500">
         Fingerprint {a.paramsHash.slice(0, 16)}… · {a.resource.type} {a.resource.id} ·{" "}
         {a.approver === "admin" ? `reviewed by an admin with ${a.reviewPermission}` : "confirmed by the person themself"}
-        {a.amountMinor !== null ? ` · amount ₦${(a.amountMinor / 100).toLocaleString("en-NG")}` : ""}
+        {a.amountMinor !== null ? ` · amount ${moneyFromMinor(a.amountMinor, "NGN")}` : ""}
       </p>
 
       <section>
@@ -387,6 +398,7 @@ const RequestList = ({ scope, actions }: { scope: "review" | "all"; actions: str
                     <span className="mt-1 block text-white">{request.summary}</span>
                     <span className="mt-1 block text-xs text-slate-500">
                       {AGENT_TEXT[request.agent]} · asked by {personText(request.requester)} · {formatDateTime(request.createdAt)}
+                      {request.status === "pending" ? ` · expires ${formatDateTime(request.expiresAt)}` : ""}
                       {request.decidedBy ? ` · decided by ${personText(request.decidedBy)}` : ""}
                     </span>
                   </span>
@@ -403,11 +415,21 @@ const RequestList = ({ scope, actions }: { scope: "review" | "all"; actions: str
       )}
       {list.data && (page > 0 || list.data.hasMore) && (
         <div className="flex items-center gap-3 text-sm">
-          <button type="button" disabled={page === 0} onClick={() => setPage((p) => p - 1)} className="rounded border border-slate-700 px-3 py-1 disabled:opacity-40">
+          <button
+            type="button"
+            disabled={page === 0 || list.isPlaceholderData}
+            onClick={() => setPage((p) => p - 1)}
+            className="rounded border border-slate-700 px-3 py-1 disabled:opacity-40"
+          >
             Previous
           </button>
           <span className="text-slate-400">Page {page + 1}</span>
-          <button type="button" disabled={!list.data.hasMore} onClick={() => setPage((p) => p + 1)} className="rounded border border-slate-700 px-3 py-1 disabled:opacity-40">
+          <button
+            type="button"
+            disabled={!list.data.hasMore || list.isPlaceholderData}
+            onClick={() => setPage((p) => p + 1)}
+            className="rounded border border-slate-700 px-3 py-1 disabled:opacity-40"
+          >
             Next
           </button>
         </div>
@@ -424,16 +446,27 @@ const PolicyRow = ({ policy, editable }: { policy: Policy; editable: boolean }) 
   const [editing, setEditing] = useState(false);
   const [mode, setMode] = useState(policy.mode);
   const [permission, setPermission] = useState(policy.reviewPermission ?? "");
-  const [above, setAbove] = useState(policy.reviewAboveMinor === null ? "" : String(policy.reviewAboveMinor / 100));
+  const [above, setAbove] = useState("");
   const [minutes, setMinutes] = useState(String(policy.expiresMinutes));
+  /** Opens the editor with the rule as it is saved now (another admin may have changed it). */
+  const startEditing = () => {
+    setMode(policy.mode);
+    setPermission(policy.reviewPermission ?? "");
+    setAbove(policy.reviewAboveMinor === null ? "" : String(policy.reviewAboveMinor / 100));
+    setMinutes(String(policy.expiresMinutes));
+    setEditing(true);
+  };
   const save = useMutation({
-    mutationFn: () =>
-      axiosInstance.put(`/agent/api/admin/approval-policies/${policy.action}`, {
+    mutationFn: () => {
+      const limited = mode === "confirm" && above !== "";
+      return axiosInstance.put(`/agent/api/admin/approval-policies/${policy.action}`, {
         mode,
-        reviewPermission: mode === "review" || above ? permission || null : null,
-        reviewAboveMinor: mode === "confirm" && above ? Math.round(Number(above) * 100) : null,
+        // Only what the chosen mode uses: a reviewer for review, or for confirm above a limit.
+        reviewPermission: mode === "review" || limited ? permission || null : null,
+        reviewAboveMinor: limited ? Math.round(Number(above) * 100) : null,
         expiresMinutes: Number(minutes),
-      }),
+      });
+    },
     onSuccess: () => {
       setEditing(false);
       queryClient.invalidateQueries({ queryKey: ["admin-ai-policies"] });
@@ -444,7 +477,7 @@ const PolicyRow = ({ policy, editable }: { policy: Policy; editable: boolean }) 
       ? "Assistants may not do this"
       : policy.mode === "review"
         ? `Another admin with ${policy.reviewPermission} reviews it`
-        : `The person confirms it${policy.reviewAboveMinor !== null ? `; above ₦${(policy.reviewAboveMinor / 100).toLocaleString("en-NG")} an admin with ${policy.reviewPermission} reviews it` : ""}`;
+        : `The person confirms it${policy.reviewAboveMinor !== null ? `; above ${moneyFromMinor(policy.reviewAboveMinor, "NGN")} an admin with ${policy.reviewPermission} reviews it` : ""}`;
 
   return (
     <li className="rounded-lg border border-slate-800 bg-slate-900 p-4 text-sm">
@@ -460,7 +493,7 @@ const PolicyRow = ({ policy, editable }: { policy: Policy; editable: boolean }) 
           {locked && <p className="mt-1 text-xs text-slate-500">Never an assistant action: payments, payout details, admin rights and platform settings stay with people.</p>}
         </div>
         {editable && !locked && !editing && (
-          <button type="button" onClick={() => setEditing(true)} className="rounded-lg border border-slate-600 px-3 py-1.5 hover:bg-slate-800">
+          <button type="button" onClick={startEditing} className="rounded-lg border border-slate-600 px-3 py-1.5 hover:bg-slate-800">
             Change
           </button>
         )}
@@ -535,7 +568,7 @@ const AiRequestsPage = () => {
     queryFn: async () => (await axiosInstance.get<{ policies: Policy[] }>("/agent/api/admin/approval-policies")).data.policies,
     enabled: auditor,
   });
-  const actions = policies.data?.map((p) => p.action) ?? ["suspend_seller", "take_down_product"];
+  const actions = [...new Set([...KNOWN_ACTIONS, ...(policies.data?.map((p) => p.action) ?? [])])].sort();
 
   return (
     <div className="max-w-5xl space-y-6 text-white">
