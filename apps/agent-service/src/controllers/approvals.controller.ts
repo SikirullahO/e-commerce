@@ -12,11 +12,15 @@ import {
   ApprovalRisk,
   ApprovalStatus,
   Decider,
+  AdminApprovalRequest,
+  canAuditApprovals,
+  canDecideApproval,
   findApprovalRequestFor,
+  findApprovalRequestForAdmin,
+  listApprovalRequestsForAdmin,
   listApprovalEvents,
   listApprovalPolicies,
   listMyApprovalRequests,
-  listReviewApprovalRequests,
   updateApprovalPolicy,
 } from "@packages/db/repositories/approvals";
 import type { AgentName } from "@packages/db/repositories/agents";
@@ -172,19 +176,65 @@ export const cancel = decision("cancel");
 
 // ------------------------------------------------------------ admin review
 
-/** GET /admin/approval-requests?status&agent&action&risk: requests this admin may review. */
+const ACTOR_TYPES = ["user", "seller", "admin"] as const;
+
+/** What the admin dashboard shows of a request: everything, with names, and whether this admin may decide it now. */
+const forDashboard = (request: AdminApprovalRequest, who: Decider) => ({
+  ...forReviewer(request),
+  requester: { type: request.actorType, id: request.actorId, name: request.requesterName, email: request.requesterEmail },
+  decidedBy: request.decidedById ? { type: request.decidedByType, id: request.decidedById, name: request.deciderName } : null,
+  canDecide: canDecideApproval(request, who),
+});
+
+/**
+ * GET /admin/approval-requests?scope&status&agent&action&risk&actorType&requester&limit&offset
+ * scope=review (default): requests this admin's permissions let them decide.
+ * scope=all: every request, for admins who can view the audit log (looking only).
+ */
 export const listForReview = wrap(async (req, res) => {
   const me = deciderOf(req);
+  const scope = oneOf(req.query.scope, ["review", "all"] as const, "scope") ?? "review";
+  if (scope === "all" && !canAuditApprovals(me)) throw new ForbiddenError("Your admin role does not allow viewing every request.");
   const action = typeof req.query.action === "string" && /^[a-z][a-z0-9_]{1,63}$/.test(req.query.action) ? req.query.action : undefined;
   if (req.query.action !== undefined && req.query.action !== "" && !action) throw new ValidationError("Unknown action.");
-  const rows = await listReviewApprovalRequests(me.permissions ?? [], {
+  const requester = typeof req.query.requester === "string" ? req.query.requester.trim() : "";
+  if (requester.length > 60) throw new ValidationError("Search with up to 60 characters.");
+  const { limit, offset } = paging(req);
+  // One more than asked tells whether there is a next page.
+  const rows = await listApprovalRequestsForAdmin(me.permissions ?? [], {
+    scope,
     status: oneOf(req.query.status, STATUSES, "status"),
     agent: oneOf(req.query.agent, AGENTS, "agent"),
     risk: oneOf(req.query.risk, RISKS, "risk"),
+    actorType: oneOf(req.query.actorType, ACTOR_TYPES, "requester type"),
     action,
-    ...paging(req),
+    requester: requester || undefined,
+    limit: limit + 1,
+    offset,
   });
-  res.status(200).json({ success: true, approvals: rows.map(forReviewer) });
+  res.status(200).json({
+    success: true,
+    approvals: rows.slice(0, limit).map((row) => forDashboard(row, me)),
+    hasMore: rows.length > limit,
+  });
+});
+
+/** GET /admin/approval-requests/:id: one request with its full history, for a reviewer or an auditor. */
+export const getForAdmin = wrap(async (req, res) => {
+  const me = deciderOf(req);
+  const found = await findApprovalRequestForAdmin(idParam(req), me);
+  if (!found) throw new NotFoundError("Approval request not found.");
+  res.status(200).json({
+    success: true,
+    approval: { ...forDashboard(found.request, me), result: found.request.result },
+    events: found.events.map((event) => ({
+      fromStatus: event.fromStatus,
+      toStatus: event.toStatus,
+      by: { type: event.byType, name: event.byType === "system" ? "Ebuy (automatic)" : event.byName },
+      details: event.details,
+      createdAt: event.createdAt,
+    })),
+  });
 });
 
 /** POST /admin/approval-requests/:id/approve { note } */

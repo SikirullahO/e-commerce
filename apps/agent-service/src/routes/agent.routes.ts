@@ -11,6 +11,7 @@ import {
   approve,
   cancel,
   confirm,
+  getForAdmin,
   getOne,
   getPolicies,
   listForReview,
@@ -59,7 +60,7 @@ for (const [role, auth] of roles) {
 
 // Admin review: each request also needs the permission its policy names (checked per request).
 router.get("/admin/approval-requests", isAdminAuthenticated, listForReview);
-router.get("/admin/approval-requests/:id", isAdminAuthenticated, getOne);
+router.get("/admin/approval-requests/:id", isAdminAuthenticated, getForAdmin);
 router.post("/admin/approval-requests/:id/approve", isAdminAuthenticated, approve);
 router.post("/admin/approval-requests/:id/reject", isAdminAuthenticated, reject);
 

@@ -367,6 +367,104 @@ export const listReviewApprovalRequests = (
     db,
   );
 
+// ------------------------------------------------------- admin dashboard
+
+/** Admins with the audit-log permission may look at every request (never decide them for that reason). */
+export const canAuditApprovals = (who: Decider) => who.type === "admin" && (who.permissions ?? []).includes("view_audit_log");
+
+/** Who asked and who decided, by name, for the admin dashboard (never sent to a model). */
+export interface AdminApprovalRequest extends ApprovalRequest {
+  requesterName: string | null;
+  requesterEmail: string | null;
+  deciderName: string | null;
+}
+
+export interface AdminApprovalEvent extends ApprovalEvent {
+  byName: string | null;
+}
+
+/** A person's name and email from whichever account table their type points to. */
+const personSql = (typeCol: string, idCol: string, field: "name" | "email") => `
+  CASE ${typeCol}
+    WHEN 'user' THEN (SELECT x.${field} FROM users x WHERE x.id = ${idCol})
+    WHEN 'seller' THEN (SELECT x.${field} FROM sellers x WHERE x.id = ${idCol})
+    WHEN 'admin' THEN (SELECT x.${field} FROM admins x WHERE x.id = ${idCol})
+  END`;
+
+const WITH_PEOPLE = `
+  SELECT r.*, ${personSql('r."actorType"', 'r."actorId"', "name")} AS "requesterName",
+         ${personSql('r."actorType"', 'r."actorId"', "email")} AS "requesterEmail",
+         ${personSql('r."decidedByType"', 'r."decidedById"', "name")} AS "deciderName"
+  FROM (SELECT ${REQUEST_COLUMNS} FROM ai_approval_requests) r`;
+
+export interface AdminApprovalFilters {
+  /** review: requests this admin's permissions let them decide; all: every request (auditors). */
+  scope: "review" | "all";
+  status?: ApprovalStatus;
+  agent?: AgentName;
+  action?: string;
+  risk?: ApprovalRisk;
+  actorType?: ActorType;
+  /** Part of the requester's name or email. */
+  requester?: string;
+  limit: number;
+  offset: number;
+}
+
+const escapeLike = (term: string) => term.replace(/[\\%_]/g, (char) => `\\${char}`);
+
+/** Requests for the admin dashboard, newest first. The caller checks that `all` is allowed. */
+export const listApprovalRequestsForAdmin = (permissions: readonly string[], filters: AdminApprovalFilters, db?: Queryable) =>
+  query<AdminApprovalRequest>(
+    `SELECT * FROM (${WITH_PEOPLE}) p
+     WHERE ($1 = 'all' OR (p.approver = 'admin' AND p."reviewPermission" = ANY($2::text[])))
+       AND ($3::text IS NULL OR p.status = $3) AND ($4::text IS NULL OR p.agent = $4)
+       AND ($5::text IS NULL OR p.action = $5) AND ($6::text IS NULL OR p.risk = $6)
+       AND ($7::text IS NULL OR p."actorType" = $7)
+       AND ($8::text IS NULL OR p."requesterName" ILIKE $8 OR p."requesterEmail" ILIKE $8)
+     ORDER BY p."createdAt" DESC, p.id
+     LIMIT $9 OFFSET $10`,
+    [
+      filters.scope,
+      [...permissions],
+      filters.status ?? null,
+      filters.agent ?? null,
+      filters.action ?? null,
+      filters.risk ?? null,
+      filters.actorType ?? null,
+      filters.requester ? `%${escapeLike(filters.requester)}%` : null,
+      filters.limit,
+      filters.offset,
+    ],
+    db,
+  );
+
+/**
+ * One request with its full history for an admin who may review it or
+ * audit requests; null otherwise (as if it did not exist).
+ */
+export const findApprovalRequestForAdmin = async (id: string, who: Decider, db?: Queryable) => {
+  const request = await queryOne<AdminApprovalRequest>(`SELECT * FROM (${WITH_PEOPLE}) p WHERE p.id = $1`, [id], db);
+  if (!request || !(canViewApproval(request, who) || canAuditApprovals(who))) return null;
+  const events = await query<AdminApprovalEvent>(
+    `SELECT e.id, e.from_status AS "fromStatus", e.to_status AS "toStatus", e.by_type AS "byType", e.by_id AS "byId",
+            e.details, e.created_at AS "createdAt", ${personSql("e.by_type", "e.by_id", "name")} AS "byName"
+     FROM ai_approval_events e WHERE e.request_id = $1 ORDER BY e.id`,
+    [id],
+    db,
+  );
+  return { request, events };
+};
+
+/** Whether this admin can approve or reject the request now (the server checks again when they do). */
+export const canDecideApproval = (request: ApprovalRequest, who: Decider) =>
+  request.status === "pending" &&
+  request.approver === "admin" &&
+  who.type === "admin" &&
+  request.reviewPermission !== null &&
+  (who.permissions ?? []).includes(request.reviewPermission) &&
+  !(request.actorType === "admin" && request.actorId === who.id);
+
 // --------------------------------------------------------------- decisions
 
 export type DecisionOutcome =

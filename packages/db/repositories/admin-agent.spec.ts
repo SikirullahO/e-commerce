@@ -9,6 +9,7 @@ import { placeOrder } from "./orders";
 import { createAdmin, createAdminRole, findActiveAdminById, findAdminRoleByName } from "./admins";
 import { createAgentSession } from "./agents";
 import { listingForReview } from "./admin-insights";
+import { canDecideApproval, findApprovalRequestForAdmin, listApprovalRequestsForAdmin } from "./approvals";
 import { AgentLimits, runAgent, ToolRegistry } from "@packages/agents";
 import { adminAgent, adminContext } from "@packages/agents/agents/admin";
 import { createApprovalService } from "@packages/agents/approvals";
@@ -280,5 +281,61 @@ describe("moderation actions the assistant prepares", () => {
     const { model, told } = await ask(viewer, toolCall("take_down_product", { productId: "00000000-0000-4000-8000-000000000000", reason: "Testing the permission check" }));
     expect(model.requests[0].tools.map((t) => t.name).sort()).toEqual(["get_marketplace_overview", "get_operational_alerts"]);
     expect(told).toEqual({ ok: false, error: "Your role does not allow this." });
+  });
+});
+
+describe("the approval dashboard", () => {
+  it("shows reviewers what they may decide, auditors everything, and lets neither decide beyond their rights", async () => {
+    const requester = await newAdmin(["manage_sellers"]);
+    const reviewer = await newAdmin(["manage_sellers"]);
+    const auditor = await newAdmin(["view_audit_log"]);
+    const moderator = await newAdmin(["moderate_products"]);
+    const { seller, product } = await sellerWithProduct();
+    const suspend = (await ask(requester, toolCall("suspend_seller", { sellerId: seller.id, reason: "Repeated cancellations this month" }))).result
+      .approvals[0];
+    const takeDown = (await ask(moderator, toolCall("take_down_product", { productId: product.id, reason: "Listing looks like a counterfeit" })))
+      .result.approvals[0];
+
+    const ids = (rows: { id: string }[]) => rows.map((r) => r.id).sort();
+    // Reviewers see what their permissions cover; the auditor's review list is empty, their full list has both.
+    expect(ids(await listApprovalRequestsForAdmin(reviewer.admin.permissions, { scope: "review", limit: 10, offset: 0 }))).toEqual([suspend.id]);
+    expect(await listApprovalRequestsForAdmin(auditor.admin.permissions, { scope: "review", limit: 10, offset: 0 })).toEqual([]);
+    const all = await listApprovalRequestsForAdmin(auditor.admin.permissions, { scope: "all", limit: 10, offset: 0 });
+    expect(ids(all)).toEqual([suspend.id, takeDown.id].sort());
+    // Filters, and the requester found by name with names attached.
+    const byName = await listApprovalRequestsForAdmin(auditor.admin.permissions, {
+      scope: "all",
+      requester: requester.admin.name,
+      action: "suspend_seller",
+      risk: "high",
+      actorType: "admin",
+      status: "pending",
+      limit: 10,
+      offset: 0,
+    });
+    expect(byName.map((r) => [r.id, r.requesterName, r.requesterEmail])).toEqual([[suspend.id, requester.admin.name, requester.admin.email]]);
+    expect(await listApprovalRequestsForAdmin(auditor.admin.permissions, { scope: "all", risk: "low", limit: 10, offset: 0 })).toEqual([]);
+
+    // Seeing is not deciding: the auditor gets the full history but cannot approve.
+    const detail = (await findApprovalRequestForAdmin(suspend.id, auditor.me))!;
+    expect(detail.events.map((e) => [e.toStatus, e.byName])).toEqual([["pending", requester.admin.name]]);
+    expect(canDecideApproval(detail.request, auditor.me)).toBe(false);
+    expect(canDecideApproval(detail.request, requester.me)).toBe(false);
+    expect(canDecideApproval(detail.request, reviewer.me)).toBe(true);
+    expect(await approvals.decide(suspend.id, auditor.me, "approve")).toMatchObject({ ok: false, code: "not_found" });
+    // Someone with neither right sees nothing.
+    expect(await findApprovalRequestForAdmin(suspend.id, moderator.me)).toBeNull();
+
+    // After the reviewer decides, the history names who did what.
+    await approvals.decide(suspend.id, reviewer.me, "approve", "Checked the orders");
+    const done = (await findApprovalRequestForAdmin(suspend.id, auditor.me))!;
+    expect(done.request).toMatchObject({ status: "completed", deciderName: reviewer.admin.name });
+    expect(done.events.map((e) => [e.toStatus, e.byType])).toEqual([
+      ["pending", "admin"],
+      ["approved", "admin"],
+      ["executing", "system"],
+      ["completed", "system"],
+    ]);
+    expect(done.events[1].details).toEqual({ note: "Checked the orders" });
   });
 });
