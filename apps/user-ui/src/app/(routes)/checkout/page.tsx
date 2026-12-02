@@ -81,20 +81,39 @@ const CheckoutPage = () => {
       paymentMethod,
       appliedCoupon ?? "",
       cartSignature,
+      selectedAddressId ?? "",
     ],
     queryFn: () =>
-      previewCheckout({ paymentMethod, couponCode: appliedCoupon }),
+      previewCheckout({
+        paymentMethod,
+        couponCode: appliedCoupon,
+        addressId: selectedAddressId,
+      }),
     enabled: Boolean(user) && cart.canCheckout,
     retry: false,
   });
 
   const applyCoupon = useMutation({
     mutationFn: (code: string) =>
-      previewCheckout({ paymentMethod, couponCode: code }),
+      previewCheckout({
+        paymentMethod,
+        couponCode: code,
+        addressId: selectedAddressId,
+      }),
     onMutate: () => setCouponError(null),
     onSuccess: (_preview, code) => setAppliedCoupon(code),
-    onError: (err) => {
-      const [problem] = checkoutProblems(err);
+    onError: (err, code) => {
+      const all = checkoutProblems(err);
+      const problem = all.find((p) =>
+        ["invalid_coupon", "coupon_not_applicable"].includes(p.code),
+      );
+      // The code is fine but something else blocks the order (such as
+      // delivery to this address): keep the code; the problem shows below
+      // the totals.
+      if (!problem && all.length > 0) {
+        setAppliedCoupon(code);
+        return;
+      }
       setCouponError(
         problem?.message ?? apiErrorMessage(err, "This code cannot be used."),
       );
@@ -104,11 +123,14 @@ const CheckoutPage = () => {
   const checkout = useMutation({
     mutationFn: async () => {
       if (!selectedAddressId) throw new Error("Choose a shipping address.");
+      if (preview.data?.total == null) throw new Error("Wait for the total, then try again.");
       const { order } = await placeOrder(
         {
           addressId: selectedAddressId,
           paymentMethod,
           couponCode: appliedCoupon,
+          // The order is placed only at the total shown.
+          expectedTotal: preview.data.total,
         },
         idempotencyKey.current,
       );
@@ -136,6 +158,8 @@ const CheckoutPage = () => {
     },
     onError: (err) => {
       setProblems(checkoutProblems(err));
+      // Prices may have changed: show the current total.
+      queryClient.invalidateQueries({ queryKey: ["checkout-preview"] });
       setError(
         err instanceof Error && !("response" in err)
           ? err.message
@@ -351,9 +375,11 @@ const CheckoutPage = () => {
                 </dd>
                 <dt>Shipping</dt>
                 <dd className="text-right">
-                  {preview.data
+                  {preview.data?.shipping != null
                     ? formatMoney(preview.data.shipping, preview.data.currency)
-                    : "—"}
+                    : preview.data
+                      ? "Choose an address"
+                      : "—"}
                 </dd>
                 {preview.data && preview.data.discount > 0 && (
                   <>
@@ -369,11 +395,32 @@ const CheckoutPage = () => {
                 )}
                 <dt className="font-semibold">Total</dt>
                 <dd className="text-right font-semibold">
-                  {preview.data
+                  {preview.data?.total != null
                     ? formatMoney(preview.data.total, preview.data.currency)
                     : "—"}
                 </dd>
               </dl>
+
+              {preview.isError && !error && (
+                <div role="alert" className="mt-4 text-red-600 text-sm">
+                  {checkoutProblems(preview.error).length > 0 ? (
+                    <ul className="list-disc ml-5">
+                      {checkoutProblems(preview.error).map((problem) => (
+                        <li key={`${problem.code}-${problem.productId ?? ""}`}>
+                          {problem.message}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>
+                      {apiErrorMessage(
+                        preview.error,
+                        "The total could not be worked out. Please try again.",
+                      )}
+                    </p>
+                  )}
+                </div>
+              )}
 
               {error && (
                 <div role="alert" className="mt-4 text-red-600 text-sm">
@@ -393,7 +440,13 @@ const CheckoutPage = () => {
               <button
                 type="button"
                 disabled={
-                  !cart.canCheckout || !selectedAddressId || checkout.isPending
+                  !cart.canCheckout ||
+                  !selectedAddressId ||
+                  checkout.isPending ||
+                  // Only once the total for this address is shown.
+                  preview.isFetching ||
+                  preview.isError ||
+                  preview.data?.total == null
                 }
                 onClick={() => checkout.mutate()}
                 className="w-full mt-6 flex items-center justify-center gap-2 py-3 rounded-lg text-white bg-[#010f1c] hover:bg-[#0989FF] transition-all disabled:opacity-60 disabled:cursor-not-allowed"

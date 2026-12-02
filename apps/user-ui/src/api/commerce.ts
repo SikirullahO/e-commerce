@@ -164,21 +164,23 @@ export const changePassword = async (input: { currentPassword: string; newPasswo
 export interface CheckoutPreview {
   currency: string;
   subtotal: number;
-  shipping: number;
+  /** Null until an address is chosen: delivery depends on its state. */
+  shipping: number | null;
   discount: number;
-  total: number;
+  total: number | null;
   discountCode: string | null;
 }
 
 export const previewCheckout = async (input: {
   paymentMethod: PaymentMethod;
   couponCode?: string;
+  addressId?: string | null;
 }) =>
   (await axiosInstance.post<{ preview: CheckoutPreview }>("/order/api/checkout/preview", input))
     .data.preview;
 
 export const placeOrder = async (
-  input: { addressId: string; paymentMethod: PaymentMethod; couponCode?: string },
+  input: { addressId: string; paymentMethod: PaymentMethod; couponCode?: string; expectedTotal?: number },
   idempotencyKey: string,
 ) =>
   (
