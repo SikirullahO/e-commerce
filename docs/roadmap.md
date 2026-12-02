@@ -58,7 +58,7 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
 
 ## Later
 
-16. [ ] Custom shop domains
+16. [x] Custom shop domains
 17. [ ] Shipping providers and real delivery rates (currently ₦1,500 per shop)
 18. [ ] Refresh token rotation and signing out other devices (§11)
 19. [ ] Production readiness: deployment, secrets, HTTPS, Paystack live keys and webhook,
