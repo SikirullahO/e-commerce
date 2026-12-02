@@ -77,6 +77,14 @@ export const claimQueuedWorkflows = (limit: number, db?: Queryable) =>
     db,
   );
 
+/** Takes one particular queued run to work on; null if it is not queued (taken or finished). */
+export const claimWorkflowRun = (id: string, db?: Queryable) =>
+  queryOne<WorkflowRun>(
+    `UPDATE ai_workflow_runs SET status = 'running', started_at = now() WHERE id = $1 AND status = 'queued' RETURNING ${COLUMNS}`,
+    [id],
+    db,
+  );
+
 /** Saves progress after a step. */
 export const saveWorkflowProgress = async (id: string, steps: WorkflowStep[], costMicroUsd: number, db?: Queryable) => {
   await query(
@@ -111,7 +119,10 @@ export const finishWorkflow = async (
 export const failStuckWorkflows = async (minutes: number, db?: Queryable) =>
   (
     await query(
-      `UPDATE ai_workflow_runs SET status = 'failed', error = 'Interrupted before it finished.', finished_at = now()
+      `UPDATE ai_workflow_runs
+       SET status = 'failed', error = 'Interrupted before it finished.', finished_at = now(),
+           steps = COALESCE((SELECT jsonb_agg(CASE WHEN s ->> 'status' = 'running' THEN s || '{"status": "failed"}' ELSE s END)
+                             FROM jsonb_array_elements(steps) AS s), '[]'::jsonb)
        WHERE status = 'running' AND started_at < now() - make_interval(mins => $1) RETURNING id`,
       [minutes],
       db,
@@ -159,7 +170,7 @@ export const sellersWantingWeeklyReport = (db?: Queryable) =>
     db,
   );
 
-/** Tells the seller their report is ready, in the same transaction that finishes the run. */
+/** Tells the seller their report is ready (after the run is saved as completed). */
 export const notifyReportReady = (sellerId: string, runId: string, summary: string) =>
   withTransaction(async (client) => {
     await client.query(

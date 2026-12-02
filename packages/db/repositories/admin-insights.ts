@@ -272,11 +272,11 @@ const LISTING_FOR_REVIEW = `
 export const listingForReview = (productId: string, db?: Queryable) =>
   queryOne<ListingForReview>(`${LISTING_FOR_REVIEW} WHERE p.id = $1 AND p.deleted_at IS NULL`, [productId], db);
 
-/** Listings created in the last `days` days that are not deleted or already taken down, newest first, in one query. */
+/** Live listings (what buyers can see) created in the last `days` days, newest first, in one query. */
 export const recentListingsForReview = (days: number, limit: number, db?: Queryable) =>
   query<ListingForReview>(
     `${LISTING_FOR_REVIEW}
-     WHERE p.deleted_at IS NULL AND p.removed_at IS NULL AND p.created_at >= now() - make_interval(days => $1)
+     WHERE ${liveProductSql("p")} AND p.created_at >= now() - make_interval(days => $1)
      ORDER BY p.created_at DESC, p.id LIMIT $2`,
     [days, limit],
     db,

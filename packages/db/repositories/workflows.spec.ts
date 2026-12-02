@@ -5,7 +5,7 @@ import { createShop } from "./shops";
 import { createProduct } from "./products";
 import { createAdmin, createAdminRole, findActiveAdminById, findAdminRoleByName } from "./admins";
 import { createAgentSession, latestAgentSession } from "./agents";
-import { claimQueuedWorkflows, enqueueWorkflow, WorkflowRun } from "./workflows";
+import { claimQueuedWorkflows, enqueueWorkflow, failStuckWorkflows, saveWorkflowProgress, WorkflowRun } from "./workflows";
 import { AgentLimits, runAgent, ToolRegistry } from "@packages/agents";
 import { createApprovalService } from "@packages/agents/approvals";
 import { customerAgent } from "@packages/agents/agents/customer";
@@ -196,11 +196,35 @@ describe("workflows", () => {
       ["scan", "completed", null],
       ["requests", "completed", "1 request(s) prepared for review"],
     ]);
-    expect(finished.result).toMatch(/Checked 2 listing\(s\).*1 had serious findings/);
+    expect(finished.result).toMatch(/Checked 2 live listing\(s\).*1 had serious findings/);
     // Nothing was taken down: another admin must approve.
     const [request] = await query<{ action: string; approver: string; status: string }>("SELECT action, approver, status FROM ai_approval_requests");
     expect(request).toEqual({ action: "take_down_product", approver: "admin", status: "pending" });
     expect(await queryOne("SELECT 1 FROM products WHERE removed_at IS NOT NULL")).toBeNull();
+  });
+
+  it("keep what a stopped sweep prepared, and show an interrupted step as failed", async () => {
+    const moderator = await newAdmin(["moderate_products"]);
+    const bad = await shop({ title: "Designer bag first copy", shortDescription: "WhatsApp 08031234567 to pay directly" });
+    // The assistant prepares a request, then keeps looking until it runs out of steps.
+    const looping = Array.from({ length: 10 }, (_, i) => ({ toolCalls: [toolCall("check_listing", { productId: bad.product.id }, `c${i}`)] }));
+    const { finished } = await run("admin_moderation_sweep", moderator.ref, [
+      { toolCalls: [toolCall("take_down_product", { productId: bad.product.id, reason: "Counterfeit wording and a phone number" }, "t")] },
+      ...looping,
+    ]);
+    expect(finished.status).toBe("failed");
+    expect(finished.error).toMatch(/did not finish/);
+    expect(finished.result).toMatch(/Take down "Designer bag first copy".*waiting for another administrator's review/s);
+
+    // A crash mid-step: the stuck run is failed and its step no longer shows as running.
+    const s = await shop();
+    await enqueueWorkflow({ kind: "seller_weekly_report", actor: s.ref, trigger: "manual", budgetMicroUsd: 30_000 });
+    const [claimed] = await claimQueuedWorkflows(5);
+    await saveWorkflowProgress(claimed.id, [{ name: "report", status: "running", startedAt: new Date().toISOString() }], 0);
+    await query("UPDATE ai_workflow_runs SET started_at = now() - interval '1 hour' WHERE id = $1", [claimed.id]);
+    expect(await failStuckWorkflows(20)).toBe(1);
+    const [stuck] = await query<{ status: string; steps: { status: string }[] }>("SELECT status, steps FROM ai_workflow_runs WHERE id = $1", [claimed.id]);
+    expect(stuck).toMatchObject({ status: "failed", steps: [{ status: "failed" }] });
   });
 
   it("skip the agent when the sweep finds nothing", async () => {

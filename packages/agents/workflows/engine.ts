@@ -83,7 +83,8 @@ export const runWorkflow = async (run: WorkflowRun, definition: WorkflowDefiniti
   const steps: WorkflowStep[] = [];
   const state: WorkflowState = {};
   let cost = 0;
-  const fail = (error: string) => finishWorkflow(run.id, { status: "failed", steps, costMicroUsd: cost, error });
+  const fail = (error: string, result: string | null = null) =>
+    finishWorkflow(run.id, { status: "failed", steps, costMicroUsd: cost, error, result });
 
   try {
     // The person as they are now: rights lost since it was queued mean it does not run.
@@ -142,7 +143,11 @@ export const runWorkflow = async (run: WorkflowRun, definition: WorkflowDefiniti
           if (result.status !== "completed") {
             entry.status = "failed";
             entry.note = result.status;
-            return await fail(`The ${step.name} step did not finish (${result.status.replace(/_/g, " ")}).`);
+            // What it prepared before stopping still stands: keep its account of it.
+            return await fail(
+              `The ${step.name} step did not finish (${result.status.replace(/_/g, " ")}).`,
+              stepResult.approvals.length > 0 ? stepResult.reply : null,
+            );
           }
           entry.status = "completed";
           if (stepResult.approvals.length) entry.note = `${stepResult.approvals.length} request(s) prepared for review`;
@@ -154,7 +159,14 @@ export const runWorkflow = async (run: WorkflowRun, definition: WorkflowDefiniti
 
     const text = definition.result(state);
     const finished = await finishWorkflow(run.id, { status: "completed", steps, costMicroUsd: cost, result: text });
-    if (finished && definition.deliver) await definition.deliver(actor, run.id, text);
+    if (finished && definition.deliver) {
+      // The run is done either way; a failed notification is logged, not counted as a failed run.
+      try {
+        await definition.deliver(actor, run.id, text);
+      } catch (error) {
+        console.error(`Workflow ${run.id} finished but its delivery failed:`, error);
+      }
+    }
     return finished;
   } catch (error) {
     const last = steps.at(-1);

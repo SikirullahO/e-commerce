@@ -23,13 +23,19 @@ export const runQueuedWorkflows = async () => {
     const stuck = await failStuckWorkflows(20);
     if (stuck > 0) log.warn("workflows_interrupted", { count: stuck });
     for (const run of await claimQueuedWorkflows(2)) {
-      const finished = await runWorkflow(run, workflows[run.kind], {
-        model,
-        registry,
-        store: databaseAgentStore,
-        approvals,
-        limits: agentConfig.limits,
-      });
+      let finished: Awaited<ReturnType<typeof runWorkflow>> = null;
+      try {
+        finished = await runWorkflow(run, workflows[run.kind], {
+          model,
+          registry,
+          store: databaseAgentStore,
+          approvals,
+          limits: agentConfig.limits,
+        });
+      } catch (error) {
+        // Left "running", it is failed by the stuck-run check; the next run still goes.
+        log.error("workflow_run_error", { runId: run.id, kind: run.kind, error: error instanceof Error ? error.message.slice(0, 200) : "unknown" });
+      }
       log[finished?.status === "completed" ? "info" : "warn"]("workflow_run", {
         runId: run.id,
         kind: run.kind,
