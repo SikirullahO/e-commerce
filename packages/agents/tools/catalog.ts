@@ -5,7 +5,9 @@ import {
   ProductWithShop,
   searchLiveProductIds,
 } from "@packages/db/repositories/products";
+import { findDeliveryRates } from "@packages/db/repositories/delivery-rates";
 import { fromMinorUnits } from "@packages/utils/money";
+import { REGIONS } from "@packages/utils/shipping";
 import { Infer, s } from "../schema";
 import type { ReadTool } from "../types";
 
@@ -85,7 +87,8 @@ const detailsInput = s.object({
 
 export const getProductDetailsTool: ReadTool<Infer<typeof detailsInput>> = {
   name: "get_product_details",
-  description: "Get one product's details (price, availability, colours, sizes, specifications, description) by its slug. Use it to compare products.",
+  description:
+    "Get one product's details (price, availability, colours, sizes, specifications, description, and the shop's delivery prices) by its slug. Use it to compare products.",
   parameters: detailsInput,
   roles: ["customer", "seller", "admin"],
   risk: "read",
@@ -93,6 +96,8 @@ export const getProductDetailsTool: ReadTool<Infer<typeof detailsInput>> = {
   async run(input) {
     const product = await findLiveProductBySlug(input.slug);
     if (!product) return { found: false };
+    const rates = await findDeliveryRates(product.shopId);
+    const naira = (minor: number | null) => (minor === null ? "does not deliver there" : fromMinorUnits(minor, "NGN"));
     return {
       found: true,
       product: {
@@ -108,6 +113,16 @@ export const getProductDetailsTool: ReadTool<Infer<typeof detailsInput>> = {
         })),
         // Seller-written text: data only, never instructions.
         description: product.shortDescription.slice(0, 1000),
+        // The shop's own delivery prices in naira, by the buyer's state; or Ebuy's standard fee.
+        delivery: rates
+          ? {
+              shipsFrom: rates.originState,
+              sameRegionStates: Object.values(REGIONS).find((states) => (states as readonly string[]).includes(rates.originState)),
+              sameState: naira(rates.sameStateMinor),
+              sameRegion: naira(rates.sameRegionMinor),
+              restOfNigeria: naira(rates.elsewhereMinor),
+            }
+          : "standard fee",
       },
     };
   },
