@@ -21,6 +21,14 @@ import {
   uploadOwnShopImage,
 } from "../controllers/seller-shop.controller";
 import { createEvent, endEvent, listEvents } from "../controllers/seller-event.controller";
+import {
+  deleteOwnDomain,
+  getOwnDomain,
+  putOwnDomain,
+  resolveDomain,
+  tlsAllowed,
+  verifyOwnDomain,
+} from "../controllers/shop-domain.controller";
 
 /**
  * Public shop directory for the storefront (following needs a buyer
@@ -43,6 +51,14 @@ router.post("/seller/shop/images/:kind", isSellerAuthenticated, uploadOwnShopIma
 router.put("/seller/shop/settings", isSellerAuthenticated, updateOwnShopSettings);
 router.post("/seller/shop/close", isSellerAuthenticated, closeOwnShop);
 router.post("/seller/shop/restore", isSellerAuthenticated, restoreOwnShop);
+
+// The shop's own domain (proved with a DNS record), and lookups for the storefront and the web server.
+router.get("/seller/shop/domain", isSellerAuthenticated, getOwnDomain);
+router.put("/seller/shop/domain", isSellerAuthenticated, putOwnDomain);
+router.post("/seller/shop/domain/verify", isSellerAuthenticated, verifyOwnDomain);
+router.delete("/seller/shop/domain", isSellerAuthenticated, deleteOwnDomain);
+router.get("/domains/resolve", resolveDomain);
+router.get("/domains/tls-allowed", tlsAllowed);
 
 // Events: limited-time offers on the seller's own products.
 router.get("/seller/events", isSellerAuthenticated, listEvents);
