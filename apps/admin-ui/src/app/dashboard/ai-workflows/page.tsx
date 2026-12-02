@@ -127,7 +127,7 @@ const AiWorkflowsPage = () => {
                     </ol>
                     {run.result && <p className="mt-3 whitespace-pre-wrap text-slate-100">{run.result}</p>}
                     {run.error && <p className="mt-3 text-red-300">{run.error}</p>}
-                    {run.kind === "admin_moderation_sweep" && run.status === "completed" && (
+                    {run.kind === "admin_moderation_sweep" && (run.status === "completed" || (run.status === "failed" && run.result)) && (
                       <Link href="/dashboard/ai-requests" className="mt-2 inline-block text-sky-400 hover:underline">
                         Open AI requests
                       </Link>

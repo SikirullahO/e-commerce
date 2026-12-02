@@ -112,10 +112,12 @@ const AiReportsPage = () => {
                     <p className="text-xs text-slate-400">
                       {when(run.createdAt)} · {run.trigger === "schedule" ? "weekly" : "on request"}
                     </p>
-                    {run.status === "completed" && run.result ? (
-                      <p className="mt-2 whitespace-pre-wrap text-slate-100">{run.result}</p>
+                    {run.status === "completed" ? (
+                      <p className="mt-2 whitespace-pre-wrap text-slate-100">{run.result || "The assistant finished without writing a report. Please try again."}</p>
                     ) : run.status === "failed" ? (
                       <p className="mt-2 text-red-300">This report could not be written: {run.error ?? "please try again."}</p>
+                    ) : run.status === "cancelled" ? (
+                      <p className="mt-2 text-slate-400">This report was cancelled.</p>
                     ) : (
                       <p className="mt-2 flex items-center gap-2 text-slate-300">
                         <Loader2 size={14} className="animate-spin" aria-hidden /> Writing your report…
