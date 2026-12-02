@@ -7,6 +7,7 @@ import { AxiosError } from "axios";
 import { Bell, CheckCircle2, Landmark, Loader2, Save, Trash2, TriangleAlert } from "lucide-react";
 import axiosInstance from "apps/seller-ui/src/utils/axiosInstance";
 import AssistantMemoryPanel from "apps/seller-ui/src/shared/components/assistant/memory-panel";
+import CustomDomain from "apps/seller-ui/src/shared/modules/shop/custom-domain";
 import {
   closeOwnShop,
   fetchOwnShop,
@@ -15,7 +16,7 @@ import {
   SHOP_QUERY_KEY,
 } from "apps/seller-ui/src/shared/modules/shop/shop-api";
 
-const TABS = ["General", "Withdraw method"] as const;
+const TABS = ["General", "Custom domains", "Withdraw method"] as const;
 type Tab = (typeof TABS)[number];
 const RESTORE_DAYS = 30;
 
@@ -249,6 +250,8 @@ const SettingsPage = () => {
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="mt-6 max-w-3xl space-y-6">
         {tab === "Withdraw method" ? (
           <WithdrawMethod />
+        ) : tab === "Custom domains" ? (
+          <CustomDomain />
         ) : shop.isError ? (
           <p role="alert" className="text-red-400">{errorMessage(shop.error, "Your shop could not be loaded.")}</p>
         ) : !shop.data ? (
