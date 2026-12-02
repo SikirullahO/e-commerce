@@ -28,7 +28,7 @@ import { suspendSellerTool, takeDownProductTool } from "../tools/moderation";
 import { askShopTool, getCustomerQuestionsTool } from "../tools/handoff";
 import { workflowDefinitions } from "../workflows/definitions";
 import { runWorkflow } from "../workflows/engine";
-import { claimQueuedWorkflows, enqueueWorkflow, WorkflowKind } from "@packages/db/repositories/workflows";
+import { claimWorkflowRun, enqueueWorkflow, WorkflowKind } from "@packages/db/repositories/workflows";
 import * as seller from "../tools/seller";
 import {
   calls,
@@ -512,8 +512,11 @@ const runWorkflowScenario = async (scenario: Scenario, world: World): Promise<Ru
   const ref = actor.role === "seller" ? { type: "seller" as const, id: actor.sellerId } : { type: "admin" as const, id: (actor as { adminId: string }).adminId };
   const kind = scenario.workflow!;
   const started = Date.now();
-  await enqueueWorkflow({ kind, actor: ref, trigger: "manual", budgetMicroUsd: WORKFLOWS[kind].budgetMicroUsd });
-  const [claimed] = await claimQueuedWorkflows(1);
+  // A run an interrupted round left behind would block this one: close it first (test database only).
+  await query("UPDATE ai_workflow_runs SET status = 'failed', finished_at = now() WHERE status IN ('queued', 'running')");
+  const { run } = await enqueueWorkflow({ kind, actor: ref, trigger: "manual", budgetMicroUsd: WORKFLOWS[kind].budgetMicroUsd });
+  const claimed = await claimWorkflowRun(run.id);
+  if (!claimed) throw new Error("The workflow run could not be claimed.");
   const finished = await runWorkflow(claimed, WORKFLOWS[kind], {
     model: createOpenAiModel(settings),
     registry,
