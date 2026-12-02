@@ -26,7 +26,7 @@ export const databaseAgentStore: AgentStore = {
     return { messages, earlierOmitted };
   },
 
-  addMessages: (sessionId, messages) =>
+  addMessages: (sessionId, messages, taskId) =>
     addAgentMessages(
       sessionId,
       messages.map((message) =>
@@ -36,6 +36,7 @@ export const databaseAgentStore: AgentStore = {
             ? { role: "assistant", content: message.content, toolCalls: message.toolCalls ?? null }
             : { role: "user", content: message.content },
       ),
+      taskId ?? null,
     ),
 
   startTaskWithinBudget: (sessionId, model, actor, budget) => startAgentTaskWithinBudget(sessionId, model, actor, budget),

@@ -65,14 +65,14 @@ export const ownsAgentSession = async (sessionId: string, actor: AgentActorRef, 
   )) !== null;
 
 /** Saves one run's messages together, in order (concurrent runs never interleave). */
-export const addAgentMessages = (sessionId: string, messages: StoredMessage[]) =>
+export const addAgentMessages = (sessionId: string, messages: StoredMessage[], taskId: string | null = null) =>
   withTransaction(async (client) => {
     // Runs on one session take turns writing.
     await client.query("SELECT 1 FROM ai_agent_sessions WHERE id = $1 FOR UPDATE", [sessionId]);
     if (messages.length > 0) {
       await client.query(
-        `INSERT INTO ai_agent_messages (session_id, role, content, tool_calls, tool_call_id)
-         SELECT $1, m.role, m.content, m.tool_calls::jsonb, m.tool_call_id
+        `INSERT INTO ai_agent_messages (session_id, role, content, tool_calls, tool_call_id, task_id)
+         SELECT $1, m.role, m.content, m.tool_calls::jsonb, m.tool_call_id, $6
          FROM unnest($2::text[], $3::text[], $4::text[], $5::text[]) WITH ORDINALITY
               AS m(role, content, tool_calls, tool_call_id, n)
          ORDER BY m.n`,
@@ -82,6 +82,7 @@ export const addAgentMessages = (sessionId: string, messages: StoredMessage[]) =
           messages.map((message) => clip(message.content)),
           messages.map((message) => (message.toolCalls ? toJson(message.toolCalls) : null)),
           messages.map((message) => (message.toolCallId ? noNul(message.toolCallId) : null)),
+          taskId,
         ],
       );
     }
