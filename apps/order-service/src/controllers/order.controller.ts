@@ -53,11 +53,22 @@ const checkoutConflict = (error: CheckoutError) =>
     problems: describeCheckoutProblems(error.problems),
   });
 
-/** What the buyer would pay now, including shipping and any discount. */
+/**
+ * What the buyer would pay now, including any discount. Delivery depends on
+ * the address: with an addressId the shipping and total are exact; without
+ * one they are null ("choose an address").
+ */
 export const previewCheckout = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = requireUserId(req);
+    let destination = null;
+    if (req.body.addressId !== undefined && req.body.addressId !== null) {
+      if (!isUuid(req.body.addressId)) throw new ValidationError("Choose a shipping address.");
+      destination = await findUserAddress(req.body.addressId, userId);
+      if (!destination) throw new ValidationError("Choose a shipping address.");
+    }
     const plan = await previewOrder(userId, {
+      destination,
       paymentMethod: parsePaymentMethod(req.body.paymentMethod ?? "online"),
       couponCode: parseCouponCode(req.body.couponCode),
       shippingPerShopMinor: orderConfig.shippingPerShopMinor,
@@ -69,9 +80,9 @@ export const previewCheckout = async (req: Request, res: Response, next: NextFun
       preview: {
         currency: plan.currency,
         subtotal: money(plan.subtotalMinor),
-        shipping: money(plan.shippingMinor),
+        shipping: plan.deliveryKnown ? money(plan.shippingMinor) : null,
         discount: money(plan.discountMinor),
-        total: money(plan.totalMinor),
+        total: plan.deliveryKnown ? money(plan.totalMinor) : null,
         discountCode: plan.discountCode,
       },
     });
@@ -79,6 +90,15 @@ export const previewCheckout = async (req: Request, res: Response, next: NextFun
     if (error instanceof CheckoutError) return next(checkoutConflict(error));
     return next(error);
   }
+};
+
+/** The total the buyer was shown (optional): a non-negative amount with at most two decimals. */
+const parseExpectedTotal = (value: unknown): number | undefined => {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || Math.round(value * 100) / 100 !== value) {
+    throw new ValidationError("expectedTotal must be the amount shown at checkout.");
+  }
+  return value;
 };
 
 /**
@@ -113,6 +133,7 @@ export const checkout = async (req: Request, res: Response, next: NextFunction) 
       commissionBps: orderConfig.commissionBps,
       reservationMinutes: orderConfig.reservationMinutes,
       couponCode: parseCouponCode(req.body.couponCode),
+      expectedTotal: parseExpectedTotal(req.body.expectedTotal),
     });
 
     return res

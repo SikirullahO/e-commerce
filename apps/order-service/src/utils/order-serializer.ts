@@ -56,6 +56,15 @@ const PROBLEM_MESSAGES: Record<CheckoutProblem["code"], string> = {
   cash_on_delivery_unavailable: "cannot be paid for on delivery.",
   invalid_coupon: "This discount code is not valid or has expired.",
   coupon_not_applicable: "This discount code does not apply to any item in your cart.",
+  not_delivered: "cannot be delivered to this address.",
+  total_changed: "Prices or delivery fees changed since you opened checkout. Check the new total, then place your order again.",
+};
+
+const NOT_DELIVERED: Record<string, string> = {
+  outside_nigeria: "Shops on Ebuy deliver within Nigeria only.",
+  unknown_state:
+    "The address's state is not one we recognise. Add a new address and choose its state from the list, or edit this one under Account > Shipping addresses.",
+  zone_not_served: "Its shop does not deliver to this state.",
 };
 
 /** Human-readable explanations for checkout problems. */
@@ -63,7 +72,9 @@ export const describeCheckoutProblems = (problems: CheckoutProblem[]) =>
   problems.map((problem) => ({
     ...problem,
     message:
-      "title" in problem
-        ? `${problem.title} ${PROBLEM_MESSAGES[problem.code]}`
-        : PROBLEM_MESSAGES[problem.code],
+      problem.code === "not_delivered"
+        ? `${problem.title} ${PROBLEM_MESSAGES.not_delivered} ${NOT_DELIVERED[problem.reason]}`
+        : "title" in problem
+          ? `${problem.title} ${PROBLEM_MESSAGES[problem.code]}`
+          : PROBLEM_MESSAGES[problem.code],
   }));
