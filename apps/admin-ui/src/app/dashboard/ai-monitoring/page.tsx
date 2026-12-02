@@ -90,8 +90,9 @@ const DailyCost = ({ daily, days }: { daily: Metrics["daily"]; days: number }) =
     const current = totals.get(row.day) ?? { cost: 0, runs: 0 };
     totals.set(row.day, { cost: current.cost + row.costMicroUsd, runs: current.runs + row.runs });
   }
-  const dayList = Array.from({ length: days }, (_, i) => {
-    const date = new Date(Date.now() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10);
+  // "Last N days" reaches back into an (N+1)th UTC date: show it too, so the bars add up to the total.
+  const dayList = Array.from({ length: days + 1 }, (_, i) => {
+    const date = new Date(Date.now() - (days - i) * 86_400_000).toISOString().slice(0, 10);
     return { day: date, ...(totals.get(date) ?? { cost: 0, runs: 0 }) };
   });
   const max = Math.max(...dayList.map((d) => d.cost), 1);
@@ -166,7 +167,11 @@ const RunTrace = ({ id }: { id: string }) => {
         <p className="text-slate-400">
           {run.conversationDeleted
             ? "The conversation was deleted, so its messages and tool contents are gone. What the backend decided is still below."
-            : "This run's messages were saved before traces linked them to runs. What the backend decided is below."}
+            : run.status === "running"
+              ? "This run is still going; its messages are saved when it ends."
+              : run.error?.includes("saving the conversation failed")
+                ? "Saving this run's messages failed (see the error above). What the backend decided is below."
+                : "This run's messages were saved before traces linked them to runs. What the backend decided is below."}
         </p>
       )}
       {messages.length > 0 && (
@@ -477,7 +482,8 @@ const AiMonitoringPage = () => {
             </table>
           </section>
 
-          <DailyCost daily={data.data.metrics.daily} days={days} />
+          {/* The period of the data shown (the previous one stays on screen while a new one loads). */}
+          <DailyCost daily={data.data.metrics.daily} days={data.data.metrics.days} />
         </>
       )}
 
