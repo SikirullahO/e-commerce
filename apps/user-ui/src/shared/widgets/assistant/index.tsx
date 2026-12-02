@@ -106,10 +106,14 @@ const AssistantWidget = () => {
 
   // Load the latest conversation once, when the panel first opens.
   useEffect(() => {
-    if (state.data && !loaded) {
+    if (!state.data) return;
+    // Pending requests are refreshed on every load (reopening the panel fetches
+    // again): another tab, or another admin, may have decided them meanwhile.
+    setApprovals(state.data.approvals);
+    // The conversation itself is loaded once, then kept as it grows here.
+    if (!loaded) {
       setSessionId(state.data.sessionId);
       setMessages(state.data.messages);
-      setApprovals(state.data.approvals);
       setLoaded(true);
     }
   }, [state.data, loaded]);

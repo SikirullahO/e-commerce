@@ -6,6 +6,7 @@ import React, { useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Banknote,
+  BotMessageSquare,
   ClipboardList,
   Gavel,
   Flag,
@@ -30,6 +31,8 @@ interface NavItem {
   icon: LucideIcon;
   /** Shown only to admins whose role has this permission. */
   permission?: AdminPermission;
+  /** Shown to admins whose role has any of these permissions. */
+  anyPermission?: AdminPermission[];
   /** Built in a later part: listed, not linked. */
   soon?: boolean;
 }
@@ -52,6 +55,13 @@ const SECTIONS: { title?: string; items: NavItem[] }[] = [
   {
     title: "Administration",
     items: [
+      {
+        href: "/dashboard/ai-requests",
+        label: "AI requests",
+        icon: BotMessageSquare,
+        // Requests are reviewed by the permission their action needs.
+        anyPermission: ["manage_sellers", "moderate_products", "manage_refunds"],
+      },
       { href: "/dashboard/team", label: "Team & roles", icon: Users, permission: "manage_admins" },
       { href: "/dashboard/audit-log", label: "Audit log", icon: ScrollText, permission: "view_audit_log" },
     ],
@@ -98,7 +108,9 @@ const AdminShell = ({ children }: { children: React.ReactNode }) => {
 
   const sections = SECTIONS.map((section) => ({
     ...section,
-    items: section.items.filter((item) => !item.permission || can(item.permission)),
+    items: section.items.filter(
+      (item) => (!item.permission || can(item.permission)) && (!item.anyPermission || item.anyPermission.some(can)),
+    ),
   })).filter((section) => section.items.length > 0);
 
   return (

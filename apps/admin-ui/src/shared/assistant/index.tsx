@@ -126,10 +126,14 @@ const AdminAssistant = () => {
   const state = useQuery({ queryKey: assistantKeys.state, queryFn: fetchAssistant, enabled: Boolean(admin) && open });
 
   useEffect(() => {
-    if (state.data && !loaded) {
+    if (!state.data) return;
+    // Pending requests are refreshed on every load (reopening the panel fetches
+    // again): another tab, or another admin, may have decided them meanwhile.
+    setApprovals(state.data.approvals);
+    // The conversation itself is loaded once, then kept as it grows here.
+    if (!loaded) {
       setSessionId(state.data.sessionId);
       setMessages(state.data.messages);
-      setApprovals(state.data.approvals);
       setLoaded(true);
     }
   }, [state.data, loaded]);
