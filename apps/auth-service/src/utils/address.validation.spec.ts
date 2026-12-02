@@ -35,7 +35,14 @@ describe("parseAddressInput", () => {
     expect(parseAddressInput(body({ country: "gh" })).country).toBe("GH");
   });
 
+  it("stores a Nigerian state by its standard name, and leaves other countries' as typed", () => {
+    expect(parseAddressInput(body({ state: "lagos state" })).state).toBe("Lagos");
+    expect(parseAddressInput(body({ state: "Abuja" })).state).toBe("FCT");
+    expect(parseAddressInput(body({ country: "GH", state: "Greater Accra" })).state).toBe("Greater Accra");
+  });
+
   it.each([
+    ["a state that is not Nigerian", { state: "Ikeja" }],
     ["missing name", { fullName: "" }],
     ["missing city", { city: undefined }],
     ["letters in phone", { phoneNumber: "call me" }],

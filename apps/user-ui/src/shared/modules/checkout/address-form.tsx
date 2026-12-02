@@ -3,6 +3,7 @@
 import React from "react";
 import { useForm } from "react-hook-form";
 import type { AddressInput } from "apps/user-ui/src/api/commerce";
+import { NIGERIAN_STATES, toNigerianState } from "packages/utils/shipping";
 
 type Props = {
   onSubmit: (input: AddressInput) => void;
@@ -63,16 +64,24 @@ const AddressForm = ({
   isSaving,
   initialValues,
 }: Props) => {
+  // Nigerian addresses pick their state from the list (delivery prices
+  // depend on it); an address elsewhere keeps its state as typed.
+  const nigerian = (initialValues?.country ?? "NG").toUpperCase() === "NG";
   const {
     register,
     handleSubmit,
     formState: { errors },
   } = useForm<AddressInput>({
-    defaultValues: initialValues ?? {
-      label: "Home",
-      country: "NG",
-      isDefault: false,
-    },
+    // An address saved before states came from a list ("lagos state") is
+    // shown as the matching state, or left for the buyer to choose.
+    defaultValues: initialValues
+      ? {
+          ...initialValues,
+          state: nigerian
+            ? (toNigerianState(initialValues.state) ?? "")
+            : initialValues.state,
+        }
+      : { label: "Home", country: "NG", isDefault: false },
   });
 
   return (
@@ -92,15 +101,33 @@ const AddressForm = ({
           >
             {field.label}
           </label>
-          <input
-            id={`address-${field.name}`}
-            autoComplete={field.autoComplete}
-            aria-invalid={Boolean(errors[field.name])}
-            className="w-full p-2 border border-gray-300 rounded outline-0"
-            {...register(field.name, {
-              required: field.required ? `${field.label} is required` : false,
-            })}
-          />
+          {field.name === "state" && nigerian ? (
+            // Delivery prices depend on the state, so it is picked from the list.
+            <select
+              id="address-state"
+              autoComplete={field.autoComplete}
+              aria-invalid={Boolean(errors.state)}
+              className="w-full p-2 border border-gray-300 rounded outline-0 bg-white"
+              {...register("state", { required: "State is required" })}
+            >
+              <option value="">Choose a state</option>
+              {NIGERIAN_STATES.map((state) => (
+                <option key={state} value={state}>
+                  {state === "FCT" ? "FCT (Abuja)" : state}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              id={`address-${field.name}`}
+              autoComplete={field.autoComplete}
+              aria-invalid={Boolean(errors[field.name])}
+              className="w-full p-2 border border-gray-300 rounded outline-0"
+              {...register(field.name, {
+                required: field.required ? `${field.label} is required` : false,
+              })}
+            />
+          )}
           {errors[field.name] && (
             <p className="text-red-500 text-sm mt-1">
               {String(errors[field.name]?.message)}

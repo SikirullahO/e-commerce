@@ -1,5 +1,6 @@
 import { ValidationError } from "@packages/error-handler";
 import type { AddressInput } from "@packages/db/repositories/addresses";
+import { toNigerianState } from "@packages/utils/shipping";
 
 const MAX_FIELD_LENGTH = 200;
 // Digits with optional leading +, spaces, hyphens or parentheses; 7-15 digits.
@@ -35,6 +36,15 @@ export const parseAddressInput = (body: Record<string, unknown>): AddressInput =
     throw new ValidationError("Country must be a two-letter code such as NG.");
   }
 
+  // Delivery prices depend on the state, so a Nigerian address must name a
+  // real one; it is stored by its standard name ("lagos state" -> "Lagos").
+  let state = requiredText(body.state, "State");
+  if (country === "NG") {
+    const known = toNigerianState(state);
+    if (!known) throw new ValidationError("Choose a Nigerian state, such as Lagos or FCT.");
+    state = known;
+  }
+
   return {
     label: optionalText(body.label, "Label") ?? "Home",
     fullName: requiredText(body.fullName, "Full name"),
@@ -42,7 +52,7 @@ export const parseAddressInput = (body: Record<string, unknown>): AddressInput =
     line1: requiredText(body.line1, "Address"),
     line2: optionalText(body.line2, "Address line 2"),
     city: requiredText(body.city, "City"),
-    state: requiredText(body.state, "State"),
+    state,
     country,
     postalCode: optionalText(body.postalCode, "Postal code"),
     isDefault: body.isDefault === true,
