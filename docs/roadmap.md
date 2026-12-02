@@ -52,7 +52,7 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
 10. [x] Customer agent: read-only shopping help first, then cart help with confirmation (§8A)
 11. [x] Seller agent: analytics, listing help, inventory suggestions, approved changes (§8B)
 12. [x] Administrator agent: analytics and monitoring, prepared actions for human review (§8C)
-13. [ ] Approval dashboard in the admin app (§17)
+13. [x] Approval dashboard in the admin app (§17)
 14. [ ] Agent evaluation suite and observability: traces, cost, security alerts (§25, §26)
 15. [ ] Controlled multi-agent workflows, only after the above is tested (§10 phase 10)
 
