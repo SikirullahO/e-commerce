@@ -44,7 +44,7 @@ export const s = {
     optional: false,
     parse(value, path) {
       if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
-        return fail(path, "must be an id");
+        return fail(path, "must be an id taken from a tool result (look it up first)");
       }
       return value;
     },

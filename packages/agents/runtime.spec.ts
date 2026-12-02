@@ -478,7 +478,7 @@ describe("context limits and memory", () => {
       { toolCalls: [toolCall("big_lookup", {}, "b")] },
       { content: "done" },
     ]);
-    const limits = { ...LIMITS, maxToolResultChars: 6_000, maxInputTokens: 2_400 };
+    const limits = { ...LIMITS, maxToolResultChars: 6_000, maxInputTokens: 2_700 };
     const result = await runAgent({ agent: AGENT, actor: CUSTOMER, sessionId: "session-1", message: "go" }, { model, registry: local, store, limits });
     expect(result.status).toBe("completed");
     // By the last request the first result was shortened; the newest stayed whole.
@@ -522,6 +522,27 @@ describe("context limits and memory", () => {
     expect(state.toolCalls[0].decision).toBe("executed");
     // But never for admins.
     expect(() => new ToolRegistry().register({ ...remember, name: "admin_note", roles: ["admin"] })).toThrow(/cannot be for admins/);
+  });
+});
+
+describe("stopping after preparing a request", () => {
+  it("still tells the person what was prepared and that nothing has changed", async () => {
+    const { store } = memoryStore();
+    const approvals: ApprovalGateway = {
+      propose: async () => ({ id: "approval-9", summary: "Change it to 5.", approver: "actor", expiresAt: new Date(), reused: false }),
+    };
+    const model = scriptedModel([
+      { toolCalls: [toolCall("change_something", { amount: 5 }, "a")] },
+      { toolCalls: [toolCall("lookup", { term: "x" }, "b")] },
+    ]);
+    const result = await runAgent(
+      { agent: { ...AGENT, maxSteps: 2 }, actor: CUSTOMER, sessionId: "session-1", message: "Change it" },
+      { model, registry, store, limits: LIMITS, approvals },
+    );
+    expect(result.status).toBe("step_limit");
+    expect(result.reply).toBe(
+      "I prepared this request before I had to stop:\n- Change it to 5. (waiting for your confirmation)\nNothing has changed yet. I could not finish the rest of your request; please ask again if you need more.",
+    );
   });
 });
 

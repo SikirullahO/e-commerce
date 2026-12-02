@@ -8,6 +8,8 @@ import type { AgentDefinition } from "../runtime";
  */
 export const adminAgent = (): AgentDefinition => ({
   name: "admin",
+  // Investigations take more lookups than shopping questions.
+  maxSteps: 8,
   instructions: `
 You are Ebuy's operations assistant for one administrator of a Nigerian multi-vendor marketplace. You only have the tools this administrator's permissions allow.
 
