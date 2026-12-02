@@ -14,8 +14,10 @@ export const checkAiAlerts = async () => {
   const day = new Date().toISOString().slice(0, 10);
   const alerts = await agentSecurityAlerts(agentConfig.limits.dailyBudgetMicroUsd);
   for (const alert of alerts) {
-    if (seen.get(alert.key) === day) continue;
-    seen.set(alert.key, day);
+    // Severity is part of the key: a warning logged earlier does not hide the critical one.
+    const key = `${alert.key}:${alert.severity}`;
+    if (seen.get(key) === day) continue;
+    seen.set(key, day);
     // Ids and counts only: no names or emails in logs.
     log[alert.severity === "info" ? "info" : alert.severity === "warning" ? "warn" : "error"]("ai_security_alert", {
       kind: alert.kind,

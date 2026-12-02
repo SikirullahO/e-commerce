@@ -185,6 +185,7 @@ export interface SecurityAlert {
   key: string;
   kind:
     | "approval_tampered"
+    | "approval_requester_not_allowed"
     | "injection_attempts"
     | "refused_tools"
     | "budget_nearly_used"
@@ -221,9 +222,14 @@ export const agentSecurityAlerts = async (dailyBudgetMicroUsd: number, db?: Quer
       [],
       db,
     ),
-    queryOne<{ spent: number }>(
-      `SELECT COALESCE(sum(cost_micro_usd), 0)::bigint AS spent FROM ai_agent_tasks
-       WHERE started_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
+    // Today (UTC, as budgets count it): spend, and people stopped by their own cap.
+    queryOne<{ spent: number; capped: number }>(
+      `SELECT
+         (SELECT COALESCE(sum(cost_micro_usd), 0)::bigint FROM ai_agent_tasks
+          WHERE started_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS spent,
+         (SELECT count(DISTINCT (actor_type, actor_id))::int FROM ai_agent_audit_events
+          WHERE kind = 'daily_budget_reached' AND details ->> 'scope' = 'actor'
+            AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS capped`,
       [],
       db,
     ),
@@ -246,6 +252,16 @@ export const agentSecurityAlerts = async (dailyBudgetMicroUsd: number, db?: Quer
         kind: "approval_tampered",
         severity: "critical",
         message: `${row.count} approval request(s) were found changed after review. Investigate the database access.`,
+        actor: person(row),
+        count: row.count,
+      });
+    }
+    if (row.kind === "approval_actor_not_allowed") {
+      alerts.push({
+        key: `approval_requester_not_allowed:${row.actorType}:${row.actorId}`,
+        kind: "approval_requester_not_allowed",
+        severity: "warning",
+        message: `${row.count} approved request(s) in the last week were stopped because the person who asked had lost the right to do it.`,
         actor: person(row),
         count: row.count,
       });
@@ -290,7 +306,7 @@ export const agentSecurityAlerts = async (dailyBudgetMicroUsd: number, db?: Quer
       count: Math.round((spent / dailyBudgetMicroUsd) * 100),
     });
   }
-  const capped = perActor.filter((r) => r.kind === "daily_budget_reached").length;
+  const capped = platform?.capped ?? 0;
   if (capped >= 3) {
     alerts.push({
       key: "people_hitting_budget",

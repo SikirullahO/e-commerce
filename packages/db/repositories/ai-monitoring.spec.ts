@@ -117,4 +117,16 @@ describe("AI monitoring", () => {
     await query("BEGIN; SET LOCAL session_replication_role = replica; DELETE FROM ai_agent_audit_events WHERE kind = 'approval_tampered'; COMMIT;");
     expect((await agentSecurityAlerts(5_000_000)).map((a) => a.kind)).toEqual(["refused_tools", "injection_attempts", "secrets_pasted"]);
   });
+  it("reports approvals stopped because the requester lost their rights, and people stopped by their own cap", async () => {
+    const admin = { type: "admin" as const, id: "33333333-3333-4333-8333-333333333333" };
+    await recordAgentAuditEvent(admin, null, "approval_actor_not_allowed", {});
+    // Only per-person caps count; the platform-wide cap is a different alert.
+    for (const id of ["44444444-4444-4444-8444-444444444441", "44444444-4444-4444-8444-444444444442", "44444444-4444-4444-8444-444444444443"]) {
+      await recordAgentAuditEvent({ type: "user", id }, null, "daily_budget_reached", { scope: "actor" });
+    }
+    await recordAgentAuditEvent({ type: "user", id: "55555555-5555-4555-8555-555555555555" }, null, "daily_budget_reached", { scope: "platform" });
+    const alerts = await agentSecurityAlerts(5_000_000);
+    expect(alerts.find((a) => a.kind === "approval_requester_not_allowed")).toMatchObject({ severity: "warning", actor: { type: "admin", id: admin.id } });
+    expect(alerts.find((a) => a.kind === "people_hitting_budget")).toMatchObject({ count: 3 });
+  });
 });
