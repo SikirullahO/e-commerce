@@ -199,6 +199,14 @@ export const listingFindings = (listing: NonNullable<Awaited<ReturnType<typeof l
   return findings;
 };
 
+/**
+ * Findings serious enough to consider taking a listing down (contact details
+ * or links, dealing outside Ebuy, counterfeits, prohibited items, extreme
+ * prices); missing photos or an unverified seller are not.
+ */
+export const isSeriousFinding = (finding: string) =>
+  /^(Contains a|Asks buyers to deal outside|Wording suggests a counterfeit|Mentions a possibly prohibited|Price is)/.test(finding);
+
 const listingInput = s.object({ productId: s.uuid("The product's id") });
 
 export const checkListingTool: ReadTool<Infer<typeof listingInput>> = {

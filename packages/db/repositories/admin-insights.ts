@@ -256,20 +256,28 @@ export interface ListingForReview {
 }
 
 /** A product with what a listing check needs (any product not deleted by its seller). */
+const LISTING_FOR_REVIEW = `
+  SELECT p.id, p.title, p.short_description AS "shortDescription", p.detailed_description AS "detailedDescription",
+         p.category, p.currency, p.sale_price_minor AS "salePriceMinor", ${effectivePriceSql("p")} AS "currentPriceMinor",
+         (SELECT count(*)::int FROM product_images i WHERE i.product_id = p.id) AS images,
+         p.status, p.removed_at AS "removedAt", sh.id AS "shopId", sh.name AS "shopName",
+         se.id AS "sellerId", (se.verification_status = 'verified') AS "sellerVerified",
+         (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY ${effectivePriceSql("q")})::bigint
+          FROM products q WHERE q.category = p.category AND q.currency = p.currency AND q.id <> p.id
+            AND ${liveProductSql("q")}) AS "categoryMedianMinor",
+         (SELECT count(*)::int FROM products q WHERE q.category = p.category AND q.currency = p.currency
+            AND q.id <> p.id AND ${liveProductSql("q")}) AS "categoryPeers"
+  FROM products p JOIN shops sh ON sh.id = p.shop_id JOIN sellers se ON se.id = sh.seller_id`;
+
 export const listingForReview = (productId: string, db?: Queryable) =>
-  queryOne<ListingForReview>(
-    `SELECT p.id, p.title, p.short_description AS "shortDescription", p.detailed_description AS "detailedDescription",
-            p.category, p.currency, p.sale_price_minor AS "salePriceMinor", ${effectivePriceSql("p")} AS "currentPriceMinor",
-            (SELECT count(*)::int FROM product_images i WHERE i.product_id = p.id) AS images,
-            p.status, p.removed_at AS "removedAt", sh.id AS "shopId", sh.name AS "shopName",
-            se.id AS "sellerId", (se.verification_status = 'verified') AS "sellerVerified",
-            (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY ${effectivePriceSql("q")})::bigint
-             FROM products q WHERE q.category = p.category AND q.currency = p.currency AND q.id <> p.id
-               AND ${liveProductSql("q")}) AS "categoryMedianMinor",
-            (SELECT count(*)::int FROM products q WHERE q.category = p.category AND q.currency = p.currency
-               AND q.id <> p.id AND ${liveProductSql("q")}) AS "categoryPeers"
-     FROM products p JOIN shops sh ON sh.id = p.shop_id JOIN sellers se ON se.id = sh.seller_id
-     WHERE p.id = $1 AND p.deleted_at IS NULL`,
-    [productId],
+  queryOne<ListingForReview>(`${LISTING_FOR_REVIEW} WHERE p.id = $1 AND p.deleted_at IS NULL`, [productId], db);
+
+/** Listings created in the last `days` days that are not deleted or already taken down, newest first, in one query. */
+export const recentListingsForReview = (days: number, limit: number, db?: Queryable) =>
+  query<ListingForReview>(
+    `${LISTING_FOR_REVIEW}
+     WHERE p.deleted_at IS NULL AND p.removed_at IS NULL AND p.created_at >= now() - make_interval(days => $1)
+     ORDER BY p.created_at DESC, p.id LIMIT $2`,
+    [days, limit],
     db,
   );

@@ -90,19 +90,26 @@ const approverUnder = (policy: ApprovalPolicy, amountMinor: number | null | unde
 };
 
 /** The requester as they are now: deleted, suspended or demoted accounts lose their requests. */
-const loadActor = async (request: ApprovalRequest): Promise<AgentActor | null> => {
-  if (request.actorType === "user") {
-    return (await findUserById(request.actorId)) ? { role: "customer", userId: request.actorId } : null;
+/**
+ * A person as they are now, with their current rights: deleted, suspended or
+ * demoted accounts get null. Used before carrying out anything for them later
+ * (approved requests, background workflows).
+ */
+export const loadCurrentActor = async (ref: { type: "user" | "seller" | "admin"; id: string }): Promise<AgentActor | null> => {
+  if (ref.type === "user") {
+    return (await findUserById(ref.id)) ? { role: "customer", userId: ref.id } : null;
   }
-  if (request.actorType === "seller") {
-    const seller = await findSellerWithShopById(request.actorId);
+  if (ref.type === "seller") {
+    const seller = await findSellerWithShopById(ref.id);
     if (!seller || seller.suspendedAt) return null;
     // A closed shop's listings cannot be changed.
     return { role: "seller", sellerId: seller.id, shopId: seller.shop && !seller.shop.closedAt ? seller.shop.id : null };
   }
-  const admin = await findActiveAdminById(request.actorId);
+  const admin = await findActiveAdminById(ref.id);
   return admin ? { role: "admin", adminId: admin.id, permissions: admin.permissions } : null;
 };
+
+const loadActor = (request: ApprovalRequest) => loadCurrentActor({ type: request.actorType, id: request.actorId });
 
 /** Parameters as the database will store them (no NUL characters), so the hash matches later. */
 const storable = <T>(value: T): T =>

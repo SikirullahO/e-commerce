@@ -65,6 +65,20 @@ export class ToolRegistry {
   }
 
   /**
+   * A registry with only the named tools (for one step of a workflow). It can
+   * only narrow what an agent may use; the policy still checks every call.
+   */
+  subset(names: readonly string[]): ToolRegistry {
+    const narrowed = new ToolRegistry();
+    for (const name of names) {
+      const tool = this.tools.get(name);
+      if (!tool) throw new Error(`Unknown tool for a workflow step: ${name}`);
+      narrowed.register(tool);
+    }
+    return narrowed;
+  }
+
+  /**
    * The tools an agent is offered: for a given actor, only those the policy
    * would not deny (an admin sees only tools their permissions allow). The
    * policy still checks each call.
