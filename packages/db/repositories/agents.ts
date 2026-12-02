@@ -246,11 +246,12 @@ export const deleteIdleAgentSessions = async (days: number, db?: Queryable) =>
     )
   ).length;
 
-/** The actor's most recently active conversation, if any. */
+/** The actor's most recently active conversation (not one a workflow used), if any. */
 export const latestAgentSession = async (actor: AgentActorRef, db?: Queryable) =>
   (
     await queryOne<{ id: string }>(
       `SELECT id FROM ai_agent_sessions WHERE actor_type = $1 AND actor_id = $2
+         AND workflow_run_id IS NULL -- a workflow's conversations are not the person's chat
        ORDER BY last_active_at DESC, id LIMIT 1`,
       [actor.type, actor.id],
       db,
