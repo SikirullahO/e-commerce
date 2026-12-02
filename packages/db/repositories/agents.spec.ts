@@ -7,6 +7,7 @@ import {
   addAgentMessages,
   agentSpendToday,
   createAgentSession,
+  deleteAgentSession,
   startAgentTaskWithinBudget,
   deleteIdleAgentSessions,
   ownsAgentSession,
@@ -124,6 +125,31 @@ describe("daily budgets", () => {
     await recordAgentToolCall(taskId, { toolName: "x\u0000y", input: { "sl\u0000ug": "a\u0000b", typed: "\\u0000" }, decision: "invalid_input" });
     const [call] = await query<{ tool_name: string; input: unknown }>("SELECT tool_name, input FROM ai_agent_tool_calls");
     expect(call).toEqual({ tool_name: "xy", input: { slug: "ab", typed: "\\u0000" } });
+  });
+});
+
+describe("deleting a conversation", () => {
+  it("keeps its cost on the daily budget, and removes what its tool calls contained", async () => {
+    const me = { type: "user" as const, id: "11111111-1111-4111-8111-111111111111" };
+    const sessionId = await createAgentSession(me);
+    const budget = { runMicroUsd: 50_000, perActorDailyMicroUsd: 100_000, dailyMicroUsd: 1_000_000 };
+    const started = await startAgentTaskWithinBudget(sessionId, "scripted", me, budget);
+    const taskId = (started as { taskId: string }).taskId;
+    await recordAgentToolCall(taskId, { toolName: "remember_preference", input: { note: "size 42" }, decision: "executed", output: { saved: true } });
+    await query("UPDATE ai_agent_tasks SET status = 'completed', finished_at = now(), cost_micro_usd = 100000 WHERE id = $1", [taskId]);
+
+    await deleteAgentSession(sessionId, me);
+    // Deleting the conversation does not give the day's budget back.
+    expect(await agentSpendToday(me)).toEqual({ mine: 100_000, all: 100_000 });
+    const again = await createAgentSession(me);
+    expect(await startAgentTaskWithinBudget(again, "scripted", me, budget)).toEqual({ exceeded: "actor" });
+    // The run stays, without its conversation or what it was told.
+    expect(await query("SELECT session_id, agent, actor_type FROM ai_agent_tasks WHERE id = $1", [taskId])).toEqual([
+      { session_id: null, agent: "customer", actor_type: "user" },
+    ]);
+    expect(await query("SELECT tool_name, decision, input, output FROM ai_agent_tool_calls")).toEqual([
+      { tool_name: "remember_preference", decision: "executed", input: {}, output: null },
+    ]);
   });
 });
 

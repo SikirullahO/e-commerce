@@ -1,5 +1,5 @@
 import { query, queryOne, Queryable } from "../index";
-import { liveProductSql } from "./visibility";
+import { effectivePriceSql, liveProductSql } from "./visibility";
 
 /**
  * Read-only figures for the administrator agent: marketplace and seller
@@ -115,7 +115,7 @@ export interface OperationalAlerts {
   overdueRefunds: number;
   /** Disputes open for more than 3 days. */
   oldDisputes: number;
-  /** Sellers waiting more than 2 days for verification. */
+  /** Sellers waiting more than 2 days for verification (since their last change). */
   sellersWaiting: number;
   /** Shops with at least 3 cancellations making up 30% or more of their last 30 days' shop orders. */
   highCancellationShops: { shopName: string; cancelled: number; orders: number }[];
@@ -134,12 +134,14 @@ export const operationalAlerts = async (db?: Queryable): Promise<OperationalAler
           WHERE o.status IN ('paid', 'confirmed') AND so.status IN ('processing', 'packed')
             AND so.created_at < now() - interval '3 days') AS "slowShopOrders",
          (SELECT count(*)::int FROM order_refunds r WHERE r.refunded_at IS NULL AND r.created_at < now() - interval '2 days')
+           -- Payments become owed when verified, not when started.
            + (SELECT count(*)::int FROM payments p WHERE p.requires_refund AND p.refunded_at IS NULL
-              AND p.created_at < now() - interval '2 days') AS "overdueRefunds",
+              AND COALESCE(p.verified_at, p.created_at) < now() - interval '2 days') AS "overdueRefunds",
          (SELECT count(*)::int FROM order_cases c WHERE c.kind = 'dispute' AND c.status = 'open'
             AND c.created_at < now() - interval '3 days') AS "oldDisputes",
+         -- Waiting since they last changed (submitted, or asked to be reviewed again).
          (SELECT count(*)::int FROM sellers se WHERE se.verification_status = 'pending' AND se.suspended_at IS NULL
-            AND se.created_at < now() - interval '2 days'
+            AND se.updated_at < now() - interval '2 days'
             AND EXISTS (SELECT 1 FROM shops sh WHERE sh.seller_id = se.id)) AS "sellersWaiting",
          (SELECT count(*)::int FROM payments p WHERE p.status IN ('failed', 'abandoned')
             AND p.created_at >= now() - interval '24 hours') AS "failedPayments24h",
@@ -194,9 +196,9 @@ export const aiActivity = async (days: number, db?: Queryable): Promise<AiActivi
       db,
     ),
     query<{ agent: string; runs: number; costMicroUsd: number }>(
-      `SELECT s.agent, count(*)::int AS runs, COALESCE(sum(t.cost_micro_usd), 0)::bigint AS "costMicroUsd"
-       FROM ai_agent_tasks t JOIN ai_agent_sessions s ON s.id = t.session_id
-       WHERE t.started_at >= now() - make_interval(days => $1) GROUP BY s.agent ORDER BY s.agent`,
+      `SELECT t.agent, count(*)::int AS runs, COALESCE(sum(t.cost_micro_usd), 0)::bigint AS "costMicroUsd"
+       FROM ai_agent_tasks t
+       WHERE t.started_at >= now() - make_interval(days => $1) GROUP BY t.agent ORDER BY t.agent`,
       [days],
       db,
     ),
@@ -239,6 +241,8 @@ export interface ListingForReview {
   category: string;
   currency: string;
   salePriceMinor: number;
+  /** What buyers pay now: the offer price while an offer is open. */
+  currentPriceMinor: number;
   images: number;
   status: string;
   removedAt: Date | null;
@@ -255,11 +259,11 @@ export interface ListingForReview {
 export const listingForReview = (productId: string, db?: Queryable) =>
   queryOne<ListingForReview>(
     `SELECT p.id, p.title, p.short_description AS "shortDescription", p.detailed_description AS "detailedDescription",
-            p.category, p.currency, p.sale_price_minor AS "salePriceMinor",
+            p.category, p.currency, p.sale_price_minor AS "salePriceMinor", ${effectivePriceSql("p")} AS "currentPriceMinor",
             (SELECT count(*)::int FROM product_images i WHERE i.product_id = p.id) AS images,
             p.status, p.removed_at AS "removedAt", sh.id AS "shopId", sh.name AS "shopName",
             se.id AS "sellerId", (se.verification_status = 'verified') AS "sellerVerified",
-            (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY q.sale_price_minor)::bigint
+            (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY ${effectivePriceSql("q")})::bigint
              FROM products q WHERE q.category = p.category AND q.currency = p.currency AND q.id <> p.id
                AND ${liveProductSql("q")}) AS "categoryMedianMinor",
             (SELECT count(*)::int FROM products q WHERE q.category = p.category AND q.currency = p.currency

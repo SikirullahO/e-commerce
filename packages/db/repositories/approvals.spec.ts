@@ -408,7 +408,9 @@ describe("what was reviewed is what runs", () => {
     await query("UPDATE ai_agent_sessions SET last_active_at = now() - interval '100 days'");
     expect(await deleteIdleAgentSessions(90)).toBe(1);
     const kept = (await findApprovalRequestFor(approvalId, ctx.me))!;
-    expect(kept).toMatchObject({ status: "completed", sessionId: null, taskId: null });
+    // The run it came from stays (it is the cost record); only the conversation goes.
+    expect(kept).toMatchObject({ status: "completed", sessionId: null });
+    expect(kept.taskId).not.toBeNull();
     // Clearing the links is the only change allowed on a finished request.
     await expect(query("UPDATE ai_approval_requests SET session_id = NULL, error = 'x' WHERE id = $1", [approvalId])).rejects.toThrow(
       /finished approval request/,

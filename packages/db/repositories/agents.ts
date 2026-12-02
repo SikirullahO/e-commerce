@@ -136,9 +136,11 @@ export const startAgentTaskWithinBudget = (
     const spent = await agentSpendToday(actor, budget.runMicroUsd, client);
     if (spent.all >= budget.dailyMicroUsd) return { exceeded: "platform" };
     if (spent.mine >= budget.perActorDailyMicroUsd) return { exceeded: "actor" };
+    // The run records who it is for, so it still counts after the conversation is deleted.
     const row = await queryOne<{ id: string }>(
-      "INSERT INTO ai_agent_tasks (session_id, model) VALUES ($1, $2) RETURNING id",
-      [sessionId, model],
+      `INSERT INTO ai_agent_tasks (session_id, model, agent, actor_type, actor_id)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [sessionId, model, AGENT_FOR_ACTOR[actor.type], actor.type, actor.id],
       client,
     );
     return { taskId: row!.id };
@@ -215,9 +217,9 @@ export const recordAgentAuditEvent = async (
 export const agentSpendToday = async (actor: AgentActorRef, runningReserve = 0, db?: Queryable) => {
   const row = await queryOne<{ mine: number; all: number }>(
     `WITH today AS (
-       SELECT s.actor_type, s.actor_id,
+       SELECT t.actor_type, t.actor_id,
               CASE WHEN t.status = 'running' THEN GREATEST(t.cost_micro_usd, $3) ELSE t.cost_micro_usd END AS cost
-       FROM ai_agent_tasks t JOIN ai_agent_sessions s ON s.id = t.session_id
+       FROM ai_agent_tasks t
        WHERE t.started_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
      )
      SELECT COALESCE(sum(cost) FILTER (WHERE actor_type = $1 AND actor_id = $2), 0)::bigint AS mine,
@@ -229,7 +231,11 @@ export const agentSpendToday = async (actor: AgentActorRef, runningReserve = 0, 
   return { mine: row?.mine ?? 0, all: row?.all ?? 0 };
 };
 
-/** Retention: deletes conversations idle longer than `days` (their messages, runs and tool calls go with them). */
+/**
+ * Retention: deletes conversations idle longer than `days`. Their messages go,
+ * and their tool calls lose their inputs and outputs; the runs stay as the
+ * cost record (budgets and AI-activity figures count them).
+ */
 export const deleteIdleAgentSessions = async (days: number, db?: Queryable) =>
   (
     await query<{ id: string }>(
