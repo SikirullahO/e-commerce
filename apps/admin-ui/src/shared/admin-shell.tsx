@@ -60,7 +60,7 @@ const SECTIONS: { title?: string; items: NavItem[] }[] = [
         label: "AI requests",
         icon: BotMessageSquare,
         // Requests are reviewed by the permission their action needs.
-        anyPermission: ["manage_sellers", "moderate_products", "manage_refunds"],
+        anyPermission: ["manage_sellers", "moderate_products", "manage_refunds", "view_audit_log"],
       },
       { href: "/dashboard/team", label: "Team & roles", icon: Users, permission: "manage_admins" },
       { href: "/dashboard/audit-log", label: "Audit log", icon: ScrollText, permission: "view_audit_log" },
