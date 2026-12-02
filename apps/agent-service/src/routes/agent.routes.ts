@@ -7,6 +7,7 @@ import {
 import { requirePermission } from "@packages/middleware/authorizeRoles";
 import { getStatus, postSmokeTest } from "../controllers/agent.controller";
 import { adminAssistant, customerAssistant, sellerAssistant } from "../controllers/assistant.controller";
+import { getMonitoring, getRunTrace, getRuns } from "../controllers/monitoring.controller";
 import {
   approve,
   cancel,
@@ -63,6 +64,12 @@ router.get("/admin/approval-requests", isAdminAuthenticated, listForReview);
 router.get("/admin/approval-requests/:id", isAdminAuthenticated, getForAdmin);
 router.post("/admin/approval-requests/:id/approve", isAdminAuthenticated, approve);
 router.post("/admin/approval-requests/:id/reject", isAdminAuthenticated, reject);
+
+// AI monitoring: figures, alerts, runs and traces (opening a trace is audited).
+const canAudit = [isAdminAuthenticated, requirePermission("view_audit_log")];
+router.get("/admin/ai-monitoring", ...canAudit, getMonitoring);
+router.get("/admin/ai-runs", ...canAudit, getRuns);
+router.get("/admin/ai-runs/:id", ...canAudit, getRunTrace);
 
 // Who must approve what. Only admins who manage admins may change it; agents never can.
 router.get("/admin/approval-policies", isAdminAuthenticated, requirePermission("view_audit_log"), getPolicies);

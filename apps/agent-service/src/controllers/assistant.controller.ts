@@ -25,6 +25,7 @@ import { clearCustomerMemory, deleteCustomerMemory, listCustomerMemory, memoryAl
 import { clearSellerMemory, deleteSellerMemory, listSellerMemory } from "@packages/db/repositories/seller-memory";
 import { isUuid } from "@packages/utils/ids";
 import { admin, agentConfig, approvals, customer, model, registry, seller } from "../config";
+import { log } from "../log";
 import { createRateLimiter } from "../rate-limit";
 
 /**
@@ -154,10 +155,25 @@ const handlers = (persona: Persona) => ({
         { agent: persona.agent, actor: persona.actor(req), sessionId, message, context: await persona.context(req) },
         { model, registry, store: databaseAgentStore, limits: agentConfig.limits, approvals },
       );
+      // One structured line per run: ids, outcome and usage, never what was written.
+      log[result.status === "completed" ? "info" : "warn"]("agent_run", {
+        taskId: result.taskId,
+        agent: persona.agent.name,
+        actorType: me.type,
+        status: result.status,
+        steps: result.usage.steps,
+        tools: result.toolCalls.map((call) => `${call.name}:${call.decision}`),
+        approvals: result.approvals.length,
+        inputTokens: result.usage.inputTokens,
+        outputTokens: result.usage.outputTokens,
+        costMicroUsd: result.usage.costMicroUsd,
+        durationMs: result.usage.durationMs,
+      });
       res.status(200).json({ success: true, sessionId, reply: result.reply, status: result.status, approvals: result.approvals });
     } catch (error) {
       // Deleted in the moment between the check and the run.
       if (error instanceof SessionNotFoundError) throw new ConflictError("That conversation was just deleted. Please send again.");
+      log.error("agent_run_error", { agent: persona.agent.name, actorType: me.type, error: error instanceof Error ? error.name : "unknown" });
       throw error;
     } finally {
       answering.delete(key);

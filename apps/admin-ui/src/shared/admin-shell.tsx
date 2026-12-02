@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import React, { useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  Activity,
   Banknote,
   BotMessageSquare,
   ClipboardList,
@@ -57,6 +58,7 @@ const SECTIONS: { title?: string; items: NavItem[] }[] = [
       // page only lists what this admin's permissions cover.
       { href: "/dashboard/ai-requests", label: "AI requests", icon: BotMessageSquare },
       { href: "/dashboard/team", label: "Team & roles", icon: Users, permission: "manage_admins" },
+      { href: "/dashboard/ai-monitoring", label: "AI monitoring", icon: Activity, permission: "view_audit_log" },
       { href: "/dashboard/audit-log", label: "Audit log", icon: ScrollText, permission: "view_audit_log" },
     ],
   },

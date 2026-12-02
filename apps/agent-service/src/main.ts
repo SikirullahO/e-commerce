@@ -7,6 +7,7 @@ import { errorMiddleware, notFoundHandler } from "@packages/error-handler/error-
 import { agentConfig } from "./config";
 import "./jobs/session-retention.job";
 import "./jobs/approval-expiry.job";
+import "./jobs/ai-alerts.job";
 import agentRouter from "./routes/agent.routes";
 
 const app = express();
