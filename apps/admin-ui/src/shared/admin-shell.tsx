@@ -21,6 +21,7 @@ import {
   ScrollText,
   Store,
   Users,
+  Workflow,
 } from "lucide-react";
 import useAdmin, { AdminPermission } from "apps/admin-ui/src/hooks/useAdmin";
 import axiosInstance from "apps/admin-ui/src/utils/axiosInstance";
@@ -57,6 +58,7 @@ const SECTIONS: { title?: string; items: NavItem[] }[] = [
       // Every admin: a rule may name any permission as the reviewer, and the
       // page only lists what this admin's permissions cover.
       { href: "/dashboard/ai-requests", label: "AI requests", icon: BotMessageSquare },
+      { href: "/dashboard/ai-workflows", label: "AI workflows", icon: Workflow },
       { href: "/dashboard/team", label: "Team & roles", icon: Users, permission: "manage_admins" },
       { href: "/dashboard/ai-monitoring", label: "AI monitoring", icon: Activity, permission: "view_audit_log" },
       { href: "/dashboard/audit-log", label: "Audit log", icon: ScrollText, permission: "view_audit_log" },

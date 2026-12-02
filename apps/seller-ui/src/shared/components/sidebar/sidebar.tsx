@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   ListOrdered,
   LogOut,
+  FileBarChart,
   LucideIcon,
   Mail,
   MessageSquareText,
@@ -50,6 +51,7 @@ const SECTIONS: { title?: string; items: NavItem[] }[] = [
       { href: "/dashboard/requests", label: "Requests", icon: Undo2, badge: "requests" },
       { href: "/dashboard/payments", label: "Payments", icon: Landmark },
       { href: "/dashboard/reviews", label: "Reviews", icon: MessageSquareText },
+      { href: "/dashboard/ai-reports", label: "AI reports", icon: FileBarChart },
     ],
   },
   {
