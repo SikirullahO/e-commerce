@@ -2,10 +2,12 @@ import { NextFunction, Request, Response } from "express";
 import { AuthError, ConflictError, ForbiddenError, NotFoundError, RateLimitError, ValidationError } from "@packages/error-handler";
 import {
   addShopDomain,
+  claimManualCheck,
   findShopDomain,
   recordDomainCheck,
   removeShopDomain,
   resolveShopDomain,
+  shopHasProduct,
   ShopDomain,
 } from "@packages/db/repositories/shop-domains";
 import { parseShopDomain, verificationRecord, verifyShopDomain } from "@packages/utils/domains";
@@ -35,7 +37,7 @@ const PLATFORM_DOMAINS = (process.env.PLATFORM_DOMAINS || "ebuy.ng,localhost")
 /** Where shop domains point (a CNAME), served by Ebuy's web server. */
 export const TARGET = (process.env.SHOP_DOMAIN_TARGET || "shops.ebuy.ng").trim().toLowerCase();
 /** A seller can ask for a check this often at most (DNS lookups are not free). */
-const CHECK_INTERVAL_MS = 30_000;
+const CHECK_INTERVAL_SECONDS = 30;
 
 const ownShopId = (req: Request) => {
   if (!req.seller) throw new AuthError();
@@ -72,19 +74,20 @@ export const putOwnDomain = wrap(async (req, res) => {
   if (!parsed.ok) throw new ValidationError(parsed.reason);
   const result = await addShopDomain(shopId, parsed.domain);
   if (result.status === "has_domain") throw new ConflictError("Your shop already has a domain. Remove it first to use another.");
-  if (result.status === "taken") throw new ConflictError("That domain is already used by another shop.");
   res.status(201).json({ success: true, domain: view(result.domain) });
 });
 
 /** POST /seller/shop/domain/verify: look the records up now. */
 export const verifyOwnDomain = wrap(async (req, res) => {
-  const domain = await findShopDomain(ownShopId(req));
-  if (!domain) throw new NotFoundError("Add a domain first.");
-  if (domain.lastCheckedAt && Date.now() - domain.lastCheckedAt.getTime() < CHECK_INTERVAL_MS) {
+  const shopId = ownShopId(req);
+  // Claimed atomically, so two clicks at once make one DNS lookup.
+  const domain = await claimManualCheck(shopId, CHECK_INTERVAL_SECONDS);
+  if (!domain) {
+    if (!(await findShopDomain(shopId))) throw new NotFoundError("Add a domain first.");
     throw new RateLimitError("It was just checked. DNS changes take a while to appear; try again in a minute.");
   }
   const result = await verifyShopDomain(domain.domain, domain.verificationToken, TARGET);
-  const updated = await recordDomainCheck(domain.id, result.ok ? { ok: true } : { ok: false, error: result.error });
+  const updated = await recordDomainCheck(domain.id, result.ok ? { ok: true } : { ok: false, error: result.error }, "manual");
   res.status(200).json({ success: true, domain: updated ? view(updated) : null, pointsToEbuy: result.pointsToEbuy });
 });
 
@@ -99,14 +102,22 @@ const hostParam = (value: unknown) => {
   return parsed.ok ? parsed.domain : null;
 };
 
-/** GET /domains/resolve?host=: which shop a host shows (for the storefront). */
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/**
+ * GET /domains/resolve?host=&product=: which shop a host shows (for the
+ * storefront), and, with a product slug, whether that product is the shop's
+ * (a shop's domain shows only its own products).
+ */
 export const resolveDomain = wrap(async (req, res) => {
   const host = hostParam(req.query.host);
   const shopId = host ? await resolveShopDomain(host) : null;
   if (!shopId) throw new NotFoundError("No shop uses this domain.");
+  const slug = typeof req.query.product === "string" && req.query.product.length <= 200 && SLUG.test(req.query.product) ? req.query.product : null;
+  const productInShop = slug ? await shopHasProduct(shopId, slug) : undefined;
   // Short caching: a removed domain stops working within a minute.
   res.setHeader("Cache-Control", "public, max-age=60");
-  res.status(200).json({ success: true, shopId });
+  res.status(200).json({ success: true, shopId, ...(slug ? { productInShop } : {}) });
 });
 
 /**
