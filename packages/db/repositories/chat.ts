@@ -241,27 +241,30 @@ const openConversation = async (client: Queryable, userId: string, shopId: strin
  * one if the shop is open to buyers (and the buyer is within the daily limit).
  */
 export const sendBuyerMessageToShop = (userId: string, shopId: string, message: NewMessage) =>
-  withTransaction(async (client): Promise<SendResult> => {
-    await lockSender(client, "buyer", userId);
-    const existing = await queryOne<{ id: string }>(
-      "SELECT id FROM conversations WHERE user_id = $1 AND shop_id = $2",
-      [userId, shopId],
+  withTransaction((client) => sendBuyerMessageToShopIn(client, userId, shopId, message));
+
+/** sendBuyerMessageToShop inside the caller's transaction (e.g. an approved assistant request). */
+export const sendBuyerMessageToShopIn = async (client: Queryable, userId: string, shopId: string, message: NewMessage): Promise<SendResult> => {
+  await lockSender(client, "buyer", userId);
+  const existing = await queryOne<{ id: string }>(
+    "SELECT id FROM conversations WHERE user_id = $1 AND shop_id = $2",
+    [userId, shopId],
+    client,
+  );
+  if (!existing) {
+    const open = await queryOne(`SELECT 1 FROM shops s WHERE s.id = $1 AND ${openShopSql("s")}`, [shopId], client);
+    if (!open) return { status: "unavailable" };
+    const today = await queryOne<{ n: number }>(
+      `SELECT count(*)::int AS n FROM conversations
+       WHERE user_id = $1 AND started_by = 'buyer' AND created_at > now() - interval '1 day'`,
+      [userId],
       client,
     );
-    if (!existing) {
-      const open = await queryOne(`SELECT 1 FROM shops s WHERE s.id = $1 AND ${openShopSql("s")}`, [shopId], client);
-      if (!open) return { status: "unavailable" };
-      const today = await queryOne<{ n: number }>(
-        `SELECT count(*)::int AS n FROM conversations
-         WHERE user_id = $1 AND started_by = 'buyer' AND created_at > now() - interval '1 day'`,
-        [userId],
-        client,
-      );
-      if ((today?.n ?? 0) >= NEW_CONVERSATIONS_PER_DAY) return { status: "rate_limited" };
-    }
-    const conversation = existing ?? (await openConversation(client, userId, shopId, "buyer"));
-    return insertMessage(client, { id: conversation.id, userId, shopId }, "buyer", message);
-  });
+    if ((today?.n ?? 0) >= NEW_CONVERSATIONS_PER_DAY) return { status: "rate_limited" };
+  }
+  const conversation = existing ?? (await openConversation(client, userId, shopId, "buyer"));
+  return insertMessage(client, { id: conversation.id, userId, shopId }, "buyer", message);
+};
 
 /**
  * A seller writes to the buyer of one of their orders (sellers cannot
