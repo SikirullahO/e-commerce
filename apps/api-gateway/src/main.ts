@@ -22,11 +22,52 @@ const productServiceUrl =
 const orderServiceUrl = process.env.ORDER_SERVICE_URL || "http://localhost:6003";
 const agentServiceUrl = process.env.AGENT_SERVICE_URL || "http://localhost:6004";
 
+// Shops' verified domains, remembered for a minute: origin -> allowed.
+const shopOrigins = new Map<string, { allowed: boolean; until: number }>();
+
+/** Whether an origin is a shop's verified domain (asked of the product service). */
+const isShopOrigin = async (origin: string) => {
+  const hit = shopOrigins.get(origin);
+  if (hit && hit.until > Date.now()) return hit.allowed;
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" && process.env.NODE_ENV === "production") return false;
+  try {
+    const response = await fetch(`${productServiceUrl}/api/domains/resolve?host=${encodeURIComponent(url.hostname)}`, {
+      signal: AbortSignal.timeout(3_000),
+    });
+    if (response.status !== 200 && response.status !== 404) return false; // Not an answer; not remembered.
+    if (shopOrigins.size > 5_000) shopOrigins.clear();
+    shopOrigins.set(origin, { allowed: response.status === 200, until: Date.now() + 60_000 });
+    return response.status === 200;
+  } catch {
+    return false;
+  }
+};
+
+const allowedHeaders = ["Authorization", "Content-Type", "Idempotency-Key"];
+
+/**
+ * Ebuy's own sites call the API with the session cookies. A shop's verified
+ * domain may read the API too, but never with credentials: that page belongs
+ * to the seller's domain, and the session cookies (SameSite=None) must not
+ * act for a buyer on a site Ebuy does not control.
+ */
 app.use(
-  cors({
-    origin: corsOrigins,
-    allowedHeaders: ["Authorization", "Content-Type", "Idempotency-Key"],
-    credentials: true,
+  cors((req, callback) => {
+    const origin = req.headers.origin;
+    if (!origin || corsOrigins.includes(origin)) {
+      callback(null, { origin: corsOrigins, allowedHeaders, credentials: true });
+      return;
+    }
+    isShopOrigin(origin).then(
+      (allowed) => callback(null, { origin: allowed ? origin : false, allowedHeaders, credentials: false }),
+      () => callback(null, { origin: false }),
+    );
   }),
 );
 

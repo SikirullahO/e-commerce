@@ -9,6 +9,12 @@ interface ApiClientOptions {
    * than "access token expired", so they are never retried after a refresh.
    */
   noRefreshPaths: string[];
+  /**
+   * Whether to send the session cookies (default true). False on a shop's
+   * own domain: that page belongs to the seller's domain, so it never acts
+   * with the visitor's Ebuy session, and nothing is renewed.
+   */
+  withCredentials?: boolean;
 }
 
 type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean };
@@ -25,8 +31,9 @@ export const createApiClient = ({
   baseURL,
   refreshPath,
   noRefreshPaths,
+  withCredentials = true,
 }: ApiClientOptions): AxiosInstance => {
-  const client = axios.create({ baseURL, withCredentials: true });
+  const client = axios.create({ baseURL, withCredentials });
   let renewal: Promise<void> | null = null;
 
   const renewSession = () => {
@@ -45,6 +52,7 @@ export const createApiClient = ({
       const config = error.config as RetriableConfig | undefined;
       const path = config?.url ?? "";
       const canRenew =
+        withCredentials &&
         error.response?.status === 401 &&
         config !== undefined &&
         !config._retried &&
