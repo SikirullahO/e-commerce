@@ -226,8 +226,8 @@ export const toPlainText = (text: string) =>
     .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
     .replace(/^([ \t]*)[*+][ \t]+/gm, "$1- ")
     .replace(/`([^`\n]+)`/g, "$1")
-    // [text](link) shows as "text: link".
-    .replace(/\[([^\]\n]+)\]\(\s*([^)\s]+)\s*\)/g, "$1: $2")
+    // ![alt](link) and [text](link) show as "text: link".
+    .replace(/!?\[([^\]\n]+)\]\(\s*([^)\s]+)\s*\)/g, "$1: $2")
     .trim();
 
 /**
@@ -237,11 +237,16 @@ export const toPlainText = (text: string) =>
  */
 export const keepOnlyRealLinks = (reply: string, toolResults: readonly string[]) => {
   const known = toolResults.join("\n");
-  return reply.replace(/https?:\/\/[^\s)\]]+/g, (url) => {
-    if (known.includes(url)) return url;
-    const path = url.replace(/^https?:\/\/[^/]+/, "").replace(/[.,;:!?]+$/, "");
-    const trailing = url.slice(url.replace(/[.,;:!?]+$/, "").length);
-    return path.length > 1 && known.includes(path) ? `${path}${trailing}` : `(link removed)${trailing}`;
+  // Whole paths the tools gave (JSON strings starting with "/"); a part of one is not enough.
+  const paths = new Set([...known.matchAll(/"(\/[^"\s]*)"/g)].map((m) => m[1]));
+  // Web addresses with or without http(s), not the domain of an email address.
+  const address = /(?<![@\w.\/-])(?:https?:\/\/[^\s)\]]+|www\.[^\s)\]]+|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|ng|net|org|io|co|app|shop|store)(?:\/[^\s)\]]*)?)(?![\w@])/gi;
+  return reply.replace(address, (url) => {
+    const bare = url.replace(/[.,;:!?]+$/, "");
+    const trailing = url.slice(bare.length);
+    if (/^https?:\/\//i.test(bare) && known.includes(bare)) return url;
+    const path = bare.replace(/^(?:https?:\/\/)?[^/]+/i, "");
+    return paths.has(path) ? `${path}${trailing}` : `(link removed)${trailing}`;
   });
 };
 

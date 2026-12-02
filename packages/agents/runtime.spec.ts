@@ -531,6 +531,13 @@ describe("keepOnlyRealLinks", () => {
     expect(keepOnlyRealLinks("See https://ebuy.com/orders/abc-123.", tools)).toBe("See /orders/abc-123.");
     expect(keepOnlyRealLinks("Pay at https://pay-here.example/now", tools)).toBe("Pay at (link removed)");
     expect(keepOnlyRealLinks("Plain answer, /orders/abc-123", tools)).toBe("Plain answer, /orders/abc-123");
+    // Without http, and invented short paths that are only part of a real one.
+    expect(keepOnlyRealLinks("Pay at www.ebuy-pay.com/now or ebuy.com/orders/abc-123.", tools)).toBe(
+      "Pay at (link removed) or /orders/abc-123.",
+    );
+    expect(keepOnlyRealLinks("See https://ebuy.com/orders", tools)).toBe("See (link removed)");
+    // Email addresses, prices and ordinary words are not links.
+    expect(keepOnlyRealLinks("Write to help@ebuy.ng about ₦4.5k, e.g. this", tools)).toBe("Write to help@ebuy.ng about ₦4.5k, e.g. this");
   });
 });
 
@@ -540,6 +547,7 @@ describe("toPlainText", () => {
     // Links are written out instead of shown as Markdown.
     expect(toPlainText("See [your order](/orders/123).")).toBe("See your order: /orders/123.");
     expect(toPlainText("Open [here]( /orders/123 ).")).toBe("Open here: /orders/123.");
+    expect(toPlainText("Here it is: ![Red Hat](/products/red-hat)")).toBe("Here it is: Red Hat: /products/red-hat");
     // Prices and ordinary text are left alone.
     expect(toPlainText("2 x 3 = 6, size 42 * 2")).toBe("2 x 3 = 6, size 42 * 2");
   });
