@@ -247,35 +247,45 @@ export const setSellerSuspension = (
   sellerId: string,
   actor: Actor,
   change: { suspend: string } | { reinstate: true },
-) =>
-  withTransaction(async (client): Promise<SuspensionResult> => {
-    await client.query("SELECT id FROM shops WHERE seller_id = $1 FOR UPDATE", [sellerId]);
-    const suspend = "suspend" in change;
-    const updated = await queryOne<{ name: string; email: string }>(
-      suspend
-        ? `UPDATE sellers SET suspended_at = now(), suspension_reason = $2
-           WHERE id = $1 AND suspended_at IS NULL RETURNING name, email`
-        : `UPDATE sellers SET suspended_at = NULL, suspension_reason = NULL
-           WHERE id = $1 AND suspended_at IS NOT NULL RETURNING name, email`,
-      suspend ? [sellerId, change.suspend] : [sellerId],
-      client,
-    );
-    if (!updated) {
-      const exists = await queryOne("SELECT 1 FROM sellers WHERE id = $1", [sellerId], client);
-      return exists ? "unchanged" : "not_found";
-    }
-    await recordAuditEvent(client, actor, {
-      action: suspend ? "seller.suspended" : "seller.reinstated",
-      targetType: "seller",
-      targetId: sellerId,
-      details: {
-        seller: updated.name,
-        email: updated.email,
-        ...(suspend ? { reason: change.suspend } : {}),
-      },
-    });
-    return "done";
+  details: Record<string, unknown> = {},
+) => withTransaction((client) => setSellerSuspensionIn(client, sellerId, actor, change, details));
+
+/** setSellerSuspension inside the caller's transaction; `details` are added to the audit entry. */
+export const setSellerSuspensionIn = async (
+  client: Queryable,
+  sellerId: string,
+  actor: Actor,
+  change: { suspend: string } | { reinstate: true },
+  details: Record<string, unknown> = {},
+): Promise<SuspensionResult> => {
+  await client.query("SELECT id FROM shops WHERE seller_id = $1 FOR UPDATE", [sellerId]);
+  const suspend = "suspend" in change;
+  const updated = await queryOne<{ name: string; email: string }>(
+    suspend
+      ? `UPDATE sellers SET suspended_at = now(), suspension_reason = $2
+         WHERE id = $1 AND suspended_at IS NULL RETURNING name, email`
+      : `UPDATE sellers SET suspended_at = NULL, suspension_reason = NULL
+         WHERE id = $1 AND suspended_at IS NOT NULL RETURNING name, email`,
+    suspend ? [sellerId, change.suspend] : [sellerId],
+    client,
+  );
+  if (!updated) {
+    const exists = await queryOne("SELECT 1 FROM sellers WHERE id = $1", [sellerId], client);
+    return exists ? "unchanged" : "not_found";
+  }
+  await recordAuditEvent(client, actor, {
+    action: suspend ? "seller.suspended" : "seller.reinstated",
+    targetType: "seller",
+    targetId: sellerId,
+    details: {
+      seller: updated.name,
+      email: updated.email,
+      ...(suspend ? { reason: change.suspend } : {}),
+      ...details,
+    },
   });
+  return "done";
+};
 
 /**
  * A rejected seller asks to be reviewed again after fixing their details.

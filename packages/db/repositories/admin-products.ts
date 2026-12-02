@@ -81,37 +81,47 @@ export const setProductTakedown = (
   productId: string,
   actor: Actor,
   change: { takeDown: string } | { restore: true },
-) =>
-  withTransaction(async (client): Promise<ModerationResult> => {
-    const takeDown = "takeDown" in change;
-    const updated = await queryOne<{ title: string; shopId: string }>(
-      takeDown
-        ? `UPDATE products SET removed_at = now(), removal_reason = $2
-           WHERE id = $1 AND deleted_at IS NULL AND removed_at IS NULL
-           RETURNING title, shop_id AS "shopId"`
-        : `UPDATE products SET removed_at = NULL, removal_reason = NULL
-           WHERE id = $1 AND deleted_at IS NULL AND removed_at IS NOT NULL
-           RETURNING title, shop_id AS "shopId"`,
-      takeDown ? [productId, change.takeDown] : [productId],
+  details: Record<string, unknown> = {},
+) => withTransaction((client) => setProductTakedownIn(client, productId, actor, change, details));
+
+/** setProductTakedown inside the caller's transaction; `details` are added to the audit entry. */
+export const setProductTakedownIn = async (
+  client: Queryable,
+  productId: string,
+  actor: Actor,
+  change: { takeDown: string } | { restore: true },
+  details: Record<string, unknown> = {},
+): Promise<ModerationResult> => {
+  const takeDown = "takeDown" in change;
+  const updated = await queryOne<{ title: string; shopId: string }>(
+    takeDown
+      ? `UPDATE products SET removed_at = now(), removal_reason = $2
+         WHERE id = $1 AND deleted_at IS NULL AND removed_at IS NULL
+         RETURNING title, shop_id AS "shopId"`
+      : `UPDATE products SET removed_at = NULL, removal_reason = NULL
+         WHERE id = $1 AND deleted_at IS NULL AND removed_at IS NOT NULL
+         RETURNING title, shop_id AS "shopId"`,
+    takeDown ? [productId, change.takeDown] : [productId],
+    client,
+  );
+  if (!updated) {
+    const exists = await queryOne(
+      "SELECT 1 FROM products WHERE id = $1 AND deleted_at IS NULL",
+      [productId],
       client,
     );
-    if (!updated) {
-      const exists = await queryOne(
-        "SELECT 1 FROM products WHERE id = $1 AND deleted_at IS NULL",
-        [productId],
-        client,
-      );
-      return exists ? "unchanged" : "not_found";
-    }
-    await recordAuditEvent(client, actor, {
-      action: takeDown ? "product.taken_down" : "product.restored",
-      targetType: "product",
-      targetId: productId,
-      details: {
-        title: updated.title,
-        shopId: updated.shopId,
-        ...(takeDown ? { reason: change.takeDown } : {}),
-      },
-    });
-    return "done";
+    return exists ? "unchanged" : "not_found";
+  }
+  await recordAuditEvent(client, actor, {
+    action: takeDown ? "product.taken_down" : "product.restored",
+    targetType: "product",
+    targetId: productId,
+    details: {
+      title: updated.title,
+      shopId: updated.shopId,
+      ...(takeDown ? { reason: change.takeDown } : {}),
+      ...details,
+    },
   });
+  return "done";
+};
