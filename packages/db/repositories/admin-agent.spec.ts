@@ -171,7 +171,11 @@ describe("what the operations assistant can see", () => {
     for (const result of [alerts, performance, sellers, overview]) {
       expect(JSON.stringify(result)).not.toMatch(/bola@example\.com|08012345678|Allen|s\d+@example\.com/);
     }
-    expect(await getRefundQueueTool.run({}, { actor: boss.actor, signal: new AbortController().signal })).toMatchObject({ fromCases: [], fromPayments: [] });
+    expect(await getRefundQueueTool.run({ limit: undefined }, { actor: boss.actor, signal: new AbortController().signal })).toMatchObject({
+      totals: { fromCases: { count: 0 }, fromPayments: { count: 0 } },
+      fromCases: [],
+      fromPayments: [],
+    });
     expect(await getOpenDisputesTool.run({ limit: undefined }, { actor: boss.actor, signal: new AbortController().signal })).toEqual({ disputes: [] });
     expect(await getChatReportsTool.run({ limit: undefined }, { actor: boss.actor, signal: new AbortController().signal })).toEqual({ reports: [] });
   });
@@ -183,6 +187,10 @@ describe("what the operations assistant can see", () => {
       price: 50_000,
     });
     const clean = await sellerWithProduct({ title: "AAA batteries", shortDescription: "Pack of 4, faux leather case" });
+    const ordinary = await sellerWithProduct({ title: "Cordless glue gun", shortDescription: "Comes in an ivory colour" });
+    const weapon = await sellerWithProduct({ title: "Pistol for sale", shortDescription: "With ammunition" });
+    expect(listingFindings((await listingForReview(ordinary.product.id))!)).toEqual([]);
+    expect(listingFindings((await listingForReview(weapon.product.id))!)).toContain("Mentions a possibly prohibited item");
     const findings = listingFindings((await listingForReview(suspicious.product.id))!);
     expect(findings).toEqual(
       expect.arrayContaining(["Contains a phone number", "Asks buyers to deal outside Ebuy", "Wording suggests a counterfeit or copy"]),
@@ -240,6 +248,31 @@ describe("moderation actions the assistant prepares", () => {
 
     const again = await ask(requester, toolCall("take_down_product", { productId: product.id, reason: "Listing describes a counterfeit watch" }));
     expect(again.told).toEqual({ ok: false, error: "That product is already taken down." });
+  });
+
+  it("are never approved by the requester or an admin without the permission, even if the rules are loosened", async () => {
+    const requester = await newAdmin(["manage_sellers", "manage_admins"]);
+    const viewer = await newAdmin(["view_dashboard"]);
+    const { seller } = await sellerWithProduct();
+    // Someone loosens the rules so the requester could confirm it alone.
+    await query("UPDATE ai_approval_policies SET mode = 'confirm', review_permission = NULL WHERE action = 'suspend_seller'");
+    try {
+      const { result } = await ask(requester, toolCall("suspend_seller", { sellerId: seller.id, reason: "Testing loosened approval rules" }));
+      expect(await approvals.decide(result.approvals[0].id, requester.me, "approve")).toMatchObject({
+        ok: true,
+        request: { status: "failed", error: "Another administrator must approve this; you cannot approve your own request." },
+      });
+      // Review by an admin without manage_sellers is refused at execution too.
+      await query("UPDATE ai_approval_policies SET mode = 'review', review_permission = 'view_dashboard' WHERE action = 'suspend_seller'");
+      const second = await ask(requester, toolCall("suspend_seller", { sellerId: seller.id, reason: "Testing a weaker review permission" }));
+      expect(await approvals.decide(second.result.approvals[0].id, viewer.me, "approve")).toMatchObject({
+        ok: true,
+        request: { status: "failed", error: "The approving administrator does not have the permission for this." },
+      });
+      expect(await queryOne("SELECT 1 FROM sellers WHERE id = $1 AND suspended_at IS NOT NULL", [seller.id])).toBeNull();
+    } finally {
+      await query("UPDATE ai_approval_policies SET mode = 'review', review_permission = 'manage_sellers' WHERE action = 'suspend_seller'");
+    }
   });
 
   it("are not offered to admins without the permission", async () => {

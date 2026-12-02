@@ -14,11 +14,21 @@ import { listingFindings } from "./admin";
  * the request it came from.
  */
 
-/** The approving admin, as the audit log records them. */
-const approverOf = async (context: ExecuteContext) => {
-  if (context.approvedBy?.type !== "admin") throw new ActionRefusedError("Only an administrator can approve this.");
+/**
+ * The approving admin, as the audit log records them. Checked here in code,
+ * whatever the (editable) approval policy says: another active admin who
+ * holds the action's permission now, never the admin who asked.
+ */
+const approverOf = async (context: ExecuteContext, permission: string) => {
+  if (context.approvedBy?.type !== "admin") throw new ActionRefusedError("Only another administrator can approve this.");
+  if (context.actor.role === "admin" && context.approvedBy.id === context.actor.adminId) {
+    throw new ActionRefusedError("Another administrator must approve this; you cannot approve your own request.");
+  }
   const admin = await findActiveAdminById(context.approvedBy.id);
   if (!admin) throw new ActionRefusedError("The approving administrator is no longer active.");
+  if (!(admin.permissions as string[]).includes(permission)) {
+    throw new ActionRefusedError("The approving administrator does not have the permission for this.");
+  }
   return { id: admin.id, email: admin.email };
 };
 
@@ -66,7 +76,7 @@ export const suspendSellerTool: WriteTool<Infer<typeof suspendInput>> = {
   },
 
   async execute(input, context) {
-    const approver = await approverOf(context);
+    const approver = await approverOf(context, "manage_sellers");
     // The reason is part of the reviewed parameters (bound by the request's hash).
     const result = await setSellerSuspensionIn(context.db, input.sellerId, approver, { suspend: input.reason }, requestedBy(context));
     if (result !== "done") throw new StaleActionError("The seller was already suspended or no longer exists.");
@@ -108,7 +118,7 @@ export const takeDownProductTool: WriteTool<Infer<typeof takeDownInput>> = {
   },
 
   async execute(input, context) {
-    const approver = await approverOf(context);
+    const approver = await approverOf(context, "moderate_products");
     const result = await setProductTakedownIn(
       context.db,
       input.productId,

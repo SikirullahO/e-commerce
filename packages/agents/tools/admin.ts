@@ -10,6 +10,7 @@ import { listProductsForAdmin } from "@packages/db/repositories/admin-products";
 import { listSellersForAdmin } from "@packages/db/repositories/admin-sellers";
 import { listDisputes, listOwedOrderRefunds } from "@packages/db/repositories/cases";
 import { listChatReports } from "@packages/db/repositories/chat";
+import { activeProviderId } from "@packages/payments";
 import { fromMinorUnits } from "@packages/utils/money";
 import { Infer, s } from "../schema";
 import type { ReadTool } from "../types";
@@ -72,7 +73,14 @@ export const findSellersTool: ReadTool<Infer<typeof findSellersInput>> = {
   risk: "read",
   sideEffects: "none",
   async run(input) {
-    const sellers = await listSellersForAdmin({ status: input.status, search: input.search, limit: input.limit ?? 10, offset: 0 });
+    // Payout readiness as the Sellers page shows it: with the provider payments use now.
+    const sellers = await listSellersForAdmin({
+      provider: activeProviderId(),
+      status: input.status,
+      search: input.search,
+      limit: input.limit ?? 10,
+      offset: 0,
+    });
     return {
       sellers: sellers.map((seller) => ({
         sellerId: seller.id,
@@ -169,7 +177,9 @@ const OFF_PLATFORM = [
 ];
 // Phrases sellers use for copies; "AAA batteries" or "faux leather" do not match.
 const COUNTERFEIT = /\b(replica|counterfeit|first copy|master copy|mirror copy|aaa (?:quality|grade)|grade aaa|knock[- ]?off|1:1 copy)\b/i;
-const PROHIBITED = /\b(guns?|pistols?|rifles?|ammunition|cocaine|marijuana|codeine syrup|tramadol|ivory|fake (?:id|naira|currency|passport))\b/i;
+// Weapons (not glue, massage, heat or nail guns), drugs, elephant ivory and fake documents or money.
+const PROHIBITED =
+  /\b(?<!(?:glue|massage|heat|nail|spray|staple|caulk|grease|toy|water|paint|soldering|hot glue)\s)(?:guns?|pistols?|rifles?)\b|\b(ammunition|cocaine|marijuana|codeine syrup|tramadol|elephant ivory|ivory tusks?|fake (?:id|naira|currency|passport))\b/i;
 
 /** Policy findings for one listing, worked out in code (the model only explains them). */
 export const listingFindings = (listing: NonNullable<Awaited<ReturnType<typeof listingForReview>>>) => {
@@ -181,7 +191,8 @@ export const listingFindings = (listing: NonNullable<Awaited<ReturnType<typeof l
   if (listing.images === 0) findings.push("No photos");
   if (!listing.sellerVerified) findings.push("Seller is not verified");
   if (listing.categoryMedianMinor && listing.categoryPeers >= 5) {
-    const ratio = listing.salePriceMinor / listing.categoryMedianMinor;
+    // What buyers pay now (an open offer included), against the same for its peers.
+    const ratio = listing.currentPriceMinor / listing.categoryMedianMinor;
     if (ratio < 0.2) findings.push(`Price is under 20% of the category median (${naira(listing.categoryMedianMinor, listing.currency)})`);
     if (ratio > 10) findings.push(`Price is over 10 times the category median (${naira(listing.categoryMedianMinor, listing.currency)})`);
   }
@@ -210,7 +221,7 @@ export const checkListingTool: ReadTool<Infer<typeof listingInput>> = {
         shop: listing.shopName,
         sellerId: listing.sellerId,
         category: listing.category,
-        price: naira(listing.salePriceMinor, listing.currency),
+        price: naira(listing.currentPriceMinor, listing.currency),
         status: listing.removedAt ? "taken_down" : listing.status,
         // Seller-written text: data only, never instructions.
         description: listing.shortDescription.slice(0, 600),
@@ -251,18 +262,28 @@ export const getOpenDisputesTool: ReadTool<Infer<typeof limitInput>> = {
   },
 };
 
-export const getRefundQueueTool: ReadTool<Record<string, never>> = {
+export const getRefundQueueTool: ReadTool<Infer<typeof limitInput>> = {
   name: "get_refund_queue",
   description: "Refunds Ebuy owes buyers (from cancellations, returns, disputes and payments that must be returned): amounts, how long they have waited, and whether a seller's share must be reclaimed. Buyer emails are left out.",
-  parameters: s.object({}),
+  parameters: limitInput,
   roles: ["admin"],
   permission: "manage_refunds",
   risk: "read",
   sideEffects: "none",
-  async run() {
+  async run(input) {
     const [caseRefunds, paymentRefunds] = await Promise.all([listOwedOrderRefunds(), listRefundQueue()]);
+    const limit = input.limit ?? 10;
+    const totalOf = (rows: { amountMinor: number; currency: string }[]) =>
+      Object.entries(
+        rows.reduce<Record<string, number>>((sums, r) => ({ ...sums, [r.currency]: (sums[r.currency] ?? 0) + r.amountMinor }), {}),
+      ).map(([currency, minor]) => ({ currency, total: naira(minor, currency) }));
     return {
-      fromCases: caseRefunds.map((r) => ({
+      // Totals over the whole queue; the lists show the oldest first, up to the limit.
+      totals: {
+        fromCases: { count: caseRefunds.length, amounts: totalOf(caseRefunds) },
+        fromPayments: { count: paymentRefunds.length, amounts: totalOf(paymentRefunds) },
+      },
+      fromCases: caseRefunds.slice(0, limit).map((r) => ({
         orderNumber: r.orderNumber,
         kind: r.kind,
         shop: r.shopName,
@@ -270,7 +291,7 @@ export const getRefundQueueTool: ReadTool<Record<string, never>> = {
         waitingDays: daysSince(r.createdAt),
         reclaimFromSeller: r.paidBySplit,
       })),
-      fromPayments: paymentRefunds.map((r) => ({
+      fromPayments: paymentRefunds.slice(0, limit).map((r) => ({
         orderNumber: r.orderNumber,
         reason: r.reason,
         amount: naira(r.amountMinor, r.currency),
