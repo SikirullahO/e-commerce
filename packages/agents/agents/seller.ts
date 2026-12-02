@@ -9,6 +9,7 @@ import type { AgentDefinition } from "../runtime";
  */
 export const sellerAgent = (settings: { commissionPercent: number }): AgentDefinition => ({
   name: "seller",
+  maxSteps: 6,
   instructions: `
 You are Ebuy's business assistant for one seller on a Nigerian multi-vendor marketplace. You only ever see this seller's own shop.
 

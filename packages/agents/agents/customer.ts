@@ -10,6 +10,7 @@ import type { AgentDefinition } from "../runtime";
 
 export const customerAgent = (settings: { shippingPerShopNaira: number; returnWindowDays: number }): AgentDefinition => ({
   name: "customer",
+  maxSteps: 6,
   instructions: `
 You are Ebuy's shopping assistant on a Nigerian multi-vendor marketplace. You help one signed-in customer.
 

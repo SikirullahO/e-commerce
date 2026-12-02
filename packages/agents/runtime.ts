@@ -140,7 +140,7 @@ export interface AgentDefinition {
   name: AgentName;
   /** Instructions for the model. Guidance only: every rule that matters is enforced in code. */
   instructions: string;
-  /** Model calls per run for this agent, when it differs from the default (never above 12). */
+  /** Model calls per run for this agent, when fewer than AGENT_MAX_STEPS (that setting is the ceiling). */
   maxSteps?: number;
 }
 
@@ -465,7 +465,7 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
 
   try {
     while (status === null) {
-      if (steps >= Math.min(input.agent.maxSteps ?? limits.maxSteps, 12)) {
+      if (steps >= Math.min(input.agent.maxSteps ?? limits.maxSteps, limits.maxSteps)) {
         status = "step_limit";
         break;
       }
@@ -523,7 +523,16 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
     if (approvals.length > 0) {
       reply = [
         `I prepared ${approvals.length === 1 ? "this request" : "these requests"} before I had to stop:`,
-        ...approvals.map((a) => `- ${a.summary} (${a.approver === "actor" ? "waiting for your confirmation" : "waiting for another administrator's review"})`),
+        ...approvals.map(
+          (a) =>
+            `- ${a.summary} (${
+              a.approver === "actor"
+                ? "waiting for your confirmation"
+                : input.actor.role === "admin"
+                  ? "waiting for another administrator's review"
+                  : "waiting for review by Ebuy staff"
+            })`,
+        ),
         "Nothing has changed yet. I could not finish the rest of your request; please ask again if you need more.",
       ].join("\n");
     }

@@ -52,7 +52,8 @@ export const loadAgentLimits = (): AgentLimits => {
 };
 
 const readLimits = (): AgentLimits => ({
-  maxSteps: Math.floor(numberSetting("AGENT_MAX_STEPS", 6, 1, 20)),
+  // The ceiling for every agent; shopping and business assistants use fewer (see their definitions).
+  maxSteps: Math.floor(numberSetting("AGENT_MAX_STEPS", 8, 1, 20)),
   maxToolCalls: Math.floor(numberSetting("AGENT_MAX_TOOL_CALLS", 8, 0, 30)),
   maxDurationMs: Math.floor(numberSetting("AGENT_MAX_DURATION_MS", 45_000, 5_000, 300_000)),
   toolTimeoutMs: Math.floor(numberSetting("AGENT_TOOL_TIMEOUT_MS", 10_000, 500, 60_000)),

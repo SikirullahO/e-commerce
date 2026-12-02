@@ -546,6 +546,33 @@ describe("stopping after preparing a request", () => {
   });
 });
 
+describe("step limits", () => {
+  it("lets an agent ask for fewer steps than configured, never more", async () => {
+    const lookups = Array.from({ length: 6 }, (_, i) => ({ toolCalls: [toolCall("lookup", { term: "x" }, `c${i}`)] }));
+    const fewer = await runAgent(
+      { agent: { ...AGENT, maxSteps: 2 }, actor: CUSTOMER, sessionId: "session-1", message: "go" },
+      { model: scriptedModel(lookups), registry, store: memoryStore().store, limits: LIMITS },
+    );
+    expect(fewer.usage.steps).toBe(2);
+    const more = await runAgent(
+      { agent: { ...AGENT, maxSteps: 10 }, actor: CUSTOMER, sessionId: "session-1", message: "go" },
+      { model: scriptedModel(lookups), registry, store: memoryStore().store, limits: { ...LIMITS, maxToolCalls: 10 } },
+    );
+    expect(more.usage.steps).toBe(LIMITS.maxSteps);
+  });
+
+  it("tells a customer that a request for staff review waits for Ebuy staff", async () => {
+    const approvals: ApprovalGateway = {
+      propose: async () => ({ id: "approval-7", summary: "Refund it.", approver: "admin", expiresAt: new Date(), reused: false }),
+    };
+    const result = await runAgent(
+      { agent: { ...AGENT, maxSteps: 1 }, actor: CUSTOMER, sessionId: "session-1", message: "Refund" },
+      { model: scriptedModel([{ toolCalls: [toolCall("change_something", {}, "a")] }]), registry, store: memoryStore().store, limits: LIMITS, approvals },
+    );
+    expect(result.reply).toContain("- Refund it. (waiting for review by Ebuy staff)");
+  });
+});
+
 describe("keepOnlyRealLinks", () => {
   it("turns made-up addresses into the path a tool gave, and removes the rest", () => {
     const tools = [JSON.stringify({ ok: true, data: { link: "/orders/abc-123" } })];
