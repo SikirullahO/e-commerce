@@ -7,6 +7,7 @@ import { addToCart, getCart } from "./cart";
 import { createUserAddress } from "./addresses";
 import { CheckoutError } from "./order-plan";
 import { createDiscountCode } from "./discount-codes";
+import { saveDeliveryRates } from "./delivery-rates";
 import {
   cancelUserOrder,
   expireUnpaidOrders,
@@ -105,6 +106,47 @@ const checkout = (
 const stockOf = async (productId: string) =>
   (await query<{ stock: number }>("SELECT stock FROM products WHERE id = $1", [productId]))[0]
     .stock;
+
+describe("delivery prices", () => {
+  it("charge each shop's own price for the buyer's state, and the flat fee otherwise", async () => {
+    const [ibadan, kano, plain] = [await newShop(), await newShop(), await newShop()];
+    await saveDeliveryRates(ibadan.id, { originState: "Oyo", sameStateMinor: 100000, sameRegionMinor: 200000, elsewhereMinor: 400000 });
+    await saveDeliveryRates(kano.id, { originState: "Kano", sameStateMinor: 50000, sameRegionMinor: null, elsewhereMinor: 350000 });
+    const buyer = await newBuyer(); // in Lagos: same region as Oyo, far from Kano
+    for (const shop of [ibadan, kano, plain]) await addToCart(buyer.user.id, (await newProduct(shop.id)).id, 1);
+
+    const settings = { paymentMethod: "online" as const, shippingPerShopMinor: 150000, commissionBps: 1000 };
+    const before = await previewOrder(buyer.user.id, { ...settings, destination: null });
+    expect(before).toMatchObject({ deliveryKnown: false, shippingMinor: 0 });
+    const preview = await previewOrder(buyer.user.id, { ...settings, destination: buyer.address });
+    expect(preview.shippingMinor).toBe(200000 + 350000 + 150000);
+
+    // A total other than the one shown (say the seller changed a price meanwhile) is refused.
+    await expect(checkout(buyer, { expectedTotal: preview.totalMinor / 100 - 1 })).rejects.toMatchObject({ problems: [{ code: "total_changed" }] });
+    const { order } = await checkout(buyer, { expectedTotal: preview.totalMinor / 100 });
+    expect(order.shippingMinor).toBe(preview.shippingMinor);
+    expect(order.totalMinor).toBe(preview.totalMinor);
+    const zones = await query<{ shop_id: string; shipping_minor: string; delivery_zone: string | null }>(
+      "SELECT shop_id, shipping_minor, delivery_zone FROM shop_orders WHERE order_id = $1",
+      [order.id],
+    );
+    const byShop = Object.fromEntries(zones.map((z) => [z.shop_id, [Number(z.shipping_minor), z.delivery_zone]]));
+    expect(byShop).toEqual({ [ibadan.id]: [200000, "same_region"], [kano.id]: [350000, "elsewhere"], [plain.id]: [150000, null] });
+  });
+
+  it("refuse an order a shop does not deliver to, and place nothing", async () => {
+    const shop = await newShop();
+    await saveDeliveryRates(shop.id, { originState: "Kano", sameStateMinor: 50000, sameRegionMinor: null, elsewhereMinor: null });
+    const product = await newProduct(shop.id);
+    const buyer = await newBuyer();
+    await addToCart(buyer.user.id, product.id, 1);
+    await expect(checkout(buyer)).rejects.toMatchObject({
+      problems: [{ code: "not_delivered", productId: product.id, reason: "zone_not_served" }],
+    });
+    expect(await stockOf(product.id)).toBe(5);
+    expect(await query("SELECT id FROM orders WHERE user_id = $1", [buyer.user.id])).toEqual([]);
+  });
+});
 
 describe("placeOrder", () => {
   it("splits the order by shop, reserves stock and empties the cart", async () => {
@@ -272,6 +314,7 @@ describe("discount codes at checkout", () => {
     await addToCart(buyer.user.id, product.id, 2);
 
     const preview = await previewOrder(buyer.user.id, {
+      destination: buyer.address,
       paymentMethod: "online",
       shippingPerShopMinor: 150000,
       commissionBps: 1000,

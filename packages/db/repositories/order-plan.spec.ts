@@ -25,7 +25,11 @@ const line = (overrides: Partial<PlanLine> = {}): PlanLine => ({
   ...overrides,
 });
 
-const options = { paymentMethod: "online" as const, shippingPerShopMinor: 150000, commissionBps: 1000 };
+const options = {
+  paymentMethod: "online" as const,
+  delivery: { flatMinor: 150000, quotes: new Map() },
+  commissionBps: 1000,
+};
 
 describe("commissionFor", () => {
   it("rounds half up to the nearest minor unit", () => {
@@ -59,6 +63,38 @@ describe("planOrder", () => {
     expect(plan.shippingMinor).toBe(300000);
     expect(plan.totalMinor).toBe(s1.totalMinor + s2.totalMinor);
     expect(plan.currency).toBe("NGN");
+  });
+});
+
+describe("delivery", () => {
+  const lines = [line({ productId: "a", shopId: "s1" }), line({ productId: "b", shopId: "s2", title: "Kano shoes" })];
+
+  it("charges each shop's own price, and the flat fee to shops without prices", () => {
+    const plan = planOrder(lines, {
+      ...options,
+      delivery: { flatMinor: 150000, quotes: new Map([["s1", { delivers: true as const, zone: "same_region" as const, feeMinor: 250000 }]]) },
+    });
+    expect(plan.shopOrders.map((s) => [s.shippingMinor, s.deliveryZone])).toEqual([
+      [250000, "same_region"],
+      [150000, null],
+    ]);
+    expect(plan.shippingMinor).toBe(400000);
+    // Commission is on the goods only, never on delivery.
+    expect(plan.shopOrders[0].commissionMinor).toBe(commissionFor(1000, 1000));
+    expect(plan.deliveryKnown).toBe(true);
+  });
+
+  it("refuses a shop that does not deliver to the address, naming its item", () => {
+    const quotes = new Map([["s2", { delivers: false as const, zone: "elsewhere" as const, reason: "zone_not_served" as const }]]);
+    expect(() => planOrder(lines, { ...options, delivery: { flatMinor: 150000, quotes } })).toThrow(
+      expect.objectContaining({ problems: [{ code: "not_delivered", productId: "b", title: "Kano shoes", reason: "zone_not_served" }] }),
+    );
+  });
+
+  it("leaves delivery out before an address is chosen", () => {
+    const plan = planOrder(lines, { ...options, delivery: null });
+    expect(plan.shippingMinor).toBe(0);
+    expect(plan.deliveryKnown).toBe(false);
   });
 });
 

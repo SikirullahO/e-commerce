@@ -21,6 +21,7 @@ export interface PlanLine {
 }
 
 import { percentageOf } from "../../utils/money";
+import type { DeliveryQuote, DeliveryZone } from "../../utils/shipping";
 
 export type PaymentMethod = "online" | "cash_on_delivery";
 
@@ -40,8 +41,13 @@ export interface PlanCoupon {
 
 export interface PlanOptions {
   paymentMethod: PaymentMethod;
-  /** Shipping fee per shop order, in minor units. */
-  shippingPerShopMinor: number;
+  /**
+   * Delivery to the chosen address: each shop's own quote, or the flat fee
+   * (minor units) for shops without prices of their own. Null before an
+   * address is chosen: nothing is charged for delivery, and the plan says
+   * so (deliveryKnown false).
+   */
+  delivery: { flatMinor: number; quotes: Map<string, DeliveryQuote> } | null;
   /** Platform commission in basis points (100 = 1%). */
   commissionBps: number;
   coupon?: PlanCoupon | null;
@@ -52,6 +58,8 @@ export interface ShopOrderPlan {
   lines: (PlanLine & { lineTotalMinor: number })[];
   subtotalMinor: number;
   shippingMinor: number;
+  /** Which of the shop's prices applied; null for the flat fee. */
+  deliveryZone: DeliveryZone | null;
   discountMinor: number;
   totalMinor: number;
   commissionMinor: number;
@@ -68,6 +76,8 @@ export interface OrderPlan {
   totalMinor: number;
   discountCodeId: string | null;
   discountCode: string | null;
+  /** False when no address was given, so shipping (and the total) leave delivery out. */
+  deliveryKnown: boolean;
 }
 
 export type CheckoutProblem =
@@ -77,7 +87,14 @@ export type CheckoutProblem =
   | { code: "mixed_currency" }
   | { code: "cash_on_delivery_unavailable"; productId: string; title: string }
   | { code: "invalid_coupon" }
-  | { code: "coupon_not_applicable" };
+  | { code: "coupon_not_applicable" }
+  | { code: "total_changed" }
+  | {
+      code: "not_delivered";
+      productId: string;
+      title: string;
+      reason: "outside_nigeria" | "unknown_state" | "zone_not_served";
+    };
 
 export class CheckoutError extends Error {
   constructor(public readonly problems: CheckoutProblem[]) {
@@ -159,13 +176,25 @@ export const planOrder = (lines: PlanLine[], options: PlanOptions): OrderPlan =>
     byShop.set(line.shopId, [...(byShop.get(line.shopId) ?? []), line]);
   }
 
+  // Every shop must deliver to the address; report each one that does not.
+  const notDelivered: CheckoutProblem[] = [];
+  for (const [shopId, shopLines] of byShop) {
+    const quote = options.delivery?.quotes.get(shopId);
+    if (quote && !quote.delivers) {
+      notDelivered.push({ code: "not_delivered", productId: shopLines[0].productId, title: shopLines[0].title, reason: quote.reason });
+    }
+  }
+  if (notDelivered.length > 0) throw new CheckoutError(notDelivered);
+
   const shopOrders = [...byShop.entries()].map(([shopId, shopLines]): ShopOrderPlan => {
     const planned = shopLines.map((line) => ({
       ...line,
       lineTotalMinor: line.unitPriceMinor * line.quantity,
     }));
     const subtotalMinor = planned.reduce((sum, line) => sum + line.lineTotalMinor, 0);
-    const shippingMinor = options.shippingPerShopMinor;
+    const quote = options.delivery?.quotes.get(shopId);
+    const shippingMinor = !options.delivery ? 0 : quote?.delivers ? quote.feeMinor : options.delivery.flatMinor;
+    const deliveryZone = quote?.delivers ? quote.zone : null;
 
     const coupon = options.coupon?.shopId === shopId ? options.coupon : null;
     const eligibleSubtotalMinor = coupon
@@ -184,6 +213,7 @@ export const planOrder = (lines: PlanLine[], options: PlanOptions): OrderPlan =>
       lines: planned,
       subtotalMinor,
       shippingMinor,
+      deliveryZone,
       discountMinor,
       totalMinor,
       commissionMinor,
@@ -214,5 +244,6 @@ export const planOrder = (lines: PlanLine[], options: PlanOptions): OrderPlan =>
     totalMinor,
     discountCodeId: couponUsed ? options.coupon!.id : null,
     discountCode: couponUsed ? options.coupon!.code : null,
+    deliveryKnown: options.delivery !== null,
   };
 };

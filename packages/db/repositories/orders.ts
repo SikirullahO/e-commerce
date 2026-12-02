@@ -4,6 +4,9 @@ import type { Address } from "./addresses";
 import { effectivePriceSql, liveProductSql } from "./visibility";
 import { findCheckoutCoupon } from "./discount-codes";
 import { CheckoutError, OrderPlan, PaymentMethod, PlanLine, planOrder } from "./order-plan";
+import { deliveryRatesFor } from "./delivery-rates";
+import { quoteDelivery } from "../../utils/shipping";
+import { toMinorUnits } from "../../utils/money";
 
 export type OrderStatus = "pending_payment" | "confirmed" | "paid" | "cancelled" | "expired";
 export type ShopOrderStatus =
@@ -92,11 +95,17 @@ export interface PlaceOrderInput {
   idempotencyKey: string;
   paymentMethod: PaymentMethod;
   address: Address;
+  /** The flat delivery fee for shops that have not set prices of their own. */
   shippingPerShopMinor: number;
   commissionBps: number;
   /** How long stock stays reserved for an unpaid online order. */
   reservationMinutes: number;
   couponCode?: string;
+  /**
+   * The total the buyer was shown, in major units. When given, the order is
+   * refused (total_changed) if prices or delivery changed since then.
+   */
+  expectedTotal?: number;
 }
 
 const ITEMS_JSON = `
@@ -274,7 +283,10 @@ const lockCartProducts = async (client: PoolClient, userId: string) => {
 type PlanSettings = Pick<
   PlaceOrderInput,
   "paymentMethod" | "shippingPerShopMinor" | "commissionBps" | "couponCode"
->;
+> & {
+  /** Where the order goes; null before the buyer has chosen an address. */
+  destination: { country: string; state: string } | null;
+};
 
 const buildPlan = async (
   lines: PlanLine[],
@@ -286,9 +298,16 @@ const buildPlan = async (
     coupon = await findCheckoutCoupon(settings.couponCode, db);
     if (!coupon) throw new CheckoutError([{ code: "invalid_coupon" }]);
   }
+  // Each shop's own price for this address, or the flat fee if it has none.
+  let delivery = null;
+  if (settings.destination) {
+    const rates = await deliveryRatesFor([...new Set(lines.map((line) => line.shopId))], db);
+    const quotes = new Map([...rates].map(([shopId, shopRates]) => [shopId, quoteDelivery(shopRates, settings.destination!)] as const));
+    delivery = { flatMinor: settings.shippingPerShopMinor, quotes };
+  }
   return planOrder(lines, {
     paymentMethod: settings.paymentMethod,
-    shippingPerShopMinor: settings.shippingPerShopMinor,
+    delivery,
     commissionBps: settings.commissionBps,
     coupon,
   });
@@ -344,7 +363,10 @@ export const placeOrder = (input: PlaceOrderInput): Promise<PlaceOrderResult> =>
     }
 
     const lines = await lockCartProducts(client, input.userId);
-    const plan = await buildPlan(lines, input, client);
+    const plan = await buildPlan(lines, { ...input, destination: input.address }, client);
+    if (input.expectedTotal !== undefined && toMinorUnits(input.expectedTotal, plan.currency) !== plan.totalMinor) {
+      throw new CheckoutError([{ code: "total_changed" }]);
+    }
 
     const online = input.paymentMethod === "online";
     const order = await queryOne<{ id: string }>(
@@ -378,8 +400,8 @@ export const placeOrder = (input: PlaceOrderInput): Promise<PlaceOrderResult> =>
       const inserted = await queryOne<{ id: string }>(
         `INSERT INTO shop_orders (order_id, shop_id, status, subtotal_minor, shipping_minor,
            discount_minor, total_minor, commission_bps, commission_minor, seller_payout_minor,
-           discount_code_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+           discount_code_id, delivery_zone)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING id`,
         [
           orderId,
@@ -393,6 +415,7 @@ export const placeOrder = (input: PlaceOrderInput): Promise<PlaceOrderResult> =>
           shopOrder.commissionMinor,
           shopOrder.sellerPayoutMinor,
           shopOrder.discountCodeId,
+          shopOrder.deliveryZone,
         ],
         client,
       );
