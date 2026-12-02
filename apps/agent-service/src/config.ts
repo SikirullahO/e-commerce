@@ -16,6 +16,8 @@ import {
   getSellerPerformanceTool,
 } from "@packages/agents/tools/admin";
 import { addToCartTool } from "@packages/agents/tools/cart";
+import { askShopTool, getCustomerQuestionsTool } from "@packages/agents/tools/handoff";
+import { workflowDefinitions } from "@packages/agents/workflows/definitions";
 import { suspendSellerTool, takeDownProductTool } from "@packages/agents/tools/moderation";
 import { getProductDetailsTool, searchProductsTool } from "@packages/agents/tools/catalog";
 import {
@@ -81,6 +83,8 @@ export const registry = new ToolRegistry()
   .register(rememberPreferenceTool)
   .register(forgetPreferenceTool)
   .register(addToCartTool)
+  .register(askShopTool)
+  .register(getCustomerQuestionsTool)
   // Seller tools: their own shop only.
   .register(getSalesSummaryTool)
   .register(getMyProductsTool)
@@ -128,10 +132,13 @@ export const customer = customerAgent({
   returnWindowDays: wholeNumber("RETURN_WINDOW_DAYS", 7, 0, 60),
 });
 
+const commissionPercent = wholeNumber("PLATFORM_COMMISSION_BPS", 0, 0, 10_000) / 100;
+
 /** The seller agent, quoting the commission the order service charges. */
-export const seller = sellerAgent({
-  commissionPercent: wholeNumber("PLATFORM_COMMISSION_BPS", 0, 0, 10_000) / 100,
-});
+export const seller = sellerAgent({ commissionPercent });
 
 /** The administrator agent: no memory of its own (specification §20). */
 export const admin = adminAgent();
+
+/** The workflows (fixed steps; agent steps limited to named tools), with the same settings. */
+export const workflows = workflowDefinitions({ commissionPercent });

@@ -8,6 +8,7 @@ import { agentConfig } from "./config";
 import "./jobs/session-retention.job";
 import "./jobs/approval-expiry.job";
 import "./jobs/ai-alerts.job";
+import "./jobs/workflows.job";
 import agentRouter from "./routes/agent.routes";
 
 const app = express();

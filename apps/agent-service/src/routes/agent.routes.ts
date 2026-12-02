@@ -9,6 +9,13 @@ import { getStatus, postSmokeTest } from "../controllers/agent.controller";
 import { adminAssistant, customerAssistant, sellerAssistant } from "../controllers/assistant.controller";
 import { getMonitoring, getRunTrace, getRuns } from "../controllers/monitoring.controller";
 import {
+  getAdminWorkflows,
+  getSellerReports,
+  postAdminWorkflow,
+  postSellerReport,
+  putSellerReportSettings,
+} from "../controllers/workflows.controller";
+import {
   approve,
   cancel,
   confirm,
@@ -64,6 +71,13 @@ router.get("/admin/approval-requests", isAdminAuthenticated, listForReview);
 router.get("/admin/approval-requests/:id", isAdminAuthenticated, getForAdmin);
 router.post("/admin/approval-requests/:id/approve", isAdminAuthenticated, approve);
 router.post("/admin/approval-requests/:id/reject", isAdminAuthenticated, reject);
+
+// Workflows: sellers' reports, admins' briefings and moderation sweeps (their own runs only).
+router.get("/seller/ai-reports", isSellerAuthenticated, getSellerReports);
+router.post("/seller/ai-reports", isSellerAuthenticated, postSellerReport);
+router.put("/seller/ai-reports/settings", isSellerAuthenticated, putSellerReportSettings);
+router.get("/admin/ai-workflows", isAdminAuthenticated, getAdminWorkflows);
+router.post("/admin/ai-workflows", isAdminAuthenticated, postAdminWorkflow);
 
 // AI monitoring: figures, alerts, runs and traces (opening a trace is audited).
 const canAudit = [isAdminAuthenticated, requirePermission("view_audit_log")];
