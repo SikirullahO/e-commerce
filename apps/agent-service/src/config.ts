@@ -1,8 +1,22 @@
 import { createOpenAiModel, loadAgentLimits, loadOpenAiSettings, ModelClient, ToolRegistry } from "@packages/agents";
 import { createApprovalService } from "@packages/agents/approvals";
+import { adminAgent } from "@packages/agents/agents/admin";
 import { customerAgent } from "@packages/agents/agents/customer";
 import { sellerAgent } from "@packages/agents/agents/seller";
+import {
+  checkListingTool,
+  findProductsForReviewTool,
+  findSellersTool,
+  getAiActivityTool,
+  getChatReportsTool,
+  getMarketplaceOverviewTool,
+  getOpenDisputesTool,
+  getOperationalAlertsTool,
+  getRefundQueueTool,
+  getSellerPerformanceTool,
+} from "@packages/agents/tools/admin";
 import { addToCartTool } from "@packages/agents/tools/cart";
+import { suspendSellerTool, takeDownProductTool } from "@packages/agents/tools/moderation";
 import { getProductDetailsTool, searchProductsTool } from "@packages/agents/tools/catalog";
 import {
   getMyCartTool,
@@ -79,7 +93,20 @@ export const registry = new ToolRegistry()
   .register(updateProductStockTool)
   .register(changeProductPriceTool)
   .register(updateProductDescriptionTool)
-  .register(publishProductTool);
+  .register(publishProductTool)
+  // Admin tools: each needs the matching admin permission.
+  .register(getMarketplaceOverviewTool)
+  .register(getOperationalAlertsTool)
+  .register(findSellersTool)
+  .register(getSellerPerformanceTool)
+  .register(findProductsForReviewTool)
+  .register(checkListingTool)
+  .register(getOpenDisputesTool)
+  .register(getRefundQueueTool)
+  .register(getChatReportsTool)
+  .register(getAiActivityTool)
+  .register(suspendSellerTool)
+  .register(takeDownProductTool);
 
 /** Approval requests for the write tools above. */
 export const approvals = createApprovalService(registry);
@@ -105,3 +132,6 @@ export const customer = customerAgent({
 export const seller = sellerAgent({
   commissionPercent: wholeNumber("PLATFORM_COMMISSION_BPS", 0, 0, 10_000) / 100,
 });
+
+/** The administrator agent: no memory of its own (specification §20). */
+export const admin = adminAgent();

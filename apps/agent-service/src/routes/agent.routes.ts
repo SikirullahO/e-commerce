@@ -6,7 +6,7 @@ import {
 } from "@packages/middleware/isAuthenticated";
 import { requirePermission } from "@packages/middleware/authorizeRoles";
 import { getStatus, postSmokeTest } from "../controllers/agent.controller";
-import { customerAssistant, sellerAssistant } from "../controllers/assistant.controller";
+import { adminAssistant, customerAssistant, sellerAssistant } from "../controllers/assistant.controller";
 import {
   approve,
   cancel,
@@ -38,6 +38,11 @@ for (const [role, auth, assistant] of assistants) {
   router.delete(`/${role}/assistant/memory`, auth, assistant.deleteAllMemory);
   router.delete(`/${role}/assistant/memory/:id`, auth, assistant.deleteMemoryNote);
 }
+
+// The administrator's operations assistant: no memory routes (it keeps none).
+router.get("/admin/assistant", isAdminAuthenticated, adminAssistant.getAssistant);
+router.post("/admin/assistant/messages", isAdminAuthenticated, adminAssistant.postMessage);
+router.delete("/admin/assistant/sessions/:id", isAdminAuthenticated, adminAssistant.deleteSession);
 
 // Requests an agent made for the signed-in person: each role with its own session.
 const roles: [string, RequestHandler][] = [

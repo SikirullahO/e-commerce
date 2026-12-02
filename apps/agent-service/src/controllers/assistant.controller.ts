@@ -8,6 +8,7 @@ import {
   ValidationError,
 } from "@packages/error-handler";
 import { AgentActor, AgentDefinition, runAgent, SessionNotFoundError } from "@packages/agents";
+import { adminContext } from "@packages/agents/agents/admin";
 import { customerContext } from "@packages/agents/agents/customer";
 import { sellerContext } from "@packages/agents/agents/seller";
 import { databaseAgentStore } from "@packages/agents/db-store";
@@ -23,7 +24,7 @@ import { listMyApprovalRequests } from "@packages/db/repositories/approvals";
 import { clearCustomerMemory, deleteCustomerMemory, listCustomerMemory, memoryAllowed } from "@packages/db/repositories/customer-memory";
 import { clearSellerMemory, deleteSellerMemory, listSellerMemory } from "@packages/db/repositories/seller-memory";
 import { isUuid } from "@packages/utils/ids";
-import { agentConfig, approvals, customer, model, registry, seller } from "../config";
+import { admin, agentConfig, approvals, customer, model, registry, seller } from "../config";
 import { createRateLimiter } from "../rate-limit";
 
 /**
@@ -61,7 +62,8 @@ interface Persona {
   actor(req: Request): AgentActor;
   agent: AgentDefinition;
   context(req: Request): Promise<string>;
-  memory: {
+  /** None for admins: their assistant keeps no memory (specification §20). */
+  memory: null | {
     enabled(req: Request): Promise<boolean>;
     list(id: string): Promise<{ id: string; topic: string; note: string; createdAt: Date }[]>;
     remove(id: string, noteId: string): Promise<boolean>;
@@ -105,6 +107,19 @@ const SELLER: Persona = {
     clear: clearSellerMemory,
   },
   unavailable: "The business assistant is not available right now.",
+};
+
+const ADMIN: Persona = {
+  ref: (req) => {
+    if (!req.admin) throw new AuthError();
+    return { type: "admin", id: req.admin.id };
+  },
+  // Permissions as they are now (loaded fresh on every request by the auth middleware).
+  actor: (req) => ({ role: "admin", adminId: req.admin!.id, permissions: req.admin!.permissions }),
+  agent: admin,
+  context: async (req) => adminContext(req.admin!.permissions),
+  memory: null,
+  unavailable: "The operations assistant is not available right now.",
 };
 
 const pendingApprovals = async (me: AgentActorRef) =>
@@ -176,6 +191,7 @@ const handlers = (persona: Persona) => ({
   /** GET /{role}/assistant/memory: what the assistant remembers for me. */
   getMemory: wrap(async (req, res) => {
     const me = persona.ref(req);
+    if (!persona.memory) throw new NotFoundError("This assistant keeps no memory.");
     const [enabled, notes] = await Promise.all([persona.memory.enabled(req), persona.memory.list(me.id)]);
     res.status(200).json({
       success: true,
@@ -187,16 +203,20 @@ const handlers = (persona: Persona) => ({
   /** DELETE /{role}/assistant/memory/:id */
   deleteMemoryNote: wrap(async (req, res) => {
     const me = persona.ref(req);
-    if (!isUuid(req.params.id) || !(await persona.memory.remove(me.id, req.params.id))) throw new NotFoundError("That note was not found.");
+    if (!persona.memory || !isUuid(req.params.id) || !(await persona.memory.remove(me.id, req.params.id))) {
+      throw new NotFoundError("That note was not found.");
+    }
     res.status(200).json({ success: true });
   }),
 
   /** DELETE /{role}/assistant/memory: forget everything. */
   deleteAllMemory: wrap(async (req, res) => {
     const me = persona.ref(req);
+    if (!persona.memory) throw new NotFoundError("This assistant keeps no memory.");
     res.status(200).json({ success: true, removed: await persona.memory.clear(me.id) });
   }),
 });
 
 export const customerAssistant = handlers(CUSTOMER);
 export const sellerAssistant = handlers(SELLER);
+export const adminAssistant = handlers(ADMIN);
