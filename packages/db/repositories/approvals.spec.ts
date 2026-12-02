@@ -10,7 +10,7 @@ import {
   expireApprovalRequests,
   findApprovalRequestFor,
   listApprovalEvents,
-  listReviewApprovalRequests,
+  listApprovalRequestsForAdmin,
   updateApprovalPolicy,
 } from "./approvals";
 import { AgentLimits, runAgent, ToolRegistry } from "@packages/agents";
@@ -274,10 +274,10 @@ describe("who may decide", () => {
     expect(await approvals.decide(approvalId, ctx.me, "approve")).toMatchObject({ ok: false, code: "forbidden" });
     const supportDecider = { type: "admin" as const, id: support.id, permissions: support.permissions };
     expect(await approvals.decide(approvalId, supportDecider, "approve")).toMatchObject({ ok: false, code: "not_found" });
-    expect(await listReviewApprovalRequests(support.permissions, { limit: 10, offset: 0 })).toEqual([]);
+    expect(await listApprovalRequestsForAdmin(support, { scope: "review", limit: 10, offset: 0 })).toEqual([]);
 
     const bossDecider = { type: "admin" as const, id: reviewer.id, permissions: reviewer.permissions };
-    expect((await listReviewApprovalRequests(reviewer.permissions, { status: "pending", limit: 10, offset: 0 })).map((r) => r.id)).toEqual([
+    expect((await listApprovalRequestsForAdmin(reviewer, { scope: "review", status: "pending", limit: 10, offset: 0 })).map((r) => r.id)).toEqual([
       approvalId,
     ]);
     const approved = await approvals.decide(approvalId, bossDecider, "approve", "Checked with the seller");

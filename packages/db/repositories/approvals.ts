@@ -343,30 +343,6 @@ export const listMyApprovalRequests = (
     db,
   );
 
-/** Requests waiting for (or decided by) admin review that this admin's permissions cover. */
-export const listReviewApprovalRequests = (
-  permissions: readonly string[],
-  filters: { status?: ApprovalStatus; agent?: AgentName; action?: string; risk?: ApprovalRisk; limit: number; offset: number },
-  db?: Queryable,
-) =>
-  query<ApprovalRequest>(
-    `SELECT ${REQUEST_COLUMNS} FROM ai_approval_requests
-     WHERE approver = 'admin' AND review_permission = ANY($1::text[])
-       AND ($2::text IS NULL OR status = $2) AND ($3::text IS NULL OR agent = $3)
-       AND ($4::text IS NULL OR action = $4) AND ($5::text IS NULL OR risk = $5)
-     ORDER BY created_at DESC, id LIMIT $6 OFFSET $7`,
-    [
-      [...permissions],
-      filters.status ?? null,
-      filters.agent ?? null,
-      filters.action ?? null,
-      filters.risk ?? null,
-      filters.limit,
-      filters.offset,
-    ],
-    db,
-  );
-
 // ------------------------------------------------------- admin dashboard
 
 /** Admins with the audit-log permission may look at every request (never decide them for that reason). */
@@ -413,11 +389,20 @@ export interface AdminApprovalFilters {
 
 const escapeLike = (term: string) => term.replace(/[\\%_]/g, (char) => `\\${char}`);
 
-/** Requests for the admin dashboard, newest first. The caller checks that `all` is allowed. */
-export const listApprovalRequestsForAdmin = (permissions: readonly string[], filters: AdminApprovalFilters, db?: Queryable) =>
+/**
+ * Requests for the admin dashboard, newest first. "review" holds what this
+ * admin could decide (their permissions, not their own requests); the
+ * caller checks that "all" is allowed.
+ */
+export const listApprovalRequestsForAdmin = (
+  who: { id: string; permissions: readonly string[] },
+  filters: AdminApprovalFilters,
+  db?: Queryable,
+) =>
   query<AdminApprovalRequest>(
     `SELECT * FROM (${WITH_PEOPLE}) p
-     WHERE ($1 = 'all' OR (p.approver = 'admin' AND p."reviewPermission" = ANY($2::text[])))
+     WHERE ($1 = 'all' OR (p.approver = 'admin' AND p."reviewPermission" = ANY($2::text[])
+                           AND NOT (p."actorType" = 'admin' AND p."actorId" = $11)))
        AND ($3::text IS NULL OR p.status = $3) AND ($4::text IS NULL OR p.agent = $4)
        AND ($5::text IS NULL OR p.action = $5) AND ($6::text IS NULL OR p.risk = $6)
        AND ($7::text IS NULL OR p."actorType" = $7)
@@ -426,7 +411,7 @@ export const listApprovalRequestsForAdmin = (permissions: readonly string[], fil
      LIMIT $9 OFFSET $10`,
     [
       filters.scope,
-      [...permissions],
+      [...who.permissions],
       filters.status ?? null,
       filters.agent ?? null,
       filters.action ?? null,
@@ -435,6 +420,7 @@ export const listApprovalRequestsForAdmin = (permissions: readonly string[], fil
       filters.requester ? `%${escapeLike(filters.requester)}%` : null,
       filters.limit,
       filters.offset,
+      who.id,
     ],
     db,
   );
@@ -459,6 +445,7 @@ export const findApprovalRequestForAdmin = async (id: string, who: Decider, db?:
 /** Whether this admin can approve or reject the request now (the server checks again when they do). */
 export const canDecideApproval = (request: ApprovalRequest, who: Decider) =>
   request.status === "pending" &&
+  request.expiresAt.getTime() > Date.now() &&
   request.approver === "admin" &&
   who.type === "admin" &&
   request.reviewPermission !== null &&

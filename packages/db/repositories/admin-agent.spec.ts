@@ -298,12 +298,14 @@ describe("the approval dashboard", () => {
 
     const ids = (rows: { id: string }[]) => rows.map((r) => r.id).sort();
     // Reviewers see what their permissions cover; the auditor's review list is empty, their full list has both.
-    expect(ids(await listApprovalRequestsForAdmin(reviewer.admin.permissions, { scope: "review", limit: 10, offset: 0 }))).toEqual([suspend.id]);
-    expect(await listApprovalRequestsForAdmin(auditor.admin.permissions, { scope: "review", limit: 10, offset: 0 })).toEqual([]);
-    const all = await listApprovalRequestsForAdmin(auditor.admin.permissions, { scope: "all", limit: 10, offset: 0 });
+    expect(ids(await listApprovalRequestsForAdmin(reviewer.admin, { scope: "review", limit: 10, offset: 0 }))).toEqual([suspend.id]);
+    // The requester's own request is not in their "to review" list.
+    expect(await listApprovalRequestsForAdmin(requester.admin, { scope: "review", limit: 10, offset: 0 })).toEqual([]);
+    expect(await listApprovalRequestsForAdmin(auditor.admin, { scope: "review", limit: 10, offset: 0 })).toEqual([]);
+    const all = await listApprovalRequestsForAdmin(auditor.admin, { scope: "all", limit: 10, offset: 0 });
     expect(ids(all)).toEqual([suspend.id, takeDown.id].sort());
     // Filters, and the requester found by name with names attached.
-    const byName = await listApprovalRequestsForAdmin(auditor.admin.permissions, {
+    const byName = await listApprovalRequestsForAdmin(auditor.admin, {
       scope: "all",
       requester: requester.admin.name,
       action: "suspend_seller",
@@ -314,7 +316,7 @@ describe("the approval dashboard", () => {
       offset: 0,
     });
     expect(byName.map((r) => [r.id, r.requesterName, r.requesterEmail])).toEqual([[suspend.id, requester.admin.name, requester.admin.email]]);
-    expect(await listApprovalRequestsForAdmin(auditor.admin.permissions, { scope: "all", risk: "low", limit: 10, offset: 0 })).toEqual([]);
+    expect(await listApprovalRequestsForAdmin(auditor.admin, { scope: "all", risk: "low", limit: 10, offset: 0 })).toEqual([]);
 
     // Seeing is not deciding: the auditor gets the full history but cannot approve.
     const detail = (await findApprovalRequestForAdmin(suspend.id, auditor.me))!;

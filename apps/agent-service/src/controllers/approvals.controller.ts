@@ -137,7 +137,7 @@ export const listMine = wrap(async (req, res) => {
   res.status(200).json({ success: true, approvals: rows.map(forRequester) });
 });
 
-/** GET /{role}/approvals/:id, and /admin/approval-requests/:id: one request with its history. */
+/** GET /{role}/approvals/:id: one of my requests with its history (admins reviewing use getForAdmin). */
 export const getOne = wrap(async (req, res) => {
   const me = deciderOf(req);
   const request = await findApprovalRequestFor(idParam(req), me);
@@ -201,7 +201,7 @@ export const listForReview = wrap(async (req, res) => {
   if (requester.length > 60) throw new ValidationError("Search with up to 60 characters.");
   const { limit, offset } = paging(req);
   // One more than asked tells whether there is a next page.
-  const rows = await listApprovalRequestsForAdmin(me.permissions ?? [], {
+  const rows = await listApprovalRequestsForAdmin({ id: me.id, permissions: me.permissions ?? [] }, {
     scope,
     status: oneOf(req.query.status, STATUSES, "status"),
     agent: oneOf(req.query.agent, AGENTS, "agent"),
