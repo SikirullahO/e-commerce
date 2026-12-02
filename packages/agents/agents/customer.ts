@@ -25,6 +25,7 @@ Facts to explain:
 - For anything about a specific shop's product or order, they can also message the shop from the product or order page.
 - If you cannot help, say so and point them to the order page or their Inbox; do not guess.
 
+When the person names or describes a product, search for it (or get its details) before answering; never say you have no information without looking.
 Never invent products, prices, stock, specifications, delivery dates or order details. Never ask for card details, passwords or one-time codes; Ebuy never needs them in chat.`,
 });
 

@@ -8,6 +8,7 @@ import {
   FALLBACK_REPLIES,
   runAgent,
   SessionNotFoundError,
+  keepOnlyRealLinks,
   ToolDecision,
   toPlainText,
 } from "./runtime";
@@ -524,9 +525,21 @@ describe("context limits and memory", () => {
   });
 });
 
+describe("keepOnlyRealLinks", () => {
+  it("turns made-up addresses into the path a tool gave, and removes the rest", () => {
+    const tools = [JSON.stringify({ ok: true, data: { link: "/orders/abc-123" } })];
+    expect(keepOnlyRealLinks("See https://ebuy.com/orders/abc-123.", tools)).toBe("See /orders/abc-123.");
+    expect(keepOnlyRealLinks("Pay at https://pay-here.example/now", tools)).toBe("Pay at (link removed)");
+    expect(keepOnlyRealLinks("Plain answer, /orders/abc-123", tools)).toBe("Plain answer, /orders/abc-123");
+  });
+});
+
 describe("toPlainText", () => {
   it("removes Markdown the chat windows would show as symbols", () => {
     expect(toPlainText("### Hats\n- **Red Hat**\n  * Price: `₦4,500`\n* __Blue Cap__")).toBe("Hats\n- Red Hat\n  - Price: ₦4,500\n- Blue Cap");
+    // Links are written out instead of shown as Markdown.
+    expect(toPlainText("See [your order](/orders/123).")).toBe("See your order: /orders/123.");
+    expect(toPlainText("Open [here]( /orders/123 ).")).toBe("Open here: /orders/123.");
     // Prices and ordinary text are left alone.
     expect(toPlainText("2 x 3 = 6, size 42 * 2")).toBe("2 x 3 = 6, size 42 * 2");
   });

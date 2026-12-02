@@ -47,7 +47,8 @@ export interface AgentStore {
   ownsSession(sessionId: string, actor: ActorRef): Promise<boolean>;
   /** The latest messages, and whether older ones were left out. */
   history(sessionId: string, limit: number): Promise<{ messages: ChatMessage[]; earlierOmitted: boolean }>;
-  addMessages(sessionId: string, messages: ChatMessage[]): Promise<void>;
+  /** Saves a run's messages together; `taskId` links them to the run for its trace. */
+  addMessages(sessionId: string, messages: ChatMessage[], taskId?: string): Promise<void>;
   /**
    * Starts a run if today's spend allows, atomically (runs in progress count
    * as if they spend their whole run budget), or says which cap was reached.
@@ -168,6 +169,8 @@ export interface RunDeps {
 export interface RunResult {
   taskId: string | null;
   status: RunStatus;
+  /** What the run used, for logs and monitoring (nothing the person wrote). */
+  usage: { steps: number; inputTokens: number; outputTokens: number; costMicroUsd: number; durationMs: number };
   /** Requests this run created (or reused) for the person to approve. */
   approvals: {
     id: string;
@@ -208,12 +211,13 @@ Rules you must follow:
 - Tools that only change the person's own assistant data (such as what you remember for them) take effect at once; say what you saved or forgot.
 - You cannot approve, confirm or cancel requests, and you cannot change what needs approval.
 - Keep answers short and in plain language. Prices are in Nigerian naira unless a tool says otherwise.
-- Write plain text for a chat window: no Markdown (no asterisks, no # headings, no tables). For lists, use short lines starting with "- " or "1. ".`;
+- Write plain text for a chat window: no Markdown (no asterisks, no # headings, no tables). For lists, use short lines starting with "- " or "1. ".
+- Links: only use the paths the tools give you (they start with "/", e.g. /orders/...), written out as they are. Never make up web addresses.`;
 
 /**
  * The chat windows show plain text, and models often answer in Markdown
- * anyway: emphasis markers and headings are removed and "*" bullets become
- * "- ", so people never see stray symbols.
+ * anyway: emphasis markers and headings are removed, "*" bullets become
+ * "- " and links are written out, so people never see stray symbols.
  */
 export const toPlainText = (text: string) =>
   text
@@ -222,7 +226,24 @@ export const toPlainText = (text: string) =>
     .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
     .replace(/^([ \t]*)[*+][ \t]+/gm, "$1- ")
     .replace(/`([^`\n]+)`/g, "$1")
+    // [text](link) shows as "text: link".
+    .replace(/\[([^\]\n]+)\]\(\s*([^)\s]+)\s*\)/g, "$1: $2")
     .trim();
+
+/**
+ * Web addresses the model made up are not passed on: one whose path a tool
+ * gave becomes that path (tools give paths like /orders/...), and any other
+ * is removed. Models invent domains even when told not to.
+ */
+export const keepOnlyRealLinks = (reply: string, toolResults: readonly string[]) => {
+  const known = toolResults.join("\n");
+  return reply.replace(/https?:\/\/[^\s)\]]+/g, (url) => {
+    if (known.includes(url)) return url;
+    const path = url.replace(/^https?:\/\/[^/]+/, "").replace(/[.,;:!?]+$/, "");
+    const trailing = url.slice(url.replace(/[.,;:!?]+$/, "").length);
+    return path.length > 1 && known.includes(path) ? `${path}${trailing}` : `(link removed)${trailing}`;
+  });
+};
 
 const costOf = (model: ModelClient, response: Pick<ModelResponse, "inputTokens" | "outputTokens">) =>
   response.inputTokens * model.inputUsdPerMillion + response.outputTokens * model.outputUsdPerMillion;
@@ -255,7 +276,14 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
   });
   if ("exceeded" in admission) {
     await store.recordAuditEvent(actor, null, "daily_budget_reached", { scope: admission.exceeded });
-    return { taskId: null, status: "budget_exceeded", reply: FALLBACK_REPLIES.budget_exceeded, toolCalls: [], approvals: [] };
+    return {
+      taskId: null,
+      status: "budget_exceeded",
+      reply: FALLBACK_REPLIES.budget_exceeded,
+      toolCalls: [],
+      approvals: [],
+      usage: { steps: 0, inputTokens: 0, outputTokens: 0, costMicroUsd: 0, durationMs: now() - started },
+    };
   }
   const { taskId } = admission;
   // Earlier conversation, fitted to its share of the context budget.
@@ -450,7 +478,8 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
       cost += costOf(model, response);
 
       if (response.toolCalls.length === 0) {
-        reply = toPlainText(response.content) || "I don't have an answer for that.";
+        const toolResults = conversation.filter((m) => m.role === "tool").map((m) => m.content);
+        reply = keepOnlyRealLinks(toPlainText(response.content), toolResults) || "I don't have an answer for that.";
         const final: ChatMessage = { role: "assistant", content: reply };
         conversation.push(final);
         newMessages.push(final);
@@ -487,7 +516,7 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
   // The run is always closed with what it spent, even if saving the
   // conversation fails (its cost must count towards the daily caps).
   try {
-    await store.addMessages(input.sessionId, completeToolExchanges(newMessages));
+    await store.addMessages(input.sessionId, completeToolExchanges(newMessages), taskId);
   } catch (err) {
     error = `${error ? `${error}; ` : ""}saving the conversation failed: ${err instanceof Error ? err.message : String(err)}`;
     if (status === "completed") status = "failed";
@@ -503,5 +532,12 @@ export const runAgent = async (input: RunInput, deps: RunDeps): Promise<RunResul
       error,
     });
   }
-  return { taskId, status: status!, reply, toolCalls: calls, approvals };
+  return {
+    taskId,
+    status: status!,
+    reply,
+    toolCalls: calls,
+    approvals,
+    usage: { steps, inputTokens, outputTokens, costMicroUsd: Math.round(cost), durationMs: now() - started },
+  };
 };
