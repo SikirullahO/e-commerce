@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import ShopProfile from "apps/user-ui/src/shared/modules/shop/shop-profile";
+import { serverApiBase } from "apps/user-ui/src/utils/server-api";
 
 type PageProps = { params: Promise<{ shopId: string }> };
 
@@ -7,7 +8,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { shopId } = await params;
   try {
     const response = await fetch(
-      `${process.env.NEXT_PUBLIC_SERVER_URI}/product/api/shops/${encodeURIComponent(shopId)}`,
+      `${serverApiBase()}/product/api/shops/${encodeURIComponent(shopId)}`,
       { cache: "no-store" },
     );
     if (!response.ok) return { title: "Shop | Ebuy" };

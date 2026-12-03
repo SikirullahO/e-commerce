@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { hostName, isMainHost, mainHosts } from "./utils/main-hosts";
+import { serverApiBase } from "./utils/server-api";
 
 /**
  * Shops' own domains. A request to Ebuy's own hosts passes through. A
@@ -15,7 +16,7 @@ import { hostName, isMainHost, mainHosts } from "./utils/main-hosts";
 // Read when the server starts (MAIN_HOSTS), so one build serves any deployment.
 const MAIN_HOSTS = mainHosts(process.env.MAIN_HOSTS || process.env.NEXT_PUBLIC_MAIN_HOSTS, process.env.NEXT_PUBLIC_MAIN_SITE_URL);
 const MAIN_SITE = (process.env.NEXT_PUBLIC_MAIN_SITE_URL || "http://localhost:3000").replace(/\/$/, "");
-const API = (process.env.NEXT_PUBLIC_SERVER_URI || "http://localhost:8081").replace(/\/$/, "");
+const API = serverApiBase();
 
 const PRODUCT_PATH = /^\/product\/([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import ProductDetails from "apps/user-ui/src/shared/modules/product/product-details";
+import { serverApiBase } from "apps/user-ui/src/utils/server-api";
 
 type PageProps = { params: Promise<{ slug: string }> };
 
@@ -8,7 +9,7 @@ const SITE_NAME = "Ebuy";
 
 const fetchProductDetails = async (slug: string) => {
   const response = await fetch(
-    `${process.env.NEXT_PUBLIC_SERVER_URI}/product/api/get-product/${encodeURIComponent(slug)}`,
+    `${serverApiBase()}/product/api/get-product/${encodeURIComponent(slug)}`,
     { cache: "no-store" },
   );
   if (response.status === 404) return null;
