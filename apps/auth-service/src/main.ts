@@ -5,6 +5,7 @@ import cors from "cors";
 import { errorMiddleware, notFoundHandler } from "@packages/error-handler/error-middleware";
 import cookieParser from "cookie-parser";
 import router from "./routes/auth.router";
+import "./jobs/session-cleanup.job";
 import swaggerUi from "swagger-ui-express";
 
 const swaggerDocument = require("./swagger-output.json");

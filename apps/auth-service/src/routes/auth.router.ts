@@ -64,6 +64,7 @@ import {
   postVerifySeller,
 } from "../controller/admin-sellers.controller";
 import { chatHandlers, getChatReport, getChatReports, postResolveChatReport } from "../controller/chat.controller";
+import { endOtherSessions, endOwnSession, listOwnSessions } from "../controller/sessions.controller";
 
 const router: Router = express.Router();
 
@@ -78,6 +79,10 @@ router.post("/change-password-user", isUserAuthenticated, changeUserPassword);
 router.post("/forgot-password-user", userForgotPassword);
 router.post("/verify-forgot-password-user", verifyUserForgotPassword);
 router.post("/reset-password-user", resetUserPassword);
+// signed-in devices
+router.get("/sessions", isUserAuthenticated, listOwnSessions("user"));
+router.post("/sessions/sign-out-others", isUserAuthenticated, endOtherSessions("user"));
+router.delete("/sessions/:sessionId", isUserAuthenticated, endOwnSession("user"));
 
 // buyer addresses
 router.get("/addresses", isUserAuthenticated, listAddresses);
@@ -96,12 +101,18 @@ router.post("/seller/request-review", isSellerAuthenticated, postRequestReview);
 router.post("/forgot-password-seller", sellerForgotPassword);
 router.post("/verify-forgot-password-seller", verifySellerForgotPassword);
 router.post("/reset-password-seller", resetSellerPassword);
+router.get("/seller/sessions", isSellerAuthenticated, listOwnSessions("seller"));
+router.post("/seller/sessions/sign-out-others", isSellerAuthenticated, endOtherSessions("seller"));
+router.delete("/seller/sessions/:sessionId", isSellerAuthenticated, endOwnSession("seller"));
 
 // platform admins (accounts are created with npm run admin:create)
 router.post("/login-admin", loginAdmin);
 router.post("/refresh-token-admin", refreshAdminToken);
 router.post("/logout-admin", logoutAdmin);
 router.get("/logged-in-admin", isAdminAuthenticated, getAdmin);
+router.get("/admin/sessions", isAdminAuthenticated, listOwnSessions("admin"));
+router.post("/admin/sessions/sign-out-others", isAdminAuthenticated, endOtherSessions("admin"));
+router.delete("/admin/sessions/:sessionId", isAdminAuthenticated, endOwnSession("admin"));
 
 // admin team, roles and audit log; every route checks the admin's permissions
 const canManageAdmins = [isAdminAuthenticated, requirePermission("manage_admins")];
