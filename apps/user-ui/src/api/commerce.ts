@@ -159,6 +159,27 @@ export const logout = async () => {
 export const changePassword = async (input: { currentPassword: string; newPassword: string }) =>
   (await axiosInstance.post<{ message: string }>("/api/change-password-user", input)).data;
 
+// ------------------------------------------------------ signed-in devices
+
+export interface SignedInDevice {
+  id: string;
+  device: string;
+  signedInAt: string;
+  lastActiveAt: string;
+  /** This browser. */
+  current: boolean;
+}
+
+export const fetchSessions = async () =>
+  (await axiosInstance.get<{ sessions: SignedInDevice[] }>("/api/sessions")).data.sessions;
+
+export const signOutDevice = async (sessionId: string) => {
+  await axiosInstance.delete(`/api/sessions/${encodeURIComponent(sessionId)}`);
+};
+
+export const signOutOtherDevices = async () =>
+  (await axiosInstance.post<{ signedOut: number }>("/api/sessions/sign-out-others")).data.signedOut;
+
 // -------------------------------------------------------------- orders
 
 export interface CheckoutPreview {

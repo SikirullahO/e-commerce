@@ -13,6 +13,7 @@ import {
   Loader2,
   LogOut,
   MapPin,
+  Monitor,
   Package,
   Sparkles,
   ShoppingCart,
@@ -28,6 +29,7 @@ import { formatDate } from "apps/user-ui/src/utils/dates";
 import AddressesPanel from "apps/user-ui/src/shared/modules/profile/addresses-panel";
 import OrdersPanel from "apps/user-ui/src/shared/modules/profile/orders-panel";
 import PasswordPanel from "apps/user-ui/src/shared/modules/profile/password-panel";
+import DevicesPanel from "apps/user-ui/src/shared/modules/profile/devices-panel";
 import NotificationsPanel from "apps/user-ui/src/shared/modules/profile/notifications-panel";
 import PersonalizationPanel from "apps/user-ui/src/shared/modules/profile/personalization-panel";
 import AssistantMemoryPanel from "apps/user-ui/src/shared/modules/profile/assistant-memory-panel";
@@ -39,6 +41,7 @@ const TABS = [
   { key: "addresses", label: "Shipping addresses", icon: MapPin },
   { key: "personalization", label: "Personalisation", icon: Sparkles },
   { key: "password", label: "Change password", icon: KeyRound },
+  { key: "devices", label: "Signed-in devices", icon: Monitor },
 ] as const;
 
 type TabKey = (typeof TABS)[number]["key"];
@@ -220,6 +223,7 @@ const Profile = () => {
               </div>
             )}
             {tab === "password" && <PasswordPanel />}
+            {tab === "devices" && <DevicesPanel />}
           </div>
 
           <aside aria-label="Shortcuts">
