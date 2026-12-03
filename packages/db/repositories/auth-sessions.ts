@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { query, queryOne, Queryable, withTransaction } from "../index";
 
 /**
@@ -6,9 +6,10 @@ import { query, queryOne, Queryable, withTransaction } from "../index";
  *
  * The refresh cookie holds "<session id>.<secret>"; the database keeps only
  * a hash of the secret. Every refresh replaces the secret:
- *  - a secret replaced less than GRACE_SECONDS ago is still accepted, and
- *    rotates again (tabs refreshing together; a response that never reached
- *    the browser, which then still holds the older secret);
+ *  - a secret replaced less than GRACE_SECONDS ago (tabs refreshing
+ *    together; a response that never reached the browser) gets the current
+ *    secret back rather than yet another new one, so whichever answer the
+ *    browser keeps, its cookie is the current secret;
  *  - a secret replaced longer ago means someone has a copy of the cookie, so
  *    the session is ended for everyone holding it;
  *  - a secret the session never issued is just refused: knowing a session's
@@ -16,7 +17,7 @@ import { query, queryOne, Queryable, withTransaction } from "../index";
  */
 
 export type SessionRole = "user" | "seller" | "admin";
-export type RevokeReason = "signed_out" | "signed_out_elsewhere" | "password_changed" | "reuse_detected";
+export type RevokeReason = "signed_out" | "signed_out_elsewhere" | "password_changed" | "reuse_detected" | "account_disabled";
 
 export interface AuthSession {
   id: string;
@@ -53,6 +54,30 @@ const hash = (secret: string) => createHash("sha256").update(secret).digest("hex
 const newSecret = () => randomBytes(32).toString("base64url");
 const sameHash = (a: string | null, b: string) => a !== null && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
+// The current secret is kept encrypted so a just-replaced token can be
+// answered with it (see refreshSessionToken).
+const secretKey = () => {
+  const base = process.env.ACCESS_TOKEN_SECRET;
+  if (!base) throw new Error("ACCESS_TOKEN_SECRET is not set");
+  return createHash("sha256").update(`ebuy-auth-session:${base}`).digest();
+};
+const encryptSecret = (secret: string) => {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", secretKey(), iv);
+  const body = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
+};
+const decryptSecret = (sealed: string): string | null => {
+  try {
+    const raw = Buffer.from(sealed, "base64url");
+    const decipher = createDecipheriv("aes-256-gcm", secretKey(), raw.subarray(0, 12));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
+};
+
 /** Splits a refresh cookie into session id and secret, or null when it is not one of ours. */
 export const parseRefreshToken = (token: string): { id: string; secret: string } | null => {
   const [id, secret, extra] = token.split(".");
@@ -63,10 +88,10 @@ export const parseRefreshToken = (token: string): { id: string; secret: string }
 export const createSession = async (role: SessionRole, accountId: string, device: string, db?: Queryable) => {
   const secret = newSecret();
   const session = await queryOne<AuthSession>(
-    `INSERT INTO auth_sessions (role, account_id, token_hash, device, expires_at, max_expires_at)
-     VALUES ($1, $2, $3, $4, now() + make_interval(days => $5), now() + make_interval(days => $6))
+    `INSERT INTO auth_sessions (role, account_id, token_hash, current_secret_enc, device, expires_at, max_expires_at)
+     VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6), now() + make_interval(days => $7))
      RETURNING ${COLUMNS}`,
-    [role, accountId, hash(secret), device.slice(0, 120) || "Unknown device", IDLE_DAYS, MAX_DAYS],
+    [role, accountId, hash(secret), encryptSecret(secret), device.slice(0, 120) || "Unknown device", IDLE_DAYS, MAX_DAYS],
     db,
   );
   return { session: session!, refreshToken: `${session!.id}.${secret}` };
@@ -79,46 +104,63 @@ export type RefreshResult =
   | { status: "reused"; session: AuthSession }
   | { status: "invalid" };
 
-interface Retired {
-  h: string;
-  at: string;
-}
-
 /** Renews a session from its refresh token, rotating the secret. */
 export const refreshSessionToken = (token: string, role: SessionRole) =>
   withTransaction(async (client): Promise<RefreshResult> => {
     const parsed = parseRefreshToken(token);
     if (!parsed) return { status: "invalid" };
-    const row = await queryOne<AuthSession & { tokenHash: string; retired: Retired[]; active: boolean }>(
-      `SELECT ${COLUMNS}, token_hash AS "tokenHash", retired_hashes AS retired,
+    // Each replaced secret with whether it was replaced within the grace period (database clock).
+    const row = await queryOne<
+      AuthSession & { tokenHash: string; sealed: string | null; retired: { h: string; recent: boolean }[]; active: boolean }
+    >(
+      `SELECT ${COLUMNS}, token_hash AS "tokenHash", current_secret_enc AS sealed,
+              COALESCE((SELECT jsonb_agg(jsonb_build_object('h', e->>'h',
+                          'recent', (e->>'at')::timestamptz > now() - make_interval(secs => $2)))
+                        FROM jsonb_array_elements(retired_hashes) e), '[]'::jsonb) AS retired,
               (revoked_at IS NULL AND expires_at > now()) AS active
        FROM auth_sessions WHERE id = $1 FOR UPDATE`,
-      [parsed.id],
+      [parsed.id, GRACE_SECONDS],
       client,
     );
     if (!row || row.role !== role || !row.active) return { status: "invalid" };
-    const { tokenHash, retired, active: _active, ...session } = row;
+    const { tokenHash, sealed, retired, active: _active, ...session } = row;
     const presented = hash(parsed.secret);
 
     if (!sameHash(tokenHash, presented)) {
       const earlier = retired.find((entry) => sameHash(entry.h, presented));
       // Never issued by this session: refuse, but leave the session alone.
       if (!earlier) return { status: "invalid" };
-      if (Date.now() - Date.parse(earlier.at) > GRACE_SECONDS * 1000) {
+      if (!earlier.recent) {
         // A secret replaced a while ago: a copy of the cookie is in use.
         await client.query("UPDATE auth_sessions SET revoked_at = now(), revoked_reason = 'reuse_detected' WHERE id = $1", [session.id]);
         return { status: "reused", session };
       }
+      const current = sealed ? decryptSecret(sealed) : null;
+      if (current) {
+        // Replaced moments ago: answer with the current secret, not a new one.
+        const touched = await queryOne<AuthSession>(
+          `UPDATE auth_sessions SET last_used_at = now() WHERE id = $1 RETURNING ${COLUMNS}`,
+          [session.id],
+          client,
+        );
+        return { status: "rotated", session: touched!, refreshToken: `${session.id}.${current}` };
+      }
+      // Replaced moments ago but the current secret cannot be read back (the
+      // signing key changed, or a session from before it was stored): rotate.
     }
 
     const secret = newSecret();
-    const nextRetired = [{ h: tokenHash, at: new Date().toISOString() }, ...retired].slice(0, RETIRED_KEPT);
     const updated = await queryOne<AuthSession>(
       `UPDATE auth_sessions
-       SET token_hash = $2, retired_hashes = $3::jsonb, last_used_at = now(),
-           expires_at = LEAST(now() + make_interval(days => $4), max_expires_at)
+       SET token_hash = $2, current_secret_enc = $3, last_used_at = now(),
+           expires_at = LEAST(now() + make_interval(days => $4), max_expires_at),
+           -- The secret being replaced goes first; only the newest few are kept.
+           retired_hashes = (
+             SELECT jsonb_agg(e ORDER BY n) FROM jsonb_array_elements(
+               jsonb_build_array(jsonb_build_object('h', token_hash, 'at', now())) || retired_hashes
+             ) WITH ORDINALITY AS t(e, n) WHERE n <= $5)
        WHERE id = $1 RETURNING ${COLUMNS}`,
-      [session.id, hash(secret), JSON.stringify(nextRetired), IDLE_DAYS],
+      [session.id, hash(secret), encryptSecret(secret), IDLE_DAYS, RETIRED_KEPT],
       client,
     );
     return { status: "rotated", session: updated!, refreshToken: `${session.id}.${secret}` };
@@ -161,7 +203,10 @@ export const revokeSession = async (id: string, role: SessionRole, accountId: st
     )
   ).length === 1;
 
-/** Ends every session of the account except `keepId` (all of them when null); returns how many. */
+/**
+ * Ends every session of the account except `keepId` (all of them when null).
+ * Returns how many of them were still in use (the number the person saw).
+ */
 export const revokeOtherSessions = async (
   role: SessionRole,
   accountId: string,
@@ -172,11 +217,12 @@ export const revokeOtherSessions = async (
   (
     await query(
       `UPDATE auth_sessions SET revoked_at = now(), revoked_reason = $4
-       WHERE role = $1 AND account_id = $2 AND revoked_at IS NULL AND ($3::uuid IS NULL OR id <> $3::uuid) RETURNING id`,
+       WHERE role = $1 AND account_id = $2 AND revoked_at IS NULL AND ($3::uuid IS NULL OR id <> $3::uuid)
+       RETURNING expires_at > now() AS "wasActive"`,
       [role, accountId, keepId, reason],
       db,
     )
-  ).length;
+  ).filter((row) => (row as { wasActive: boolean }).wasActive).length;
 
 /**
  * Signs out the session a refresh cookie belongs to, if the cookie is

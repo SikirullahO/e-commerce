@@ -45,10 +45,12 @@ describe("auth sessions", () => {
     // Three tabs at once: A and C rotate in turn, B's request with T0 arrives last.
     const t1 = (await rotated(t0)).refreshToken;
     const t2 = (await rotated(t1)).refreshToken;
-    const t3 = (await rotated(t0)).refreshToken; // still within the grace period: rotates again
-    expect(new Set([t0, t1, t2, t3]).size).toBe(4);
-    // The browser kept whichever cookie came last; it keeps working.
-    const t4 = (await rotated(t3)).refreshToken;
+    // Within the grace period, the old tokens get the current one back, not a new one,
+    // so whichever answer the browser keeps last, its cookie is current.
+    expect((await rotated(t0)).refreshToken).toBe(t2);
+    expect((await rotated(t1)).refreshToken).toBe(t2);
+    const t4 = (await rotated(t2)).refreshToken;
+    expect(new Set([t0, t1, t2, t4]).size).toBe(4);
 
     // Much later, a replaced token is a copy in someone else's hands.
     await query(
@@ -61,6 +63,17 @@ describe("auth sessions", () => {
     expect(await isSessionActive(session.id, "user", account)).toBe(false);
     // The genuine holder is signed out too.
     expect(await refreshSessionToken(t4, "user")).toEqual({ status: "invalid" });
+  });
+
+  it("rotate rather than end the session when a just-replaced token comes back and the current one cannot be read", async () => {
+    const account = randomUUID();
+    const { session, refreshToken: t0 } = await createSession("user", account, "Chrome on Windows");
+    const t1 = (await rotated(t0)).refreshToken;
+    // As after the signing key changed, or for a session rotated before the current token was stored.
+    await query("UPDATE auth_sessions SET current_secret_enc = NULL WHERE id = $1", [session.id]);
+    const again = await rotated(t0);
+    expect(again.refreshToken).not.toBe(t1);
+    expect(await isSessionActive(session.id, "user", account)).toBe(true);
   });
 
   it("refuse a made-up secret without ending the session, so a session id alone cannot sign anyone out", async () => {
@@ -99,6 +112,15 @@ describe("auth sessions", () => {
     ]);
     const { session: renewed } = await rotated(refreshToken);
     expect(renewed.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(24 * 3600 * 1000 + 5_000);
+  });
+
+  it("count only devices still in use when signing out the others", async () => {
+    const account = randomUUID();
+    const here = await createSession("user", account, "Chrome on Windows");
+    await createSession("user", account, "Safari on iOS");
+    const stale = await createSession("user", account, "Firefox on Linux");
+    await query("UPDATE auth_sessions SET expires_at = now() - interval '1 day' WHERE id = $1", [stale.session.id]);
+    expect(await revokeOtherSessions("user", account, here.session.id, "signed_out_elsewhere")).toBe(1);
   });
 
   it("list and end only the account's own sessions", async () => {
