@@ -62,16 +62,25 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
 17. [x] Real delivery rates: each shop sets its own prices by the buyer's state (₦1,500 flat fee
         for shops without prices). A courier API (live quotes, labels, tracking) can plug in later.
 18. [x] Refresh token rotation and signing out other devices (§11)
-19. [ ] Production readiness: deployment, secrets, HTTPS, Paystack live keys and webhook,
-        CI checks, monitoring, backups, security and load testing (§11 phase 11, Part 11).
-        Also, from the limitations review (2026-12-03):
-        - HTTPS for shop domains (Caddy on-demand TLS, asking /product/api/domains/tls-allowed)
-        - one scheduler for the 9 cron jobs, so extra service copies do not repeat them
-        - rate limits shared between gateway copies (Redis store)
-        - CI running typechecks, unit, database and the auth end-to-end tests
-        - browser end-to-end checks committed to the repo (they live in a scratch folder now)
-        - ESLint, and test types for the services' typecheck config
-        - remove REFRESH_TOKEN_SECRET a week after sessions go live
+19. [ ] Production readiness (§11 phase 11, Part 11). See docs/deployment.md.
+        Built and tested (2026-12-03):
+        - [x] Production images (services and web apps), Compose with Caddy: HTTPS for
+              Ebuy's hosts and for verified shop domains (on-demand TLS)
+        - [x] Settings checked at start-up; .env.production.example; Paystack live-key check
+        - [x] /health in every service; one run per period for the 10 scheduled jobs
+        - [x] Rate limits shared through Redis
+        - [x] Daily backups (checked) and safe restore; load-test script
+        - [x] CI: lint (ESLint), typecheck, unit, database and auth end-to-end tests,
+              build, deployment files; lockfile fixed (CI had been failing since step 8)
+        - [x] Security updates: Next.js 16.4, nodemailer 10, dependency fixes
+        Needs the server and accounts:
+        - [ ] Server, DNS records, first deploy, first admin
+        - [ ] Paystack live key and webhook URL; SMTP, ImageKit and OpenAI keys
+        - [ ] Uptime monitor, off-site copy of backups, a practice restore
+        - [ ] Load test against staging (the dev machine is not representative)
+        Still to do in code:
+        - [ ] Browser end-to-end checks committed to the repo and run in CI
+        - [ ] Remove REFRESH_TOKEN_SECRET a week after sessions go live
 
 ## Known leftovers
 
