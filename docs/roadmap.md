@@ -63,9 +63,17 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
         for shops without prices). A courier API (live quotes, labels, tracking) can plug in later.
 18. [x] Refresh token rotation and signing out other devices (§11)
 19. [ ] Production readiness: deployment, secrets, HTTPS, Paystack live keys and webhook,
-        CI checks, monitoring, backups, security and load testing (§11 phase 11, Part 11)
+        CI checks, monitoring, backups, security and load testing (§11 phase 11, Part 11).
+        Also, from the limitations review (2026-12-03):
+        - HTTPS for shop domains (Caddy on-demand TLS, asking /product/api/domains/tls-allowed)
+        - one scheduler for the 9 cron jobs, so extra service copies do not repeat them
+        - rate limits shared between gateway copies (Redis store)
+        - CI running typechecks, unit, database and the auth end-to-end tests
+        - browser end-to-end checks committed to the repo (they live in a scratch folder now)
+        - ESLint, and test types for the services' typecheck config
+        - remove REFRESH_TOKEN_SECRET a week after sessions go live
 
 ## Known leftovers
 
-- [ ] Storefront header is too wide on phones
+- [x] Storefront header is too wide on phones
 - [ ] Create Product, Orders and Discount Codes pages still use the older seller style
