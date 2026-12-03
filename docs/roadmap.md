@@ -61,7 +61,7 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
 16. [x] Custom shop domains
 17. [x] Real delivery rates: each shop sets its own prices by the buyer's state (₦1,500 flat fee
         for shops without prices). A courier API (live quotes, labels, tracking) can plug in later.
-18. [ ] Refresh token rotation and signing out other devices (§11)
+18. [x] Refresh token rotation and signing out other devices (§11)
 19. [ ] Production readiness: deployment, secrets, HTTPS, Paystack live keys and webhook,
         CI checks, monitoring, backups, security and load testing (§11 phase 11, Part 11)
 
