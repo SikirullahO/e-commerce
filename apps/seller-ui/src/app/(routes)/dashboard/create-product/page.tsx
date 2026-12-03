@@ -523,8 +523,8 @@ const Page = () => {
 
               <div className="mt-2">
                 <Input
-                  label="Regular Price"
-                  placeholder="20$"
+                  label="Regular price (₦)"
+                  placeholder="e.g. 25000"
                   {...register("regular_price", {
                     valueAsNumber: true,
                     min: { value: 1, message: "Price must be at least 1" },
@@ -542,8 +542,8 @@ const Page = () => {
 
               <div className="mt-2">
                 <Input
-                  label="Sale Price"
-                  placeholder="15$"
+                  label="Sale price (₦)"
+                  placeholder="e.g. 20000"
                   {...register("sale_price", {
                     valueAsNumber: true,
                     min: { value: 1, message: "Sale price must be at least 1" },
