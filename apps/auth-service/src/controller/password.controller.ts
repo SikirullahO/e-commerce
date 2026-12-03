@@ -8,6 +8,7 @@ import {
 } from "@packages/db/repositories/accounts";
 import { revokeOtherSessions } from "@packages/db/repositories/auth-sessions";
 import { withTransaction } from "@packages/db";
+import { blockLegacyTokens } from "../utils/legacy-refresh";
 import { validatePassword } from "../utils/auth.helper";
 
 const BCRYPT_ROUNDS = 10;
@@ -64,6 +65,8 @@ export const changeUserPassword = async (req: Request, res: Response, next: Next
     }
 
     const passwordHash = await bcrypt.hash(nextPassword, BCRYPT_ROUNDS);
+    // Old-style cookies are blocked first, so none can be exchanged once the password has changed.
+    await blockLegacyTokens("user", user.id);
     // The new password and signing out every other device happen together;
     // this device stays signed in.
     const signedOut = await withTransaction(async (client) => {

@@ -38,10 +38,14 @@ import {
   recordAdminLogin,
 } from "@packages/db/repositories/admins";
 import bcrypt from "bcryptjs";
-import { createHash } from "node:crypto";
-import redis from "@packages/libs/redis";
-import { isUuid } from "@packages/utils/ids";
 import { withTransaction } from "@packages/db";
+import {
+  blockLegacyTokens,
+  burnLegacyToken,
+  claimLegacyExchange,
+  legacyAccountId,
+  legacyTokensBlocked,
+} from "../utils/legacy-refresh";
 import jwt from "jsonwebtoken";
 import {
   AUTH_COOKIES,
@@ -50,10 +54,10 @@ import {
 } from "../utils/cookies/setCookie";
 import {
   createSession,
-  parseRefreshToken,
   refreshSessionToken,
   revokeByRefreshToken,
   revokeOtherSessions,
+  revokeSession,
 } from "@packages/db/repositories/auth-sessions";
 import { deviceLabel } from "../utils/device";
 const BCRYPT_ROUNDS = 10;
@@ -82,6 +86,7 @@ const startSession = async (req: Request, res: Response, id: string, role: Role)
   const { session, refreshToken } = await createSession(role, id, deviceLabel(req.get("user-agent")));
   clearAuthCookies(res, role);
   setAuthCookies(res, role, { accessToken: signAccessToken(id, role, session.id), refreshToken });
+  return session;
 };
 
 // Register a new user
@@ -204,29 +209,6 @@ export const loginUser = async (
 const findAccount = (role: Role, id: string) =>
   role === "user" ? findUserById(id) : role === "seller" ? findSellerWithShopById(id) : findActiveAdminById(id);
 
-const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
-
-/** Old refresh cookies lived 7 days; remembering each exchange a day longer covers them all. */
-const LEGACY_REFRESH_TTL_SECONDS = 8 * 24 * 60 * 60;
-
-/**
- * Refresh cookies from before sessions existed were JWTs signed with
- * REFRESH_TOKEN_SECRET. Until they expire (7 days after issue), each one is
- * exchanged once for a new session, so nobody is signed out by the change.
- * Remove REFRESH_TOKEN_SECRET from the environment a week after deploying;
- * that closes this path.
- */
-const legacyAccountId = (token: string, role: Role): string | null => {
-  const secret = process.env.REFRESH_TOKEN_SECRET;
-  if (!secret || parseRefreshToken(token)) return null;
-  try {
-    const decoded = jwt.verify(token, secret);
-    return typeof decoded === "object" && isUuid(decoded.id) && decoded.role === role ? decoded.id : null;
-  } catch {
-    return null;
-  }
-};
-
 /**
  * Renews the access token from the refresh cookie, replacing the refresh
  * token each time. A refresh token replaced more than 30 seconds ago and
@@ -243,12 +225,26 @@ const refreshSession = (role: Role) =>
       // A cookie from before sessions existed: exchanged once for a session.
       const legacyId = legacyAccountId(token, role);
       if (legacyId) {
-        const first = await redis.set(`legacy_refresh:${sha256(token)}`, "1", "EX", LEGACY_REFRESH_TTL_SECONDS, "NX");
-        if (first !== "OK" || !(await findAccount(role, legacyId))) {
+        const claim = await claimLegacyExchange(token, role, legacyId);
+        if (claim !== "ok") {
+          // "used": another tab may have exchanged it a moment ago, so its new
+          // cookies are left alone. "blocked": the password changed since.
+          if (claim === "blocked") clearAuthCookies(res, role);
+          throw new AuthError("Unauthorized! Your session has ended. Please sign in again.");
+        }
+        const account = await findAccount(role, legacyId);
+        // A suspended seller signs in with their password instead.
+        if (!account || ("suspendedAt" in account && account.suspendedAt)) {
           clearAuthCookies(res, role);
           throw new AuthError("Unauthorized! Your session has ended. Please sign in again.");
         }
-        await startSession(req, res, legacyId, role);
+        const session = await startSession(req, res, legacyId, role);
+        // The password may have changed while this exchange ran: undo it.
+        if (await legacyTokensBlocked(role, legacyId)) {
+          await revokeSession(session.id, role, legacyId, "password_changed");
+          clearAuthCookies(res, role);
+          throw new AuthError("Unauthorized! Your session has ended. Please sign in again.");
+        }
         return res.status(200).json({ success: true });
       }
 
@@ -293,8 +289,12 @@ export const refreshSellerToken = refreshSession("seller");
 const signOut = (role: Role) => async (req: Request, res: Response, next: NextFunction) => {
   try {
     const token: unknown = req.cookies?.[AUTH_COOKIES[role].refresh];
-    if (isNonEmptyString(token)) await revokeByRefreshToken(token, role);
     clearAuthCookies(res, role);
+    if (isNonEmptyString(token)) {
+      await revokeByRefreshToken(token, role);
+      // Using up an old-style cookie is a precaution: a Redis hiccup must not stop the sign-out.
+      await burnLegacyToken(token, role).catch((error: unknown) => console.error("Could not use up an old refresh cookie:", error));
+    }
     res.status(200).json({ success: true, message: "Logged out successfully." });
   } catch (error) {
     next(error);
@@ -369,6 +369,8 @@ const resetPassword =
       }
 
       const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+      // Old-style cookies are blocked first, so none can be exchanged once the password has changed.
+      await blockLegacyTokens(role, account.id);
       // The new password and signing out everywhere happen together: whoever
       // knew the old password loses access the moment it stops working.
       const updated = await withTransaction(async (client) => {
