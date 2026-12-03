@@ -94,7 +94,7 @@ const Signup = () => {
     index: number,
     e: React.KeyboardEvent<HTMLInputElement>,
   ) => {
-    if (e.key == "Backspace" && !otp[index] && index > 0) {
+    if (e.key === "Backspace" && !otp[index] && index > 0) {
       inputRefs.current[index - 1]?.focus();
     }
   };
@@ -120,9 +120,9 @@ const Signup = () => {
               {step}
             </div>
             <span className="ml-[-15px]">
-              {step == 1
+              {step === 1
                 ? "Create Account"
-                : step == 2
+                : step === 2
                   ? "Setup Shop"
                   : "Connect Bank"}
             </span>
@@ -131,7 +131,7 @@ const Signup = () => {
       </div>
       {/* Steps content */}
       <div className="md:w-[480px] p-8 bg-white shadow rounded-lg">
-        {activeStep == 1 && (
+        {activeStep === 1 && (
           <>
             {!showOtp ? (
               <form onSubmit={handleSubmit(onSubmit)}>
@@ -311,10 +311,10 @@ const Signup = () => {
             )}
           </>
         )}
-        {activeStep == 2 && (
+        {activeStep === 2 && (
           <CreateShop setActiveStep={setActiveStep} />
         )}
-        {activeStep == 3 && <ConnectBank />}
+        {activeStep === 3 && <ConnectBank />}
       </div>
     </div>
   );

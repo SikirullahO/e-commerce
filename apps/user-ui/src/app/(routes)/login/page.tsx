@@ -35,7 +35,7 @@ const Login = () => {
       );
       return response.data;
     },
-    onSuccess: (data) => {
+    onSuccess: () => {
       setServerError(null);
       router.push("/");
     },

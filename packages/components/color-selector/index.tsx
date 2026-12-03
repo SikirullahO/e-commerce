@@ -13,7 +13,7 @@ const defaultColors = [
   "#ffffff", // White
 ];
 
-const ColorSelector = ({ control, errors }: any) => {
+const ColorSelector = ({ control }: any) => {
   const [customColors, setCustomColors] = useState<string[]>([]);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [newColor, setNewColor] = useState("#ffffff");
@@ -35,7 +35,7 @@ const ColorSelector = ({ control, errors }: any) => {
                   onClick={() =>
                     field.onChange(
                       isSelected
-                        ? field.value.filter((c: string) => c != color)
+                        ? field.value.filter((c: string) => c !== color)
                         : [...(field.value || []), color],
                     )
                   }

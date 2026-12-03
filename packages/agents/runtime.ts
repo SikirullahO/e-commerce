@@ -244,7 +244,7 @@ export const keepOnlyRealLinks = (reply: string, toolResults: readonly string[])
   // Whole paths the tools gave (JSON strings starting with "/"); a part of one is not enough.
   const paths = new Set([...known.matchAll(/"(\/[^"\s]*)"/g)].map((m) => m[1]));
   // Web addresses with or without http(s), not the domain of an email address.
-  const address = /(?<![@\w.\/-])(?:https?:\/\/[^\s)\]]+|www\.[^\s)\]]+|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|ng|net|org|io|co|app|shop|store)(?:\/[^\s)\]]*)?)(?![\w@])/gi;
+  const address = /(?<![@\w./-])(?:https?:\/\/[^\s)\]]+|www\.[^\s)\]]+|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|ng|net|org|io|co|app|shop|store)(?:\/[^\s)\]]*)?)(?![\w@])/gi;
   return reply.replace(address, (url) => {
     const bare = url.replace(/[.,;:!?]+$/, "");
     const trailing = url.slice(bare.length);

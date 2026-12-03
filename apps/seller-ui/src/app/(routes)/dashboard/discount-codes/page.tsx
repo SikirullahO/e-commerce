@@ -121,12 +121,12 @@ const Page = () => {
                 >
                   <td className="p-3">{discount?.public_name}</td>
                   <td className="p-3 capitalize">
-                    {discount.discountType == "percentage"
+                    {discount.discountType === "percentage"
                       ? "Percentage (%)"
                       : "Flat ($)"}
                   </td>
                   <td className="p-3">
-                    {discount.discountType == "percentage"
+                    {discount.discountType === "percentage"
                       ? `${discount.discountValue}%`
                       : `${discount.discountValue}`}
                   </td>

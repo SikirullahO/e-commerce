@@ -84,7 +84,7 @@ const Page = () => {
   });
 
   const categories = data?.categories || [];
-  const subCategoriesData = data?.subCategories || {};
+  const subCategoriesData = useMemo(() => data?.subCategories || {}, [data]);
   const selectedCategory = watch("category");
   const regularPrice = watch("regular_price");
 
@@ -508,7 +508,7 @@ const Page = () => {
                   {...register("video_url", {
                     pattern: {
                       value:
-                        /^https:\/\/(www\.)?youtube\.com\embed\/[a-zA-Z0-9_-]+$/,
+                        /^https:\/\/(www\.)?youtube\.com\/embed\/[a-zA-Z0-9_-]+$/,
                       message:
                         "Invalid Youtube embed URL! Use format: https://www.youtube.com/embed/xyz123",
                     },

@@ -116,7 +116,7 @@ const ForgotPassword = () => {
     index: number,
     e: React.KeyboardEvent<HTMLInputElement>
   ) => {
-    if (e.key == "Backspace" && !otp[index] && index > 0) {
+    if (e.key === "Backspace" && !otp[index] && index > 0) {
       inputRefs.current[index - 1]?.focus();
     }
   };
@@ -151,7 +151,7 @@ const ForgotPassword = () => {
       </p>
       <div className="w-full flex justify-center">
         <div className="md:w-[480px] p-8 bg-white shadow rounded-lg">
-          {step == "email" && (
+          {step === "email" && (
             <>
               <h3 className="text-3xl font-semibold text-center mb-2">
                 Login to Ebuy
@@ -198,7 +198,7 @@ const ForgotPassword = () => {
             </>
           )}
 
-          {step == "otp" && (
+          {step === "otp" && (
             <>
               <h3 className="text-xl font-semibold text-center mb-4">
                 Enter OTP
@@ -246,7 +246,7 @@ const ForgotPassword = () => {
             </>
           )}
 
-          {step == "reset" && (
+          {step === "reset" && (
             <>
               <h3 className="text-xl font-semibold text-center mb-4">
                 Reset Password

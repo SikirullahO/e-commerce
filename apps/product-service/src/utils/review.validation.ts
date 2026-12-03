@@ -4,6 +4,7 @@ import type { ReviewInput } from "@packages/db/repositories/reviews";
 export const MAX_REVIEW_LENGTH = 2000;
 
 // Control characters other than tab and newline; they have no place in a review.
+// eslint-disable-next-line no-control-regex -- matching control characters is the point
 const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B-\u001F\u007F]/g;
 
 /**

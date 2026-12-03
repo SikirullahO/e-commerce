@@ -61,6 +61,7 @@ export const askShopTool: WriteTool<Infer<typeof askInput>> = {
     const userId = customerOf(actor);
     const target = await targetShop(userId, input);
     // Control characters the chat itself refuses never reach it this way either.
+    // eslint-disable-next-line no-control-regex -- matching control characters is the point
     const message = input.question.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim();
     if (message.length < 5) throw new ActionRefusedError("Write the question for the shop in a few words.");
     return {

@@ -227,7 +227,6 @@ const ProductsPage = () => {
                   <td className="p-4">
                     <div className="flex gap-3">
                       {product.imageUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
                         <img src={product.imageUrl} alt="" className="h-12 w-12 shrink-0 rounded object-cover" />
                       ) : (
                         <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-slate-800">

@@ -35,7 +35,7 @@ const Login = () => {
       );
       return response.data;
     },
-    onSuccess: (data) => {
+    onSuccess: () => {
       setServerError(null);
       // Drop any "not signed in" answer cached before logging in.
       queryClient.removeQueries({ queryKey: ["seller"] });
