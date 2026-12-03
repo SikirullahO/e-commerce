@@ -8,6 +8,7 @@
     "dev:ui": "concurrently -k -n user-ui,seller-ui,admin-ui \"npm run dev -w apps/user-ui\" \"npm run dev -w apps/seller-ui\" \"npm run dev -w apps/admin-ui\"",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint apps packages",
     "test": "jest",
     "test:db": "jest -c packages/db/jest.config.cjs",
     "e2e": "npm run e2e -w apps/auth-service-e2e",
@@ -16,7 +17,8 @@
     "eval:agents": "jest -c packages/agents/eval/jest.config.cjs",
     "admin:create": "node scripts/create-admin.mjs",
     "auth-docs": "node apps/auth-service/src/swagger.js",
-    "product-docs": "node apps/product-service/src/swagger.js"
+    "product-docs": "node apps/product-service/src/swagger.js",
+    "load-test": "node scripts/load-test.mjs"
   },
   "private": true,
   "packageManager": "npm@11.6.4",
@@ -42,9 +44,9 @@
     "kafkajs": "^2.2.4",
     "lucide-react": "^0.561.0",
     "morgan": "^1.10.1",
-    "next": "~16.0.1",
+    "next": "~16.4.6",
     "node-cron": "^4.2.1",
-    "nodemailer": "^7.0.11",
+    "nodemailer": "^10.6.3",
     "pg": "^8.23.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -58,6 +60,7 @@
     "zustand": "^5.0.12"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@swc/core": "~1.5.7",
     "@swc/jest": "~0.2.38",
     "@types/cookie-parser": "^1.4.10",
@@ -69,7 +72,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/morgan": "^1.9.10",
     "@types/node": "^20.19.9",
-    "@types/nodemailer": "^7.0.4",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
@@ -78,10 +81,13 @@
     "autoprefixer": "10.4.13",
     "concurrently": "^9.2.5",
     "esbuild": "^0.19.2",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
     "jest": "^30.0.2",
     "postcss": "8.4.38",
     "tailwindcss": "3.4.3",
-    "typescript": "~5.9.2"
+    "typescript": "~5.9.2",
+    "typescript-eslint": "^8.74.0"
   },
   "workspaces": [
     "apps/*"
