@@ -31,6 +31,20 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # Catches the emails the auth service sends during its end-to-end tests.
+      mailpit:
+        image: axllent/mailpit:v1.21
+        ports:
+          - 1025:1025
     env:
       # Placeholders so the apps can build; no external service is contacted.
       NEXT_PUBLIC_SERVER_URI: http://localhost:8081
@@ -52,6 +66,9 @@ jobs:
       - name: Type-check
         run: npm run typecheck
 
+      - name: Lint
+        run: npm run lint
+
       - name: Unit tests
         run: npm test
 
@@ -60,3 +77,39 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      # The built auth service, started for real against the CI database
+      # and Redis, then exercised over HTTP.
+      - name: Auth service end-to-end tests
+        env:
+          POSTGRES_URL: postgres://ebuy:ebuy@localhost:5432/ebuy
+          REDIS_DATABASE_URL: redis://localhost:6379
+          ACCESS_TOKEN_SECRET: ci-only-access-token-secret-not-used-anywhere-else
+          SMTP_HOST: localhost
+          SMTP_PORT: "1025"
+          CORS_ORIGINS: http://localhost:3000
+        run: |
+          npm run db:migrate
+          node apps/auth-service/dist/main.js > auth-service.log 2>&1 &
+          npm run e2e
+      - name: Auth service log (on failure)
+        if: failure()
+        run: cat auth-service.log || true
+
+  # The production deployment files are valid (no images are built here).
+  deploy-files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose file
+        run: |
+          printf 'MAIN_DOMAIN=example.test\nACME_EMAIL=ops@example.test\nPOSTGRES_PASSWORD=x\n' > ci.env
+          cp ci.env .env.production
+          docker compose --env-file ci.env -f docker-compose.prod.yml config --quiet
+      - name: Caddyfile
+        run: >-
+          docker run --rm -e MAIN_DOMAIN=example.test -e ACME_EMAIL=ops@example.test
+          -v "$PWD/docker/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine
+          caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Shell scripts
+        run: shellcheck scripts/*.sh
