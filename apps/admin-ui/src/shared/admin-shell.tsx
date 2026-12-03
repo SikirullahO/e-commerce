@@ -16,6 +16,7 @@ import {
   Loader2,
   LogOut,
   LucideIcon,
+  Monitor,
   PackageSearch,
   ReceiptText,
   ScrollText,
@@ -62,6 +63,8 @@ const SECTIONS: { title?: string; items: NavItem[] }[] = [
       { href: "/dashboard/team", label: "Team & roles", icon: Users, permission: "manage_admins" },
       { href: "/dashboard/ai-monitoring", label: "AI monitoring", icon: Activity, permission: "view_audit_log" },
       { href: "/dashboard/audit-log", label: "Audit log", icon: ScrollText, permission: "view_audit_log" },
+      // Every admin: their own signed-in devices.
+      { href: "/dashboard/devices", label: "Signed-in devices", icon: Monitor },
     ],
   },
 ];

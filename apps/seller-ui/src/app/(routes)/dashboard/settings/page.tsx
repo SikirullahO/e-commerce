@@ -9,6 +9,7 @@ import axiosInstance from "apps/seller-ui/src/utils/axiosInstance";
 import AssistantMemoryPanel from "apps/seller-ui/src/shared/components/assistant/memory-panel";
 import CustomDomain from "apps/seller-ui/src/shared/modules/shop/custom-domain";
 import DeliveryRates from "apps/seller-ui/src/shared/modules/shop/delivery-rates";
+import SignedInDevices from "apps/seller-ui/src/shared/modules/shop/signed-in-devices";
 import {
   closeOwnShop,
   fetchOwnShop,
@@ -17,7 +18,7 @@ import {
   SHOP_QUERY_KEY,
 } from "apps/seller-ui/src/shared/modules/shop/shop-api";
 
-const TABS = ["General", "Delivery", "Custom domains", "Withdraw method"] as const;
+const TABS = ["General", "Delivery", "Custom domains", "Withdraw method", "Devices"] as const;
 // Element ids cannot contain spaces.
 const slug = (name: string) => name.toLowerCase().replace(/\s+/g, "-");
 type Tab = (typeof TABS)[number];
@@ -257,6 +258,8 @@ const SettingsPage = () => {
           <CustomDomain />
         ) : tab === "Delivery" ? (
           <DeliveryRates />
+        ) : tab === "Devices" ? (
+          <SignedInDevices />
         ) : shop.isError ? (
           <p role="alert" className="text-red-400">{errorMessage(shop.error, "Your shop could not be loaded.")}</p>
         ) : !shop.data ? (
