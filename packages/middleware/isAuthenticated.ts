@@ -1,5 +1,6 @@
 import { findSellerWithShopById, findUserById } from "@packages/db/repositories/accounts";
 import { findActiveAdminById } from "@packages/db/repositories/admins";
+import { isSessionActive } from "@packages/db/repositories/auth-sessions";
 import { isUuid } from "@packages/utils/ids";
 import { AuthError, ForbiddenError } from "@packages/error-handler";
 import { NextFunction, Request, Response } from "express";
@@ -15,6 +16,13 @@ export const ACCESS_TOKEN_COOKIE: Record<Role, string> = {
 interface AccessTokenPayload {
   id: string;
   role: Role;
+  /**
+   * The session the token was issued for; ended sessions are refused at
+   * once. Tokens from before sessions existed have none: they are refused,
+   * and the browser's automatic refresh exchanges its old cookie for a
+   * session (see the auth service), so nobody is signed out by the change.
+   */
+  sid: string;
 }
 
 const getBearerToken = (req: Request): string | undefined => {
@@ -29,9 +37,10 @@ const verifyAccessToken = (token: string): AccessTokenPayload | null => {
     if (
       typeof decoded === "object" &&
       isUuid(decoded.id) &&
+      isUuid(decoded.sid) &&
       (decoded.role === "user" || decoded.role === "seller" || decoded.role === "admin")
     ) {
-      return { id: decoded.id, role: decoded.role };
+      return { id: decoded.id, role: decoded.role, sid: decoded.sid };
     }
     return null;
   } catch {
@@ -61,22 +70,24 @@ export const authenticate =
         return next(new ForbiddenError(`Access denied. ${role} account required.`));
       }
 
-      if (role === "user") {
-        const user = await findUserById(payload.id);
-        if (!user) return next(new AuthError("Account not found."));
-        req.user = user;
-      } else if (role === "seller") {
-        const seller = await findSellerWithShopById(payload.id);
-        if (!seller) return next(new AuthError("Account not found."));
-        req.seller = seller;
-      } else {
+      // The session (signed out here or elsewhere, or the password changed)
+      // and the account are checked together.
+      const loadAccount = async () => {
+        if (role === "user") return Boolean((req.user = (await findUserById(payload.id)) ?? undefined));
+        if (role === "seller") return Boolean((req.seller = (await findSellerWithShopById(payload.id)) ?? undefined));
         // Deactivated admins lose access immediately.
-        const admin = await findActiveAdminById(payload.id);
-        if (!admin) return next(new AuthError("Account not found."));
-        req.admin = admin;
+        return Boolean((req.admin = (await findActiveAdminById(payload.id)) ?? undefined));
+      };
+      const [sessionActive, accountFound] = await Promise.all([isSessionActive(payload.sid, role, payload.id), loadAccount()]);
+      if (!sessionActive || !accountFound) {
+        req.user = req.seller = req.admin = undefined;
+        return next(
+          new AuthError(sessionActive ? "Account not found." : "Unauthorized! Your session has ended. Please sign in again."),
+        );
       }
 
       req.role = role;
+      req.sessionId = payload.sid;
       return next();
     } catch (error) {
       return next(error);

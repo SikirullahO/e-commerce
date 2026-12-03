@@ -17,6 +17,8 @@ declare global {
       seller?: AuthenticatedSeller;
       admin?: AuthenticatedAdmin;
       role?: Role;
+      /** The signed-in session (device) this request belongs to. */
+      sessionId?: string;
     }
   }
 }

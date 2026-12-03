@@ -26,7 +26,6 @@ import {
   updateUserPassword,
 } from "@packages/db/repositories/accounts";
 import { createShop as insertShop, ShopAlreadyExistsError } from "@packages/db/repositories/shops";
-import { isUuid } from "@packages/utils/ids";
 import {
   AuthError,
   ConflictError,
@@ -39,12 +38,24 @@ import {
   recordAdminLogin,
 } from "@packages/db/repositories/admins";
 import bcrypt from "bcryptjs";
+import { createHash } from "node:crypto";
+import redis from "@packages/libs/redis";
+import { isUuid } from "@packages/utils/ids";
+import { withTransaction } from "@packages/db";
 import jwt from "jsonwebtoken";
 import {
   AUTH_COOKIES,
   clearAuthCookies,
   setAuthCookies,
 } from "../utils/cookies/setCookie";
+import {
+  createSession,
+  parseRefreshToken,
+  refreshSessionToken,
+  revokeByRefreshToken,
+  revokeOtherSessions,
+} from "@packages/db/repositories/auth-sessions";
+import { deviceLabel } from "../utils/device";
 const BCRYPT_ROUNDS = 10;
 const INVALID_CREDENTIALS = "Invalid email or password!";
 // Compared against when no account matches, so a login for an unknown email
@@ -54,20 +65,23 @@ const TIMING_SAFE_DUMMY_HASH = bcrypt.hashSync("timing-safe-placeholder", BCRYPT
 const PASSWORD_RESET_OTP_SENT =
   "If an account exists for this email, an OTP has been sent.";
 
-const signTokens = (id: string, role: Role) => ({
-  accessToken: jwt.sign({ id, role }, process.env.ACCESS_TOKEN_SECRET as string, {
+/** A short-lived access token for one session (device). */
+const signAccessToken = (id: string, role: Role, sessionId: string) =>
+  jwt.sign({ id, role, sid: sessionId }, process.env.ACCESS_TOKEN_SECRET as string, {
     expiresIn: "15m",
-  }),
-  refreshToken: jwt.sign(
-    { id, role },
-    process.env.REFRESH_TOKEN_SECRET as string,
-    { expiresIn: "7d" },
-  ),
-});
+  });
 
-const startSession = (res: Response, id: string, role: Role) => {
+/**
+ * Signs the account in on this device: a new session, its access token and
+ * its rotating refresh token. A session this browser already had for the
+ * role is ended first.
+ */
+const startSession = async (req: Request, res: Response, id: string, role: Role) => {
+  const previous: unknown = req.cookies?.[AUTH_COOKIES[role].refresh];
+  if (isNonEmptyString(previous)) await revokeByRefreshToken(previous, role);
+  const { session, refreshToken } = await createSession(role, id, deviceLabel(req.get("user-agent")));
   clearAuthCookies(res, role);
-  setAuthCookies(res, role, signTokens(id, role));
+  setAuthCookies(res, role, { accessToken: signAccessToken(id, role, session.id), refreshToken });
 };
 
 // Register a new user
@@ -175,7 +189,7 @@ export const loginUser = async (
 ) => {
   try {
     const user = await authenticateWithPassword(req, "user");
-    startSession(res, user.id, "user");
+    await startSession(req, res, user.id, "user");
 
     res.status(200).json({
       success: true,
@@ -187,6 +201,37 @@ export const loginUser = async (
   }
 };
 
+const findAccount = (role: Role, id: string) =>
+  role === "user" ? findUserById(id) : role === "seller" ? findSellerWithShopById(id) : findActiveAdminById(id);
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** Old refresh cookies lived 7 days; remembering each exchange a day longer covers them all. */
+const LEGACY_REFRESH_TTL_SECONDS = 8 * 24 * 60 * 60;
+
+/**
+ * Refresh cookies from before sessions existed were JWTs signed with
+ * REFRESH_TOKEN_SECRET. Until they expire (7 days after issue), each one is
+ * exchanged once for a new session, so nobody is signed out by the change.
+ * Remove REFRESH_TOKEN_SECRET from the environment a week after deploying;
+ * that closes this path.
+ */
+const legacyAccountId = (token: string, role: Role): string | null => {
+  const secret = process.env.REFRESH_TOKEN_SECRET;
+  if (!secret || parseRefreshToken(token)) return null;
+  try {
+    const decoded = jwt.verify(token, secret);
+    return typeof decoded === "object" && isUuid(decoded.id) && decoded.role === role ? decoded.id : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Renews the access token from the refresh cookie, replacing the refresh
+ * token each time. A refresh token replaced more than 30 seconds ago and
+ * used again ends the session: the cookie has been copied.
+ */
 const refreshSession = (role: Role) =>
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -195,36 +240,44 @@ const refreshSession = (role: Role) =>
         throw new AuthError("Unauthorized! No refresh token.");
       }
 
-      let decoded: jwt.JwtPayload;
-      try {
-        const verified = jwt.verify(
-          token,
-          process.env.REFRESH_TOKEN_SECRET as string,
+      // A cookie from before sessions existed: exchanged once for a session.
+      const legacyId = legacyAccountId(token, role);
+      if (legacyId) {
+        const first = await redis.set(`legacy_refresh:${sha256(token)}`, "1", "EX", LEGACY_REFRESH_TTL_SECONDS, "NX");
+        if (first !== "OK" || !(await findAccount(role, legacyId))) {
+          clearAuthCookies(res, role);
+          throw new AuthError("Unauthorized! Your session has ended. Please sign in again.");
+        }
+        await startSession(req, res, legacyId, role);
+        return res.status(200).json({ success: true });
+      }
+
+      const result = await refreshSessionToken(token, role);
+      if (result.status === "invalid") {
+        clearAuthCookies(res, role);
+        throw new AuthError("Unauthorized! Your session has ended. Please sign in again.");
+      }
+      if (result.status === "reused") {
+        clearAuthCookies(res, role);
+        console.warn(
+          JSON.stringify({ event: "auth.refresh_token_reused", role, sessionId: result.session.id, at: new Date().toISOString() }),
         );
-        if (typeof verified !== "object") throw new Error("Malformed token");
-        decoded = verified;
-      } catch {
-        throw new AuthError("Unauthorized! Invalid or expired refresh token.");
+        throw new AuthError("Unauthorized! Your session has ended for your safety. Please sign in again.");
       }
 
-      if (!isUuid(decoded.id) || decoded.role !== role) {
-        throw new AuthError("Unauthorized! Invalid refresh token.");
-      }
-
-      const account =
-        role === "user"
-          ? await findUserById(decoded.id)
-          : role === "seller"
-            ? await findSellerWithShopById(decoded.id)
-            : await findActiveAdminById(decoded.id);
+      const accountId = result.session.accountId;
+      const account = await findAccount(role, accountId);
 
       if (!account) {
+        await revokeOtherSessions(role, accountId, null, "signed_out");
         clearAuthCookies(res, role);
         throw new AuthError("Unauthorized! Account not found.");
       }
 
-      const { accessToken } = signTokens(account.id, role);
-      setAuthCookies(res, role, { accessToken });
+      setAuthCookies(res, role, {
+        accessToken: signAccessToken(account.id, role, result.session.id),
+        refreshToken: result.refreshToken,
+      });
 
       return res.status(200).json({ success: true });
     } catch (error) {
@@ -236,16 +289,21 @@ const refreshSession = (role: Role) =>
 export const refreshUserToken = refreshSession("user");
 export const refreshSellerToken = refreshSession("seller");
 
-// logout
-export const logoutUser = (_req: Request, res: Response) => {
-  clearAuthCookies(res, "user");
-  res.status(200).json({ success: true, message: "Logged out successfully." });
+// logout: ends this device's session, then clears its cookies
+const signOut = (role: Role) => async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const token: unknown = req.cookies?.[AUTH_COOKIES[role].refresh];
+    if (isNonEmptyString(token)) await revokeByRefreshToken(token, role);
+    clearAuthCookies(res, role);
+    res.status(200).json({ success: true, message: "Logged out successfully." });
+  } catch (error) {
+    next(error);
+  }
 };
 
-export const logoutSeller = (_req: Request, res: Response) => {
-  clearAuthCookies(res, "seller");
-  res.status(200).json({ success: true, message: "Logged out successfully." });
-};
+export const logoutUser = signOut("user");
+
+export const logoutSeller = signOut("seller");
 
 // get logged in user
 export const getUser = (req: Request, res: Response) => {
@@ -311,10 +369,16 @@ const resetPassword =
       }
 
       const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
-      const updated =
-        role === "user"
-          ? await updateUserPassword(email, passwordHash)
-          : await updateSellerPassword(email, passwordHash);
+      // The new password and signing out everywhere happen together: whoever
+      // knew the old password loses access the moment it stops working.
+      const updated = await withTransaction(async (client) => {
+        const changed =
+          role === "user"
+            ? await updateUserPassword(email, passwordHash, client)
+            : await updateSellerPassword(email, passwordHash, client);
+        if (changed) await revokeOtherSessions(role, account.id, null, "password_changed", client);
+        return changed;
+      });
       if (!updated) throw new ValidationError("Account not found.");
 
       res
@@ -405,7 +469,7 @@ export const verifySeller = async (
       throw error;
     }
 
-    startSession(res, seller.id, "seller");
+    await startSession(req, res, seller.id, "seller");
 
     res.status(201).json({
       success: true,
@@ -479,7 +543,7 @@ export const loginSeller = async (
 ) => {
   try {
     const seller = await authenticateWithPassword(req, "seller");
-    startSession(res, seller.id, "seller");
+    await startSession(req, res, seller.id, "seller");
 
     res.status(200).json({
       success: true,
@@ -501,7 +565,7 @@ export const getSeller = (req: Request, res: Response) => {
 export const loginAdmin = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const admin = await authenticateWithPassword(req, "admin");
-    startSession(res, admin.id, "admin");
+    await startSession(req, res, admin.id, "admin");
     await recordAdminLogin(admin.id);
     res.status(200).json({
       success: true,
@@ -515,10 +579,7 @@ export const loginAdmin = async (req: Request, res: Response, next: NextFunction
 
 export const refreshAdminToken = refreshSession("admin");
 
-export const logoutAdmin = (_req: Request, res: Response) => {
-  clearAuthCookies(res, "admin");
-  res.status(200).json({ success: true, message: "Logged out successfully." });
-};
+export const logoutAdmin = signOut("admin");
 
 export const getAdmin = (req: Request, res: Response) => {
   res.status(200).json({ success: true, admin: req.admin });
