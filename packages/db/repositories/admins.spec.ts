@@ -1,4 +1,5 @@
 import { closePool, resetTables } from "../test/helpers";
+import { createSession, isSessionActive } from "./auth-sessions";
 import { query } from "../index";
 import {
   AdminChangeError,
@@ -125,8 +126,11 @@ describe("admin roles and permissions", () => {
     const manager = await admin(managersRole);
 
     // The manager deactivates the only super admin: allowed, they can still manage.
+    const bossSession = await createSession("admin", boss.id, "Chrome on Windows");
     await setAdminActive(manager, boss.id, false);
     expect(await findActiveAdminById(boss.id)).toBeNull();
+    // Signed out everywhere: reactivating later does not bring old sessions back.
+    expect(await isSessionActive(bossSession.session.id, "admin", boss.id)).toBe(false);
 
     // Admins cannot edit their own role, so the last safety net is reached by
     // an actor outside the role (for example a future automated job).

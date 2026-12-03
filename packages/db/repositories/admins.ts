@@ -1,5 +1,6 @@
 import { PoolClient } from "pg";
 import { query, queryOne, Queryable, withTransaction } from "../index";
+import { revokeOtherSessions } from "./auth-sessions";
 
 /**
  * Platform administrators, their roles and permissions, and the audit log of
@@ -328,6 +329,9 @@ export const setAdminActive = (actor: Actor, adminId: string, active: boolean) =
       if (!exists) throw new AdminChangeError("not_found");
       return;
     }
+    // A deactivated admin is signed out everywhere, so reactivating the
+    // account later does not bring back sessions (perhaps stolen ones).
+    if (!active) await revokeOtherSessions("admin", adminId, null, "account_disabled", client);
     await recordAuditEvent(client, actor, {
       action: active ? "admin.reactivated" : "admin.deactivated",
       targetType: "admin",

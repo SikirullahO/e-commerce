@@ -1,6 +1,7 @@
 import { query, queryOne, Queryable, withTransaction } from "../index";
 import type { SellerVerificationStatus } from "./accounts";
 import { Actor, recordAuditEvent } from "./admins";
+import { revokeOtherSessions } from "./auth-sessions";
 import type { PaymentProviderId } from "@packages/payments/provider";
 
 /**
@@ -273,6 +274,9 @@ export const setSellerSuspensionIn = async (
     const exists = await queryOne("SELECT 1 FROM sellers WHERE id = $1", [sellerId], client);
     return exists ? "unchanged" : "not_found";
   }
+  // A suspended seller is signed out everywhere; they can sign in again to
+  // read why, but sessions from before (perhaps stolen ones) are gone.
+  if (suspend) await revokeOtherSessions("seller", sellerId, null, "account_disabled", client);
   await recordAuditEvent(client, actor, {
     action: suspend ? "seller.suspended" : "seller.reinstated",
     targetType: "seller",

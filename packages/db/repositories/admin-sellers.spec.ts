@@ -1,4 +1,5 @@
 import { closePool, resetTables, verifySeller } from "../test/helpers";
+import { createSession, isSessionActive } from "./auth-sessions";
 import { query } from "../index";
 import { createSeller, findSellerWithShopById } from "./accounts";
 import { createShop } from "./shops";
@@ -152,8 +153,11 @@ describe("seller suspension", () => {
     await verifySeller(seller.id);
     expect(await countLiveProducts()).toBe(1);
 
+    const sellerSession = await createSession("seller", seller.id, "Chrome on Windows");
     expect(await setSellerSuspension(seller.id, actor, { suspend: "Counterfeit goods reported." })).toBe("done");
     expect(await countLiveProducts()).toBe(0);
+    // A suspended seller is signed out everywhere.
+    expect(await isSessionActive(sellerSession.session.id, "seller", seller.id)).toBe(false);
     expect(await findPublicShop(shop!.id)).toBeNull();
     expect(await setSellerSuspension(seller.id, actor, { suspend: "again" })).toBe("unchanged");
 
