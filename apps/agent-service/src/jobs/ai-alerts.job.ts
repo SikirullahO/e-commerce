@@ -1,4 +1,4 @@
-import cron from "node-cron";
+import { scheduleJob } from "@packages/db/scheduler";
 import { agentSecurityAlerts } from "@packages/db/repositories/ai-monitoring";
 import { agentConfig } from "../config";
 import { log } from "../log";
@@ -31,8 +31,5 @@ export const checkAiAlerts = async () => {
   for (const [key, value] of seen) if (value !== day) seen.delete(key);
 };
 
-cron.schedule("*/5 * * * *", () => {
-  checkAiAlerts().catch((error: unknown) => {
-    log.error("ai_alert_check_failed", { error: error instanceof Error ? error.message.slice(0, 200) : "unknown" });
-  });
-});
+// Every five minutes, run by one copy of the service.
+scheduleJob("agent.ai-alerts", "*/5 * * * *", checkAiAlerts, { minGapSeconds: 120 });

@@ -1,5 +1,5 @@
 import { expireUnpaidOrders } from "@packages/db/repositories/orders";
-import cron from "node-cron";
+import { scheduleJob } from "@packages/db/scheduler";
 
 const BATCH_SIZE = 100;
 
@@ -14,9 +14,5 @@ export const releaseExpiredReservations = async () => {
   if (total > 0) console.log(`${total} unpaid orders expired and their stock released.`);
 };
 
-// Every minute, so stock returns to sale shortly after a reservation lapses.
-cron.schedule("* * * * *", () => {
-  releaseExpiredReservations().catch((error: unknown) => {
-    console.error("Reservation expiry job failed:", error);
-  });
-});
+// Every minute, so stock returns to sale shortly after a reservation lapses; run by one copy of the service.
+scheduleJob("order.reservation-expiry", "* * * * *", releaseExpiredReservations, { minGapSeconds: 30 });

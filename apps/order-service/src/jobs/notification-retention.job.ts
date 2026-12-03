@@ -2,7 +2,7 @@ import {
   NOTIFICATION_RETENTION_DAYS,
   purgeOldNotifications,
 } from "@packages/db/repositories/notifications";
-import cron from "node-cron";
+import { scheduleJob } from "@packages/db/scheduler";
 
 const BATCH_SIZE = 1000;
 
@@ -19,9 +19,5 @@ export const removeOldNotifications = async () => {
   }
 };
 
-// Daily at 03:15 (server time), when the platform is quiet.
-cron.schedule("15 3 * * *", () => {
-  removeOldNotifications().catch((error: unknown) => {
-    console.error("Notification retention job failed:", error);
-  });
-});
+// Daily at 03:15 (server time), when the platform is quiet; run by one copy of the service.
+scheduleJob("order.notification-retention", "15 3 * * *", removeOldNotifications, { minGapSeconds: 12 * 3600 });

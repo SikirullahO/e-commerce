@@ -1,4 +1,4 @@
-import cron from "node-cron";
+import { scheduleJob } from "@packages/db/scheduler";
 import { deleteIdleAgentSessions } from "@packages/db/repositories/agents";
 import { deleteUnusedCustomerMemory } from "@packages/db/repositories/customer-memory";
 import { deleteUnusedSellerMemory } from "@packages/db/repositories/seller-memory";
@@ -14,9 +14,5 @@ export const removeIdleSessions = async () => {
   if (forgotten > 0) console.log(`${forgotten} remembered preferences unused for ${agentConfig.memoryRetentionDays} days removed.`);
 };
 
-// Daily at 03:30 (server time), when the platform is quiet.
-cron.schedule("30 3 * * *", () => {
-  removeIdleSessions().catch((error: unknown) => {
-    console.error("Agent session retention job failed:", error);
-  });
-});
+// Daily at 03:30 (server time), run by one copy of the service.
+scheduleJob("agent.session-retention", "30 3 * * *", removeIdleSessions, { minGapSeconds: 12 * 3600 });

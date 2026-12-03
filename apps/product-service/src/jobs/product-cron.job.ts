@@ -1,7 +1,7 @@
 import imagekit from "@packages/libs/imagekit";
 import { purgeExpiredProducts as deleteExpiredProducts } from "@packages/db/repositories/products";
 import { finalizeClosedShops } from "@packages/db/repositories/shops";
-import cron from "node-cron";
+import { scheduleJob } from "@packages/db/scheduler";
 
 const PURGE_BATCH_SIZE = 100;
 
@@ -46,12 +46,11 @@ const finalizeShops = async () => {
   if (marked > 0) console.log(`${marked} products of permanently closed shops marked for removal.`);
 };
 
-// Runs at the start of every hour.
-cron.schedule("0 * * * *", () => {
-  finalizeShops()
-    .catch((error: unknown) => console.error("Closed shop clean-up failed:", error))
-    .then(() => purgeExpiredProducts())
-    .catch((error: unknown) => {
-      console.error("Product purge job failed:", error);
-    });
-});
+/** Closed shops first, then the purge, which also removes what that just marked. */
+const hourlyCleanUp = async () => {
+  await finalizeShops().catch((error: unknown) => console.error("Closed shop clean-up failed:", error));
+  await purgeExpiredProducts();
+};
+
+// At the start of every hour, run by one copy of the service.
+scheduleJob("product.hourly-cleanup", "0 * * * *", hourlyCleanUp, { minGapSeconds: 1800 });

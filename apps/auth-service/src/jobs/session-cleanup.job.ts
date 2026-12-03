@@ -1,4 +1,4 @@
-import cron from "node-cron";
+import { scheduleJob } from "@packages/db/scheduler";
 import { removeOldSessions } from "@packages/db/repositories/auth-sessions";
 
 /**
@@ -11,7 +11,5 @@ export const cleanUpSessions = async () => {
   if (removed) console.log(`Old sign-in sessions removed: ${removed}.`);
 };
 
-// Daily at 03:40 (server time).
-cron.schedule("40 3 * * *", () => {
-  cleanUpSessions().catch((error: unknown) => console.error("Session clean-up failed:", error));
-});
+// Daily at 03:40 (server time), run by one copy of the service.
+scheduleJob("auth.session-cleanup", "40 3 * * *", cleanUpSessions, { minGapSeconds: 12 * 3600 });

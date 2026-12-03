@@ -1,4 +1,4 @@
-import cron from "node-cron";
+import { scheduleJob } from "@packages/db/scheduler";
 import { domainsToRecheck, recordDomainCheck, removeStaleDomains, ShopDomain } from "@packages/db/repositories/shop-domains";
 import { verifyShopDomain } from "@packages/utils/domains";
 import { TARGET } from "../controllers/shop-domain.controller";
@@ -50,7 +50,5 @@ export const recheckShopDomains = async () => {
   if (checked || removed) console.log(`Shop domains re-checked: ${checked}, no longer served: ${failing}, stale removed: ${removed}.`);
 };
 
-// Daily at 04:15 (server time).
-cron.schedule("15 4 * * *", () => {
-  recheckShopDomains().catch((error: unknown) => console.error("Shop domain re-check failed:", error));
-});
+// Daily at 04:15 (server time), run by one copy of the service.
+scheduleJob("product.domain-recheck", "15 4 * * *", recheckShopDomains, { minGapSeconds: 12 * 3600 });

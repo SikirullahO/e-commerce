@@ -1,4 +1,4 @@
-import cron from "node-cron";
+import { scheduleJob } from "@packages/db/scheduler";
 import { databaseAgentStore } from "@packages/agents/db-store";
 import { runWorkflow } from "@packages/agents/workflows/engine";
 import {
@@ -66,14 +66,8 @@ export const queueWeeklyReports = async () => {
   if (sellers.length) log.info("weekly_reports_queued", { count: sellers.length });
 };
 
-cron.schedule("* * * * *", () => {
-  runQueuedWorkflows().catch((error: unknown) => log.error("workflow_runner_failed", { error: error instanceof Error ? error.message.slice(0, 200) : "unknown" }));
-});
+// Every minute, run by one copy of the service.
+scheduleJob("agent.workflow-runner", "* * * * *", runQueuedWorkflows, { minGapSeconds: 30 });
 
-cron.schedule(
-  "0 7 * * 1",
-  () => {
-    queueWeeklyReports().catch((error: unknown) => log.error("weekly_reports_failed", { error: error instanceof Error ? error.message.slice(0, 200) : "unknown" }));
-  },
-  { timezone: "Africa/Lagos" },
-);
+// Mondays at 07:00 Lagos time.
+scheduleJob("agent.weekly-reports", "0 7 * * 1", queueWeeklyReports, { minGapSeconds: 3 * 24 * 3600, timezone: "Africa/Lagos" });
