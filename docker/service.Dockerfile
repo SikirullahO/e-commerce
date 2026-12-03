@@ -3,7 +3,8 @@
 #   docker build -f docker/service.Dockerfile --build-arg SERVICE=auth-service -t ebuy-auth .
 #   docker run --env-file .env -p 6001:6001 ebuy-auth
 #
-# SERVICE is one of: api-gateway, auth-service, product-service, kafka-service.
+# SERVICE is one of: api-gateway, auth-service, product-service, order-service,
+# agent-service, kafka-service.
 #
 # Database migrations can be run from any service image:
 #   docker run --env-file .env ebuy-auth node scripts/migrate.mjs
@@ -42,6 +43,8 @@ COPY --from=build /app/apps/${SERVICE}/dist apps/${SERVICE}/dist
 # Email templates are read at runtime (only the auth service has them).
 COPY --from=build /app/apps/${SERVICE}/src apps/${SERVICE}/src
 COPY --from=build /app/scripts/migrate.mjs scripts/migrate.mjs
+# Creates the first admin account (see docs/deployment.md).
+COPY --from=build /app/scripts/create-admin.mjs scripts/create-admin.mjs
 COPY --from=build /app/db db
 
 ENV SERVICE=${SERVICE}

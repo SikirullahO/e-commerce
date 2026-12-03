@@ -46,6 +46,7 @@ test-output
 .env
 .env.*
 !.env.example
+!.env.production.example
 
 # logs and build info
 *.log

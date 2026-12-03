@@ -9,6 +9,8 @@ const nextConfig = {
   // bundler and output tracing see files outside this app's folder.
   turbopack: { root: workspaceRoot },
   outputFileTracingRoot: workspaceRoot,
+  // A self-contained server for the production image (docker/ui.Dockerfile); `next dev` ignores it.
+  output: "standalone",
 };
 
 module.exports = nextConfig;
