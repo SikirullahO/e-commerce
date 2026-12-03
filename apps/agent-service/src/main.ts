@@ -1,5 +1,7 @@
 // Load .env before any module reads process.env at import time.
 import "dotenv/config";
+import "./config-check";
+import { healthHandler } from "@packages/libs/health";
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -12,6 +14,8 @@ import "./jobs/workflows.job";
 import agentRouter from "./routes/agent.routes";
 
 const app = express();
+// Database and Redis reachability, for Docker and uptime monitoring.
+app.get("/health", healthHandler("agent-service"));
 
 app.use(
   cors({

@@ -1,5 +1,7 @@
 // Load .env before any module reads process.env at import time.
 import "dotenv/config";
+import "./config-check";
+import { healthHandler } from "@packages/libs/health";
 import express from "express";
 import cors from "cors";
 import { errorMiddleware, notFoundHandler } from "@packages/error-handler/error-middleware";
@@ -11,6 +13,8 @@ import swaggerUi from "swagger-ui-express";
 const swaggerDocument = require("./swagger-output.json");
 
 const app = express();
+// Database and Redis reachability, for Docker and uptime monitoring.
+app.get("/health", healthHandler("auth-service"));
 
 app.use(
   cors({

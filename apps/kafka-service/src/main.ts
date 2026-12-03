@@ -1,5 +1,6 @@
 // Load .env before any module reads process.env at import time.
 import "dotenv/config";
+import "./config-check";
 import {
   getKafka,
   isKafkaConfigured,

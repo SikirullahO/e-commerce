@@ -1,13 +1,19 @@
 // Load .env before any module reads process.env at import time.
 import "dotenv/config";
+import "./config-check";
+import { healthHandler } from "@packages/libs/health";
 import express, { Response } from "express";
 import cors from "cors";
 import proxy from "express-http-proxy";
 import morgan from "morgan";
 import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 import cookieParser from "cookie-parser";
+import { BlockList, isIP } from "node:net";
+import { RedisRateLimitStore } from "./rate-limit-store";
 
 const app = express();
+// Database and Redis reachability, for Docker and uptime monitoring.
+app.get("/health", healthHandler("api-gateway"));
 
 const corsOrigins = (
   process.env.CORS_ORIGINS || "http://localhost:3000,http://localhost:3001,http://localhost:3002"
@@ -85,7 +91,27 @@ app.set("trust proxy", 1);
 
 // Rate limit per client IP. Client-supplied values (query strings, headers)
 // are never used as the key, so the limit cannot be bypassed by varying them.
+// Counts live in Redis, shared by every copy of the gateway. If Redis is
+// down, requests pass rather than the whole site failing (and it is logged).
+// The storefront's own server calls the gateway on the private network
+// (no X-Forwarded-For: it did not come through Caddy). Those calls carry
+// many visitors' page loads, so they are not limited as one client; every
+// outside request arrives through Caddy and is always counted.
+const privateNetwork = new BlockList();
+for (const [address, prefix] of [["10.0.0.0", 8], ["172.16.0.0", 12], ["192.168.0.0", 16], ["127.0.0.0", 8]] as const) {
+  privateNetwork.addSubnet(address, prefix, "ipv4");
+}
+privateNetwork.addAddress("::1", "ipv6");
+privateNetwork.addSubnet("fc00::", 7, "ipv6");
+const isInternalCaller = (req: express.Request) => {
+  if (req.headers["x-forwarded-for"] || !req.ip) return false;
+  const ip = req.ip.startsWith("::ffff:") ? req.ip.slice(7) : req.ip;
+  return privateNetwork.check(ip, isIP(ip) === 6 ? "ipv6" : "ipv4");
+};
+const onStoreError = { passOnStoreError: true, skip: isInternalCaller } as const;
 const limiter = rateLimit({
+  ...onStoreError,
+  store: new RedisRateLimitStore("rl:general:"),
   windowMs: 15 * 60 * 1000,
   limit: Number(process.env.RATE_LIMIT_MAX) || 300,
   message: {
@@ -105,6 +131,8 @@ const isPollingRead = (req: express.Request) =>
   req.method === "GET" &&
   (/^\/api\/(seller\/)?chat\//.test(req.path) || /^\/api\/(seller\/)?notifications\/unread-count$/.test(req.path));
 const pollLimiter = rateLimit({
+  ...onStoreError,
+  store: new RedisRateLimitStore("rl:poll:"),
   windowMs: 15 * 60 * 1000,
   limit: Number(process.env.RATE_LIMIT_POLL_MAX) || 2000,
   message: {
