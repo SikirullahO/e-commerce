@@ -81,6 +81,8 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
         - [ ] Load test against staging (the dev machine is not representative)
         Still to do in code:
         - [ ] Browser end-to-end checks committed to the repo and run in CI
+              (started 2026-12-04, apps/web-e2e: shopping assistant, signing in and out;
+              still to add: checkout, seller and admin pages)
         - [ ] Remove REFRESH_TOKEN_SECRET a week after sessions go live
 
 ## Known leftovers
