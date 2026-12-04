@@ -68,7 +68,8 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
               Ebuy's hosts and for verified shop domains (on-demand TLS)
         - [x] Settings checked at start-up; .env.production.example; Paystack live-key check
         - [x] /health in every service; one run per period for the 10 scheduled jobs
-        - [x] Rate limits shared through Redis
+        - [x] Rate limits shared through Redis (the gateway's; the assistants' message
+              limit and one-answer-at-a-time since 2026-12-04)
         - [x] Daily backups (checked) and safe restore; load-test script
         - [x] CI: lint (ESLint), typecheck, unit, database and auth end-to-end tests,
               build, deployment files; lockfile fixed (CI had been failing since step 8)

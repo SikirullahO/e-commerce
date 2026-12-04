@@ -99,7 +99,9 @@ and start the services again. Practise this on a spare server before you need it
   once per period across all copies of a service. Their last run and error:
   `SELECT name, last_started_at, last_finished_at, last_error FROM scheduled_job_runs;`
 - **The assistants:** the admin dashboard's AI monitoring page shows runs,
-  costs and security alerts.
+  costs and security alerts. Their message limits live in Redis: while Redis
+  is down they answer "not available right now" rather than run without
+  limits (`"event":"agent_limits_unavailable"` in the agent-service log).
 
 ## 6. Housekeeping
 
@@ -108,4 +110,5 @@ and start the services again. Practise this on a spare server before you need it
 - Rotating `ACCESS_TOKEN_SECRET` signs everyone out once; do it if it may have
   leaked.
 - Running a second copy of a service (`--scale order-service=2`) is safe: jobs
-  run once, and rate limits are shared through Redis.
+  run once, and rate limits (the gateway's and the assistants') are shared
+  through Redis.
