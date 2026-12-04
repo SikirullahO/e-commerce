@@ -56,8 +56,9 @@ Never commit `.env` files; only the `.env.example` templates are tracked.
 | `npm run build` | Build all services (esbuild, `apps/<service>/dist`) and apps (`next build`) |
 | `npm run typecheck` | Type-check every workspace, including tests |
 | `npm test` | Unit tests for the services |
-| `npm run test:db` | Data layer integration tests (recreates a disposable `ebuy_test` database) |
+| `npm run test:db` | Data layer and Redis integration tests (recreates a disposable `ebuy_test` database) |
 | `npm run e2e` | Auth service smoke tests (start the auth service first) |
+| `npm run e2e:web` | Browser tests (Playwright) against the built stack, with its own `ebuy_e2e` database and a fake AI model. Run `npm run build` first, stop `npm run dev` (same ports); once: `npx playwright install chromium` |
 | `npm run db:migrate` | Apply pending SQL migrations from `db/migrations` |
 | `npm run db:status` | List applied and pending migrations |
 | `npm run start -w apps/<name>` | Run a built service or app |
@@ -89,6 +90,8 @@ docker run --env-file .env ebuy-auth node scripts/migrate.mjs
 ## Continuous integration
 
 GitHub Actions (`.github/workflows/ci.yml`) installs dependencies,
-type-checks, runs the unit tests and the data layer tests against a
-PostgreSQL service, and builds everything on pushes to `main` and
-`refactor/**` branches and on pull requests.
+type-checks, lints, runs the unit tests and the data layer tests against
+PostgreSQL and Redis, builds everything, then runs the browser tests and the
+auth service end-to-end tests against the built services, on pushes to `main`
+and `refactor/**` branches and on pull requests. A failed browser test uploads
+its report (screenshots and traces) as an artifact.

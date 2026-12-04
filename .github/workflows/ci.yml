@@ -79,6 +79,26 @@ jobs:
       - name: Build
         run: npm run build
 
+      # The built gateway, services and storefront in a real browser, with
+      # their own database and a fake model instead of OpenAI. Runs before
+      # the auth tests, which leave an auth service on the same port.
+      - name: Browser tests
+        env:
+          E2E_POSTGRES_URL: postgres://ebuy:ebuy@localhost:5432/ebuy_e2e
+          E2E_REDIS_URL: redis://localhost:6379/14
+        run: |
+          npx playwright install --with-deps chromium
+          npm run e2e:web
+      - name: Browser test report (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-report
+          path: |
+            apps/web-e2e/playwright-report
+            apps/web-e2e/test-results
+          retention-days: 7
+
       # The built auth service, started for real against the CI database
       # and Redis, then exercised over HTTP.
       - name: Auth service end-to-end tests

@@ -1,0 +1,66 @@
+import { defineConfig, devices } from "@playwright/test";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { E2E, FAKE_MODEL_PORT } from "./setup/env.mjs";
+
+/**
+ * Browser tests against the real, built stack: gateway, services and the
+ * storefront, with their own database (prepared by setup/prepare.mjs) and a
+ * fake model instead of OpenAI. Run with `npm run e2e:web` after `npm run build`,
+ * with the dev servers stopped (the stack uses the same ports).
+ */
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const env = { ...(process.env as Record<string, string>), ...E2E };
+
+const service = (name: string, port: number, healthPath = "/health") => ({
+  name,
+  command: `node apps/${name}/dist/main.js`,
+  cwd: repoRoot,
+  url: `http://localhost:${port}${healthPath}`,
+  // Each on its own port, whatever PORT the shell has set.
+  env: { ...env, PORT: String(port), AGENT_PORT: String(port) },
+  reuseExistingServer: false,
+  timeout: 60_000,
+  stdout: "ignore" as const,
+  stderr: "pipe" as const,
+});
+
+export default defineConfig({
+  testDir: "./tests",
+  // One stack and one database: tests run one after another.
+  workers: 1,
+  fullyParallel: false,
+  forbidOnly: Boolean(process.env.CI),
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
+  use: {
+    baseURL: "http://localhost:3000",
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+  },
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  webServer: [
+    {
+      name: "fake-model",
+      command: "node setup/fake-model.mjs",
+      url: `http://localhost:${FAKE_MODEL_PORT}/health`,
+      reuseExistingServer: false,
+    },
+    service("auth-service", 6001),
+    service("product-service", 6002),
+    service("order-service", 6003),
+    service("agent-service", 6004),
+    service("api-gateway", 8081, "/gateway-health"),
+    {
+      name: "user-ui",
+      command: "node setup/start-storefront.mjs",
+      url: "http://localhost:3000",
+      env,
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
+  ],
+});
