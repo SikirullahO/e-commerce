@@ -26,7 +26,7 @@ import { clearSellerMemory, deleteSellerMemory, listSellerMemory } from "@packag
 import { isUuid } from "@packages/utils/ids";
 import { admin, agentConfig, approvals, customer, model, registry, seller } from "../config";
 import { log } from "../log";
-import { createRateLimiter } from "../rate-limit";
+import { AnswerInProgressError, createChatLimits, LimitsUnavailableError, MessageLimitError } from "../rate-limit";
 
 /**
  * The customer's shopping assistant and the seller's business assistant.
@@ -48,12 +48,11 @@ const wrap =
 const MAX_MESSAGE = 1_000;
 const SHOWN_MESSAGES = 50;
 
-const limiter = createRateLimiter({
+const chatLimits = createChatLimits({
   max: agentConfig.chatMessagesPerWindow,
   windowMs: agentConfig.chatWindowMinutes * 60_000,
+  onHoldError: (error) => log.warn("agent_limits_hold_error", { error: error instanceof Error ? error.message : "unknown" }),
 });
-/** One answer at a time per person (a double send would race on the same conversation). */
-const answering = new Set<string>();
 
 /** What differs between the customer and seller assistants. */
 interface Persona {
@@ -128,6 +127,46 @@ const pendingApprovals = async (me: AgentActorRef) =>
     .filter((request) => request.expiresAt.getTime() > Date.now())
     .map((request) => ({ id: request.id, summary: request.summary, changes: request.changes, approver: request.approver, expiresAt: request.expiresAt }));
 
+/** Runs the agent for one message and returns the response body (the limits are already taken). */
+const answer = async (
+  persona: Persona,
+  req: Request,
+  me: AgentActorRef,
+  message: string,
+  requested: string | null | undefined,
+) => {
+  if (!model) throw new ServiceUnavailableError(persona.unavailable);
+  try {
+    // A conversation that is gone (deleted elsewhere, or by retention) is
+    // replaced by a new one; someone else's is never used.
+    const sessionId = requested && (await ownsAgentSession(requested, me)) ? requested : await createAgentSession(me);
+    const result = await runAgent(
+      { agent: persona.agent, actor: persona.actor(req), sessionId, message, context: await persona.context(req) },
+      { model, registry, store: databaseAgentStore, limits: agentConfig.limits, approvals },
+    );
+    // One structured line per run: ids, outcome and usage, never what was written.
+    log[result.status === "completed" ? "info" : "warn"]("agent_run", {
+      taskId: result.taskId,
+      agent: persona.agent.name,
+      actorType: me.type,
+      status: result.status,
+      steps: result.usage.steps,
+      tools: result.toolCalls.map((call) => `${call.name}:${call.decision}`),
+      approvals: result.approvals.length,
+      inputTokens: result.usage.inputTokens,
+      outputTokens: result.usage.outputTokens,
+      costMicroUsd: result.usage.costMicroUsd,
+      durationMs: result.usage.durationMs,
+    });
+    return { success: true, sessionId, reply: result.reply, status: result.status, approvals: result.approvals };
+  } catch (error) {
+    // Deleted in the moment between the check and the run.
+    if (error instanceof SessionNotFoundError) throw new ConflictError("That conversation was just deleted. Please send again.");
+    log.error("agent_run_error", { agent: persona.agent.name, actorType: me.type, error: error instanceof Error ? error.name : "unknown" });
+    throw error;
+  }
+};
+
 const handlers = (persona: Persona) => ({
   /** POST /{role}/assistant/messages { message, sessionId? }: one question, one answer. */
   postMessage: wrap(async (req, res) => {
@@ -138,46 +177,24 @@ const handlers = (persona: Persona) => ({
     const requested = req.body?.sessionId;
     if (requested !== undefined && requested !== null && !isUuid(requested)) throw new NotFoundError("Conversation not found.");
 
-    const key = `${me.type}:${me.id}`;
-    if (answering.has(key)) throw new ConflictError("Please wait for the answer to your last message.");
-    const allowed = limiter.take(key);
-    if (!allowed.allowed) {
-      res.setHeader("Retry-After", String(allowed.retryAfterSeconds));
-      throw new RateLimitError("You are sending messages too quickly. Please wait a little.");
-    }
-
-    answering.add(key);
+    let body;
     try {
-      // A conversation that is gone (deleted elsewhere, or by retention) is
-      // replaced by a new one; someone else's is never used.
-      const sessionId = requested && (await ownsAgentSession(requested, me)) ? requested : await createAgentSession(me);
-      const result = await runAgent(
-        { agent: persona.agent, actor: persona.actor(req), sessionId, message, context: await persona.context(req) },
-        { model, registry, store: databaseAgentStore, limits: agentConfig.limits, approvals },
-      );
-      // One structured line per run: ids, outcome and usage, never what was written.
-      log[result.status === "completed" ? "info" : "warn"]("agent_run", {
-        taskId: result.taskId,
-        agent: persona.agent.name,
-        actorType: me.type,
-        status: result.status,
-        steps: result.usage.steps,
-        tools: result.toolCalls.map((call) => `${call.name}:${call.decision}`),
-        approvals: result.approvals.length,
-        inputTokens: result.usage.inputTokens,
-        outputTokens: result.usage.outputTokens,
-        costMicroUsd: result.usage.costMicroUsd,
-        durationMs: result.usage.durationMs,
-      });
-      res.status(200).json({ success: true, sessionId, reply: result.reply, status: result.status, approvals: result.approvals });
+      body = await chatLimits.run(`${me.type}:${me.id}`, () => answer(persona, req, me, message, requested));
     } catch (error) {
-      // Deleted in the moment between the check and the run.
-      if (error instanceof SessionNotFoundError) throw new ConflictError("That conversation was just deleted. Please send again.");
-      log.error("agent_run_error", { agent: persona.agent.name, actorType: me.type, error: error instanceof Error ? error.name : "unknown" });
+      if (error instanceof AnswerInProgressError) throw new ConflictError("Please wait for the answer to your last message.");
+      if (error instanceof MessageLimitError) {
+        res.setHeader("Retry-After", String(error.retryAfterSeconds));
+        throw new RateLimitError("You are sending messages too quickly. Please wait a little.");
+      }
+      if (error instanceof LimitsUnavailableError) {
+        // Without the limits every message would be unlimited, and each one costs money.
+        log.error("agent_limits_unavailable", { agent: persona.agent.name, error: error.message });
+        throw new ServiceUnavailableError(persona.unavailable);
+      }
       throw error;
-    } finally {
-      answering.delete(key);
     }
+    // Sent after the hold is released, so the next message is never refused as "still answering".
+    res.status(200).json(body);
   }),
 
   /** GET /{role}/assistant: whether it is on, the latest conversation and pending confirmations. */
