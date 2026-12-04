@@ -119,22 +119,25 @@ const Profile = () => {
   const requested = searchParams.get("tab");
   const tab: TabKey = TABS.some((t) => t.key === requested) ? (requested as TabKey) : "profile";
 
+  const signOut = useMutation({
+    mutationFn: logout,
+    onSuccess: () => {
+      // Reset, not clear: the header stays on screen and must stop showing the account.
+      void queryClient.resetQueries();
+      router.replace("/");
+    },
+  });
+  const signingOut = signOut.isPending || signOut.isSuccess;
+
+  // Not signed in: to the sign-in page. Not while signing out, which goes home instead.
   useEffect(() => {
-    if (!userLoading && !userError && !user) router.replace("/login");
-  }, [user, userLoading, userError, router]);
+    if (!signingOut && !userLoading && !userError && !user) router.replace("/login");
+  }, [signingOut, user, userLoading, userError, router]);
 
   const counts = useQuery({
     queryKey: ["order-counts"],
     queryFn: fetchOrderCounts,
     enabled: Boolean(user),
-  });
-
-  const signOut = useMutation({
-    mutationFn: logout,
-    onSuccess: () => {
-      queryClient.clear();
-      router.replace("/");
-    },
   });
 
   if (!hydrated || userLoading || !user) {
