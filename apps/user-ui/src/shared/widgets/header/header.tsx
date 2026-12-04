@@ -154,7 +154,7 @@ const Header = () => {
                 </span>
               </div>
             </Link>
-            <Link href={"/cart"} className="relative" aria-label="Cart">
+            <Link href={"/cart"} className="relative" aria-label={`Cart, ${itemCount} ${itemCount === 1 ? "item" : "items"}`}>
               <CartIcon />
               <div className="w-6 h-6 border-2 border-white bg-red-500 absolute rounded-full flex items-center justify-center top-[-10px] right-[-10px]">
                 <span className="text-white font-medium text-sm">
