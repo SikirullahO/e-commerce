@@ -166,6 +166,9 @@ const proxyTo = (serviceName: string, target: string) =>
       return options;
     },
     proxyErrorHandler: (error: NodeJS.ErrnoException, res: Response) => {
+      // The visitor left (closed the page or navigated away) mid-request:
+      // nothing failed here, and nobody is waiting for an answer.
+      if (res.req.destroyed) return;
       console.error(
         `Proxy to ${serviceName} failed:`,
         error.code ?? error.message,
