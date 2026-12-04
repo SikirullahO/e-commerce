@@ -1,9 +1,16 @@
+import { DEFAULT_OPENAI_BASE_URL, openAiBaseUrl } from "./config";
 import { createOpenAiModel, openAiRequestBody } from "./openai";
 import { s } from "./schema";
 import { ToolRegistry } from "./registry";
 import { ModelError } from "./types";
 
-const SETTINGS = { apiKey: "sk-test-not-real", model: "gpt-4o-mini", inputUsdPerMillion: 0.15, outputUsdPerMillion: 0.6 };
+const SETTINGS = {
+  apiKey: "sk-test-not-real",
+  model: "gpt-4o-mini",
+  baseUrl: "https://api.openai.com/v1",
+  inputUsdPerMillion: 0.15,
+  outputUsdPerMillion: 0.6,
+};
 const request = {
   system: "Be helpful.",
   messages: [
@@ -53,6 +60,24 @@ describe("OpenAI adapter", () => {
     expect(await attempt(503)).toMatchObject({ retryable: true });
     expect(await attempt(401)).toMatchObject({ retryable: false });
     expect(await attempt(400)).toMatchObject({ retryable: false });
+  });
+
+  it("calls a compatible API at another address when one is set", async () => {
+    const fetchMock = reply(200, { choices: [{ message: { content: "Hi" } }] });
+    const model = createOpenAiModel({ ...SETTINGS, baseUrl: "http://localhost:4010/v1" }, fetchMock as unknown as typeof fetch);
+    await model.complete({ ...request, signal: new AbortController().signal });
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe("http://localhost:4010/v1/chat/completions");
+  });
+
+  it("reads OPENAI_BASE_URL: OpenAI's own when unset, no trailing slash, http(s) only", () => {
+    expect(openAiBaseUrl(undefined)).toBe(DEFAULT_OPENAI_BASE_URL);
+    expect(openAiBaseUrl("  ")).toBe(DEFAULT_OPENAI_BASE_URL);
+    expect(openAiBaseUrl("https://proxy.example/v1/")).toBe("https://proxy.example/v1");
+    expect(() => openAiBaseUrl("ftp://proxy.example/v1")).toThrow(/OPENAI_BASE_URL/);
+    expect(() => openAiBaseUrl("not a url")).toThrow(/OPENAI_BASE_URL/);
+    expect(() => openAiBaseUrl("https://proxy.example/openai?api-version=2024-06-01")).toThrow(/without \?query/);
+    expect(() => openAiBaseUrl("https://user:secret@proxy.example/v1")).toThrow(/credentials/);
+    expect(openAiBaseUrl("HTTPS://Proxy.Example/v1")).toBe("https://proxy.example/v1");
   });
 
   it("needs a key", () => {

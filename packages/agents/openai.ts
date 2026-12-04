@@ -8,7 +8,6 @@ import { ChatMessage, ModelClient, ModelError, ModelRequest, ModelResponse } fro
  * schemas. The API key never leaves this module.
  */
 
-const ENDPOINT = "https://api.openai.com/v1/chat/completions";
 
 type OpenAiMessage =
   | { role: "system" | "user"; content: string }
@@ -59,6 +58,7 @@ export const openAiRequestBody = (model: string, request: Omit<ModelRequest, "si
 export const createOpenAiModel = (settings: OpenAiSettings, fetchImpl: typeof fetch = fetch): ModelClient => {
   if (!settings.apiKey) throw new Error("OPENAI_API_KEY is not set");
   const apiKey = settings.apiKey;
+  const endpoint = `${settings.baseUrl}/chat/completions`;
   return {
     model: settings.model,
     inputUsdPerMillion: settings.inputUsdPerMillion,
@@ -67,7 +67,7 @@ export const createOpenAiModel = (settings: OpenAiSettings, fetchImpl: typeof fe
     async complete(request): Promise<ModelResponse> {
       let response: Response;
       try {
-        response = await fetchImpl(ENDPOINT, {
+        response = await fetchImpl(endpoint, {
           method: "POST",
           headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
           body: JSON.stringify(openAiRequestBody(settings.model, request)),

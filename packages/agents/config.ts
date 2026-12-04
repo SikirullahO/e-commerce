@@ -72,14 +72,37 @@ const readLimits = (): AgentLimits => ({
 export interface OpenAiSettings {
   apiKey: string | null;
   model: string;
+  /** Where the Chat Completions API is (OpenAI itself unless a compatible proxy is set). */
+  baseUrl: string;
   inputUsdPerMillion: number;
   outputUsdPerMillion: number;
 }
+
+export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
+
+/** OPENAI_BASE_URL as an http(s) address without a trailing slash; OpenAI's own when unset. */
+export const openAiBaseUrl = (raw: string | undefined): string => {
+  const value = raw?.trim();
+  if (!value) return DEFAULT_OPENAI_BASE_URL;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("OPENAI_BASE_URL must be an http(s) address");
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("OPENAI_BASE_URL must be an http(s) address");
+  // "/chat/completions" is added to the path: a query, fragment or credentials would end up in the wrong place.
+  if (url.search || url.hash || url.username || url.password) {
+    throw new Error("OPENAI_BASE_URL must be a plain address, without ?query, #fragment or credentials");
+  }
+  return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+};
 
 /** OpenAI settings; the key stays null (agents off) until OPENAI_API_KEY is set. */
 export const loadOpenAiSettings = (): OpenAiSettings => ({
   apiKey: process.env.OPENAI_API_KEY?.trim() || null,
   model: process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini",
+  baseUrl: openAiBaseUrl(process.env.OPENAI_BASE_URL),
   inputUsdPerMillion: numberSetting("OPENAI_INPUT_USD_PER_1M", 0.15, 0, 1_000),
   outputUsdPerMillion: numberSetting("OPENAI_OUTPUT_USD_PER_1M", 0.6, 0, 1_000),
 });

@@ -18,6 +18,15 @@ export interface ConfigReport {
 
 const PLACEHOLDER = /^(changeme|change-me|secret|password|test|dev|example|xxx+|todo)$/i;
 const set = (env: Env, name: string) => (env[name] ?? "").trim() !== "";
+
+/** An https:// address (any letter case, as URLs allow). */
+const isHttps = (value: string | undefined) => {
+  try {
+    return new URL((value ?? "").trim()).protocol === "https:";
+  } catch {
+    return false;
+  }
+};
 const httpsList = (value: string | undefined) =>
   (value ?? "")
     .split(",")
@@ -76,6 +85,10 @@ export const checkProductionConfig = (service: ServiceName, env: Env): ConfigRep
       break;
     case "agent-service":
       if (!set(env, "OPENAI_API_KEY")) warnings.push("OPENAI_API_KEY is not set: the assistants and AI workflows are switched off.");
+      // The API key is sent there: never over plain HTTP.
+      if (set(env, "OPENAI_BASE_URL") && !isHttps(env.OPENAI_BASE_URL)) {
+        errors.push("OPENAI_BASE_URL must be an https:// address.");
+      }
       break;
     case "kafka-service":
       need("KAFKA_BROKERS", "the event stream");

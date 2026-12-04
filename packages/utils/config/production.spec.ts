@@ -42,6 +42,15 @@ describe("production settings", () => {
     expect(checkProductionConfig("product-service", base).errors.join(" ")).toMatch(/IMAGEKIT_PRIVATE_KEY/);
     expect(checkProductionConfig("api-gateway", base).errors.join(" ")).toMatch(/AUTH_SERVICE_URL/);
     expect(checkProductionConfig("agent-service", base)).toEqual({ errors: [], warnings: [expect.stringMatching(/OPENAI_API_KEY/)] });
+    // The API key is sent to OPENAI_BASE_URL: never over plain HTTP.
+    expect(checkProductionConfig("agent-service", { ...base, OPENAI_API_KEY: "sk-x", OPENAI_BASE_URL: "http://proxy.internal/v1" }).errors).toEqual([
+      expect.stringMatching(/OPENAI_BASE_URL/),
+    ]);
+    expect(checkProductionConfig("agent-service", { ...base, OPENAI_API_KEY: "sk-x", OPENAI_BASE_URL: "https://proxy.example/v1" }).errors).toEqual([]);
+    expect(checkProductionConfig("agent-service", { ...base, OPENAI_API_KEY: "sk-x", OPENAI_BASE_URL: "HTTPS://proxy.example/v1" }).errors).toEqual([]);
+    expect(checkProductionConfig("agent-service", { ...base, OPENAI_API_KEY: "sk-x", OPENAI_BASE_URL: "not a url" }).errors).toEqual([
+      expect.stringMatching(/OPENAI_BASE_URL/),
+    ]);
     expect(checkProductionConfig("kafka-service", { NODE_ENV: "production", POSTGRES_URL: base.POSTGRES_URL, REDIS_DATABASE_URL: base.REDIS_DATABASE_URL }).errors).toEqual([
       expect.stringMatching(/KAFKA_BROKERS/),
     ]);
