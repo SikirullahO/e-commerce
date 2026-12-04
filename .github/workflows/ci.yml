@@ -50,6 +50,7 @@ jobs:
       NEXT_PUBLIC_SERVER_URI: http://localhost:8081
       NEXT_PUBLIC_USER_UI_LINK: http://localhost:3000
       POSTGRES_TEST_URL: postgres://ebuy:ebuy@localhost:5432/ebuy_test
+      REDIS_TEST_URL: redis://localhost:6379/15
     steps:
       - uses: actions/checkout@v4
 
