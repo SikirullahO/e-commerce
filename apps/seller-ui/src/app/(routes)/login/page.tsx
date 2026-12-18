@@ -79,9 +79,13 @@ const Login = () => {
             <div className="flex-1 border-t border-gray-300" />
           </div>
           <form onSubmit={handleSubmit(onSubmit)}>
-            <label className="block text-gray-700 mb-1">Email</label>
+            <label htmlFor="login-email" className="block text-gray-700 mb-1">
+              Email
+            </label>
             <input
+              id="login-email"
               type="email"
+              autoComplete="email"
               placeholder="you@example.com"
               className="w-full p-2 border border-gray-300 outline-0 !rounded mb-1"
               {...register("email", {
@@ -98,10 +102,14 @@ const Login = () => {
               </p>
             )}
 
-            <label className="block text-gray-700 mb-1">Password</label>
+            <label htmlFor="login-password" className="block text-gray-700 mb-1">
+              Password
+            </label>
             <div className="relative">
               <input
+                id="login-password"
                 type={passwordVisible ? "text" : "password"}
+                autoComplete="current-password"
                 placeholder="Min. 6 characters"
                 className="w-full p-2 border border-gray-300 outline-0 !rounded mb-1"
                 {...register("password", {
@@ -115,6 +123,7 @@ const Login = () => {
               <button
                 type="button"
                 onClick={() => setPasswordVisible(!passwordVisible)}
+                aria-label={passwordVisible ? "Hide password" : "Show password"}
                 className="absolute inset-y-0 right-3 flex items-center text-gray-400"
               >
                 {passwordVisible ? <Eye /> : <EyeOff />}
@@ -145,7 +154,7 @@ const Login = () => {
               disabled={loginMutation.isPending}
               className="w-full text-lg cursor-pointer bg-black text-white py-2 rounded-lg"
             >
-              {loginMutation?.isPending ? "Loggin in ..." : "Login"}
+              {loginMutation?.isPending ? "Logging in…" : "Login"}
             </button>
 
             {serverError && (
