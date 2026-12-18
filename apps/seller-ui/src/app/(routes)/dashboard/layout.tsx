@@ -17,7 +17,8 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
         <main className="min-w-0 flex-1">
           <ClosedShopBanner />
           <AccountStatusBanner />
-          <div className="overflow-auto">{children}</div>
+          {/* Room below each page for the floating assistant button, so it never covers a page's last buttons. */}
+          <div className="overflow-auto pb-24">{children}</div>
         </main>
         <SellerAssistant />
       </div>
