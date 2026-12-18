@@ -80,9 +80,10 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
         - [ ] Uptime monitor, off-site copy of backups, a practice restore
         - [ ] Load test against staging (the dev machine is not representative)
         Still to do in code:
-        - [ ] Browser end-to-end checks committed to the repo and run in CI
-              (started 2026-12-04, apps/web-e2e: shopping assistant, signing in and out;
-              still to add: checkout, seller and admin pages)
+        - [x] Browser end-to-end checks committed to the repo and run in CI
+              (2026-12-17, apps/web-e2e, 12 tests: shopping assistant, signing in and
+              out, checkout through a fake Paystack, seller orders, admin orders and
+              sellers); the production check now also requires PLATFORM_COMMISSION_BPS
         - [ ] Remove REFRESH_TOKEN_SECRET a week after sessions go live
 
 ## Known leftovers
