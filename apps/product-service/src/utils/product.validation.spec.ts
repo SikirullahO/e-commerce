@@ -51,6 +51,17 @@ describe("parseProductInput", () => {
     expect(result.salePriceMinor).toBe(110);
   });
 
+  it("sells at the regular price when there is no sale price", () => {
+    for (const sale_price of [undefined, null, ""]) {
+      expect(parseProductInput(validProduct({ regular_price: "50", sale_price })).salePriceMinor).toBe(5000);
+    }
+  });
+
+  it("refuses a stock beyond what is ever real", () => {
+    expect(parseProductInput(validProduct({ stock: "1000000" })).stock).toBe(1_000_000);
+    expect(() => parseProductInput(validProduct({ stock: "3000000000" }))).toThrow(/Stock must be a whole number from 0 to 1,000,000/);
+  });
+
   it("accepts a stock of zero", () => {
     expect(parseProductInput(validProduct({ stock: "0" })).stock).toBe(0);
   });

@@ -14,6 +14,8 @@ import {
 import { sanitizeRichText } from "@packages/utils/sanitize";
 
 export const MAX_PRODUCT_IMAGES = 8;
+/** Far above any real stock, and inside the database's integer column. */
+export const MAX_PRODUCT_STOCK = 1_000_000;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_PAGE_SIZE = 50;
 
@@ -254,13 +256,15 @@ export const parseProductInput = (body: Record<string, unknown>): ProductInput =
   }
 
   const stock = toNumber(body.stock);
-  if (!Number.isInteger(stock) || stock < 0) {
-    throw new ValidationError("Stock must be a whole number of 0 or more.");
+  if (!Number.isInteger(stock) || stock < 0 || stock > MAX_PRODUCT_STOCK) {
+    throw new ValidationError(`Stock must be a whole number from 0 to ${MAX_PRODUCT_STOCK.toLocaleString("en-NG")}.`);
   }
 
   const currency = parseCurrency(body.currency);
   const regularPriceMinor = parseAmount(body.regular_price, currency, "Regular price");
-  const salePriceMinor = parseAmount(body.sale_price, currency, "Sale price");
+  // No sale price: the product sells at its regular price.
+  const noSalePrice = body.sale_price === undefined || body.sale_price === null || body.sale_price === "";
+  const salePriceMinor = noSalePrice ? regularPriceMinor : parseAmount(body.sale_price, currency, "Sale price");
   if (salePriceMinor > regularPriceMinor) {
     throw new ValidationError("Sale price cannot be higher than the regular price.");
   }
