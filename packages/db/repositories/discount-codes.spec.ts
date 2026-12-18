@@ -3,6 +3,7 @@ import { createSeller } from "./accounts";
 import {
   createDiscountCode,
   deleteSellerDiscountCode,
+  DiscountCodeLimitError,
   DiscountCodeTakenError,
   filterSellerDiscountCodeIds,
   listDiscountCodesForSeller,
@@ -51,6 +52,22 @@ describe("discount codes", () => {
     await expect(createDiscountCode({ ...input, sellerId: b.id })).rejects.toBeInstanceOf(
       DiscountCodeTakenError,
     );
+  });
+
+  it("keeps each seller to 8 codes, even when requests arrive together", async () => {
+    const { id: sellerId } = await seller("limit@example.com");
+    const { id: otherId } = await seller("other@example.com");
+    const code = (owner: string, n: number) =>
+      createDiscountCode({ sellerId: owner, publicName: "P", code: `CODE${owner.slice(0, 4).toUpperCase()}${n}`, discountType: "percentage", percentOff: 5 });
+
+    const results = await Promise.allSettled(Array.from({ length: 10 }, (_, n) => code(sellerId, n)));
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(8);
+    expect(results.filter((r) => r.status === "rejected").map((r) => (r as PromiseRejectedResult).reason)).toEqual([
+      expect.any(DiscountCodeLimitError),
+      expect.any(DiscountCodeLimitError),
+    ]);
+    // Another seller's codes are counted separately.
+    await expect(code(otherId, 0)).resolves.toMatchObject({ sellerId: otherId });
   });
 
   it("only lets the owning seller delete or attach a code", async () => {

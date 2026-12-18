@@ -1,4 +1,4 @@
-import { isPgError, PG_ERROR, query, queryOne, Queryable } from "../index";
+import { isPgError, PG_ERROR, query, queryOne, Queryable, withTransaction } from "../index";
 
 export type DiscountType = "percentage" | "flat";
 
@@ -35,6 +35,15 @@ export type CreateDiscountCodeInput =
       currency: string;
     };
 
+/** A seller may keep this many discount codes at once. */
+export const MAX_DISCOUNT_CODES_PER_SELLER = 8;
+
+export class DiscountCodeLimitError extends Error {
+  constructor() {
+    super(`A seller can have at most ${MAX_DISCOUNT_CODES_PER_SELLER} discount codes`);
+  }
+}
+
 export class DiscountCodeTakenError extends Error {
   constructor() {
     super("This discount code is already in use");
@@ -47,10 +56,24 @@ const COLUMNS = `
   amount_off_minor AS "amountOffMinor", currency,
   starts_at AS "startsAt", ends_at AS "endsAt", created_at AS "createdAt"`;
 
-export const createDiscountCode = async (
-  input: CreateDiscountCodeInput,
-  db?: Queryable,
-): Promise<DiscountCode> => {
+/**
+ * Stores a seller's new code, up to MAX_DISCOUNT_CODES_PER_SELLER. The
+ * seller's codes are counted under a lock, so two requests at once cannot
+ * both take the last place.
+ */
+export const createDiscountCode = (input: CreateDiscountCodeInput): Promise<DiscountCode> =>
+  withTransaction(async (client) => {
+    await query("SELECT pg_advisory_xact_lock(hashtext('discount_codes:' || $1))", [input.sellerId], client);
+    const counted = await queryOne<{ count: number }>(
+      "SELECT count(*)::int AS count FROM discount_codes WHERE seller_id = $1",
+      [input.sellerId],
+      client,
+    );
+    if ((counted?.count ?? 0) >= MAX_DISCOUNT_CODES_PER_SELLER) throw new DiscountCodeLimitError();
+    return insertDiscountCode(input, client);
+  });
+
+const insertDiscountCode = async (input: CreateDiscountCodeInput, db: Queryable): Promise<DiscountCode> => {
   const isPercentage = input.discountType === "percentage";
   try {
     const row = await queryOne<DiscountCode>(
