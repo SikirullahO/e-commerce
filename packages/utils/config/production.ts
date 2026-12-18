@@ -66,6 +66,7 @@ export const checkProductionConfig = (service: ServiceName, env: Env): ConfigRep
       for (const name of ["AUTH_SERVICE_URL", "PRODUCT_SERVICE_URL", "ORDER_SERVICE_URL", "AGENT_SERVICE_URL"]) need(name, "where the gateway sends requests");
       break;
     case "auth-service":
+      need("PLATFORM_COMMISSION_BPS", "the commission set on sellers' settlement accounts (unset means none)");
       if (!set(env, "SMTP_SERVICE") && (!set(env, "SMTP_HOST") || /^(localhost|127\.0\.0\.1)$/.test(env.SMTP_HOST ?? ""))) {
         errors.push("SMTP_SERVICE or a real SMTP_HOST is needed (sign-up codes and password resets are emailed).");
       }
@@ -88,8 +89,10 @@ export const checkProductionConfig = (service: ServiceName, env: Env): ConfigRep
       need("USER_UI_URL", "where buyers return after paying");
       if (set(env, "USER_UI_URL") && !(env.USER_UI_URL ?? "").startsWith("https://")) errors.push("USER_UI_URL must be an https:// address.");
       need("SHIPPING_FLAT_FEE_PER_SHOP", "the standard delivery fee (unset means free delivery)");
+      need("PLATFORM_COMMISSION_BPS", "Ebuy's commission on each order (unset means none)");
       break;
     case "agent-service":
+      need("PLATFORM_COMMISSION_BPS", "the commission the seller assistant explains (unset means none)");
       if (!set(env, "OPENAI_API_KEY")) warnings.push("OPENAI_API_KEY is not set: the assistants and AI workflows are switched off.");
       // The API key is sent there: never over plain HTTP.
       if (set(env, "OPENAI_BASE_URL") && !isHttps(env.OPENAI_BASE_URL)) {
