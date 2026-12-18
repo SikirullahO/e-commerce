@@ -294,7 +294,9 @@ describe("agent runtime", () => {
       { toolCalls: [toolCall("lookup", { term: "boom" }, "a"), toolCall("lookup", { term: "slow" }, "b")] },
       { content: "Lookup failed." },
     ]);
-    await run(model, store, { limits: { toolTimeoutMs: 20 } });
+    // A fixed clock: the run's own time limit must not depend on how busy the
+    // machine is (the tool's 20 ms timeout still runs on a real timer).
+    await run(model, store, { limits: { toolTimeoutMs: 20 }, now: () => 0 });
     expect(state.toolCalls.map((c) => c.decision)).toEqual(["failed", "failed"]);
     const toModel = model.requests[1].messages.filter((m) => m.role === "tool").map((m) => m.content).join(" ");
     expect(toModel).not.toContain("hunter2");
