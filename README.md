@@ -58,7 +58,7 @@ Never commit `.env` files; only the `.env.example` templates are tracked.
 | `npm test` | Unit tests for the services |
 | `npm run test:db` | Data layer and Redis integration tests (recreates a disposable `ebuy_test` database) |
 | `npm run e2e` | Auth service smoke tests (start the auth service first) |
-| `npm run e2e:web` | Browser tests (Playwright) against the built stack, with its own `ebuy_e2e` database and a fake AI model. Run `npm run build` first, stop `npm run dev` (same ports); once: `npx playwright install chromium` |
+| `npm run e2e:web` | Browser tests (Playwright) against the built stack and all three sites, with its own `ebuy_e2e` database, a fake AI model and a fake Paystack: shopping assistant, checkout (online, cancelled, pay on delivery), seller orders, admin orders and sellers. Run `npm run build` first, stop `npm run dev` (same ports); once: `npx playwright install chromium` |
 | `npm run db:migrate` | Apply pending SQL migrations from `db/migrations` |
 | `npm run db:status` | List applied and pending migrations |
 | `npm run start -w apps/<name>` | Run a built service or app |

@@ -1,22 +1,13 @@
 import { expect, Page, test } from "@playwright/test";
 import { cartQuantity, closeDb, createBuyer } from "../setup/db.mjs";
 import { SEED } from "../setup/env.mjs";
+import { Buyer, signIn } from "./helpers.ts";
 
 /**
  * The shopping assistant, end to end: the buyer signs in, asks for a
  * product, the assistant proposes adding it to the cart, and nothing is
  * added until the buyer confirms on the card. Each test has its own buyer.
  */
-
-type Buyer = Awaited<ReturnType<typeof createBuyer>>;
-
-const signIn = async (page: Page, buyer: Buyer) => {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(buyer.email);
-  await page.getByLabel("Password", { exact: true }).fill(buyer.password);
-  await page.getByRole("button", { name: "Login", exact: true }).click();
-  await page.waitForURL("/");
-};
 
 const openAssistant = async (page: Page) => {
   await page.getByRole("button", { name: "Ask Ebuy" }).click();

@@ -1,12 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { E2E, FAKE_MODEL_PORT } from "./setup/env.mjs";
+import { E2E, FAKE_MODEL_PORT, FAKE_PAYSTACK_PORT } from "./setup/env.mjs";
 
 /**
  * Browser tests against the real, built stack: gateway, services and the
- * storefront, with their own database (prepared by setup/prepare.mjs) and a
- * fake model instead of OpenAI. Run with `npm run e2e:web` after `npm run build`,
+ * three sites, with their own database (prepared by setup/prepare.mjs), a
+ * fake model instead of OpenAI and a fake Paystack. Run with `npm run e2e:web` after `npm run build`,
  * with the dev servers stopped (the stack uses the same ports).
  */
 
@@ -24,6 +24,15 @@ const service = (name: string, port: number, healthPath = "/health") => ({
   timeout: 60_000,
   stdout: "ignore" as const,
   stderr: "pipe" as const,
+});
+
+const site = (name: string, port: number) => ({
+  name,
+  command: `node setup/start-site.mjs ${name} ${port}`,
+  url: `http://localhost:${port}`,
+  env,
+  reuseExistingServer: false,
+  timeout: 60_000,
 });
 
 export default defineConfig({
@@ -49,18 +58,19 @@ export default defineConfig({
       url: `http://localhost:${FAKE_MODEL_PORT}/health`,
       reuseExistingServer: false,
     },
+    {
+      name: "fake-paystack",
+      command: "node setup/fake-paystack.mjs",
+      url: `http://localhost:${FAKE_PAYSTACK_PORT}/health`,
+      reuseExistingServer: false,
+    },
     service("auth-service", 6001),
     service("product-service", 6002),
     service("order-service", 6003),
     service("agent-service", 6004),
     service("api-gateway", 8081, "/gateway-health"),
-    {
-      name: "user-ui",
-      command: "node setup/start-storefront.mjs",
-      url: "http://localhost:3000",
-      env,
-      reuseExistingServer: false,
-      timeout: 60_000,
-    },
+    site("user-ui", 3000),
+    site("seller-ui", 3001),
+    site("admin-ui", 3002),
   ],
 });

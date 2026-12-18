@@ -1,8 +1,8 @@
 /**
  * Prepares the browser tests' own database and Redis before the services
  * start: recreates the database (its name must end in "_e2e"), applies every
- * migration, clears the Redis database (never number 0), and adds the shop
- * and product the tests use.
+ * migration, clears the Redis database (never number 0), and adds the
+ * seller, shop, product and admin the tests use.
  */
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -43,12 +43,18 @@ redis.disconnect();
 const db = new pg.Client({ connectionString: E2E.POSTGRES_URL });
 await db.connect();
 try {
-  const passwordHash = await bcrypt.hash("e2e-seller-password", 10);
   const seller = await db.query(
     `INSERT INTO sellers (name, email, phone_number, country, password_hash, verification_status, verified_at)
-     VALUES ('E2E Seller', 'e2e-seller@example.test', '+2348000000000', 'Nigeria', $1, 'verified', now()) RETURNING id`,
-    [passwordHash],
+     VALUES ('E2E Seller', $1, '+2348000000000', 'Nigeria', $2, 'verified', now()) RETURNING id`,
+    [SEED.seller.email, await bcrypt.hash(SEED.seller.password, 10)],
   );
+  // The first admin, with the built-in role that has every permission.
+  const admin = await db.query(
+    `INSERT INTO admins (name, email, password_hash, role_id)
+     SELECT 'E2E Admin', $1, $2, id FROM admin_roles WHERE name = 'Super admin' RETURNING id`,
+    [SEED.admin.email, await bcrypt.hash(SEED.admin.password, 10)],
+  );
+  if (admin.rowCount !== 1) throw new Error('No "Super admin" role, so the browser tests have no admin');
   const shop = await db.query(
     "INSERT INTO shops (seller_id, name, category, address) VALUES ($1, 'E2E Trail Shop', 'Fashion', '1 Test Road, Ikeja') RETURNING id",
     [seller.rows[0].id],
@@ -56,8 +62,8 @@ try {
   await db.query(
     `INSERT INTO products (shop_id, title, slug, category, sub_category, short_description,
        regular_price_minor, sale_price_minor, stock, tags, status)
-     VALUES ($1, $2, $3, 'Fashion', 'Shoes', 'Light trail sneaker for the browser tests', 2500000, 2500000, 5, ARRAY['sneaker'], 'Active')`,
-    [shop.rows[0].id, SEED.product.title, SEED.product.slug],
+     VALUES ($1, $2, $3, 'Fashion', 'Shoes', 'Light trail sneaker for the browser tests', $4, $4, 100, ARRAY['sneaker'], 'Active')`,
+    [shop.rows[0].id, SEED.product.title, SEED.product.slug, SEED.product.priceNaira * 100],
   );
 } finally {
   await db.end();
