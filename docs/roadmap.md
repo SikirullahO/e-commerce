@@ -84,9 +84,18 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
               (2026-12-17, apps/web-e2e, 12 tests: shopping assistant, signing in and
               out, checkout through a fake Paystack, seller orders, admin orders and
               sellers); the production check now also requires PLATFORM_COMMISSION_BPS
+        - [x] Seller product workflow checked and fixed (2026-12-18): create-product page,
+              image uploads through our own ImageKit client (and a fake one for the tests),
+              All Products actions, discount codes (8 per seller, enforced by the server),
+              toasts shown on the seller site and storefront; 3 more browser tests (15)
+        - [ ] Editing a product after it is created (sellers can only delete and re-create)
         - [ ] Remove REFRESH_TOKEN_SECRET a week after sessions go live
 
 ## Known leftovers
 
 - [x] Storefront header is too wide on phones
 - [ ] Create Product, Orders and Discount Codes pages still use the older seller style
+      (they work and are tested; only the look is older)
+- [ ] npm audit: quill, the seller's description editor (low: its HTML export; the
+      server sanitises descriptions), and build/test tools only (jest's glob and
+      minimatch, esbuild, postcss)
