@@ -64,6 +64,25 @@ export const latestOrder = async (userId) => {
   return rows[0] ?? null;
 };
 
+/** A product as stored: its prices, whether it is deleted, its images and discount codes. */
+export const storedProduct = async (slug) => {
+  const { rows } = await pool.query(
+    `SELECT p.title, p.status, p.stock, p.sale_price_minor::int AS "salePriceMinor",
+            p.regular_price_minor::int AS "regularPriceMinor", p.deleted_at IS NOT NULL AS deleted,
+            (SELECT array_agg(i.url ORDER BY i.position) FROM product_images i WHERE i.product_id = p.id) AS "imageUrls",
+            (SELECT array_agg(d.code) FROM product_discount_codes pd JOIN discount_codes d ON d.id = pd.discount_code_id
+              WHERE pd.product_id = p.id) AS "discountCodes"
+     FROM products p WHERE p.slug = $1`,
+    [slug],
+  );
+  return rows[0] ?? null;
+};
+
+/** Undoes a test's delete of a product (e.g. the seed product, which other tests buy). */
+export const restoreProduct = async (slug) => {
+  await pool.query("UPDATE products SET deleted_at = NULL, purge_after = NULL WHERE slug = $1", [slug]);
+};
+
 export const closeDb = async () => {
   const ending = current;
   current = null;

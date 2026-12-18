@@ -1,12 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { E2E, FAKE_MODEL_PORT, FAKE_PAYSTACK_PORT } from "./setup/env.mjs";
+import { E2E, FAKE_IMAGEKIT_PORT, FAKE_MODEL_PORT, FAKE_PAYSTACK_PORT } from "./setup/env.mjs";
 
 /**
  * Browser tests against the real, built stack: gateway, services and the
  * three sites, with their own database (prepared by setup/prepare.mjs), a
- * fake model instead of OpenAI and a fake Paystack. Run with `npm run e2e:web` after `npm run build`,
+ * fake model instead of OpenAI, a fake Paystack and a fake ImageKit. Run with `npm run e2e:web` after `npm run build`,
  * with the dev servers stopped (the stack uses the same ports).
  */
 
@@ -62,6 +62,12 @@ export default defineConfig({
       name: "fake-paystack",
       command: "node setup/fake-paystack.mjs",
       url: `http://localhost:${FAKE_PAYSTACK_PORT}/health`,
+      reuseExistingServer: false,
+    },
+    {
+      name: "fake-imagekit",
+      command: "node setup/fake-imagekit.mjs",
+      url: `http://localhost:${FAKE_IMAGEKIT_PORT}/health`,
       reuseExistingServer: false,
     },
     service("auth-service", 6001),
