@@ -55,6 +55,12 @@ export const checkProductionConfig = (service: ServiceName, env: Env): ConfigRep
     else if (origins.some((origin) => !origin.startsWith("https://"))) errors.push("CORS_ORIGINS must list https:// addresses only.");
   }
 
+  // Paystack's secret key is sent to this address: only Paystack itself in
+  // production (the browser tests point it at a fake Paystack).
+  if (set(env, "PAYSTACK_BASE_URL") && (env.PAYSTACK_BASE_URL ?? "").trim().replace(/\/+$/, "").toLowerCase() !== "https://api.paystack.co") {
+    errors.push("PAYSTACK_BASE_URL must not be set in production (Paystack's own address is used).");
+  }
+
   switch (service) {
     case "api-gateway":
       for (const name of ["AUTH_SERVICE_URL", "PRODUCT_SERVICE_URL", "ORDER_SERVICE_URL", "AGENT_SERVICE_URL"]) need(name, "where the gateway sends requests");

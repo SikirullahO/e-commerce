@@ -7,7 +7,6 @@ import { PaymentProviderError } from "./provider";
  * which is what Paystack expects.
  */
 
-const API_BASE = "https://api.paystack.co";
 const REQUEST_TIMEOUT_MS = 15_000;
 
 /** A Paystack failure; a PaymentProviderError, so callers can handle any provider alike. */
@@ -16,6 +15,31 @@ export class PaystackError extends PaymentProviderError {
     super(message, "paystack", status);
   }
 }
+
+export const PAYSTACK_API_BASE = "https://api.paystack.co";
+
+/**
+ * Where Paystack's API is: Paystack itself unless PAYSTACK_BASE_URL is set.
+ * Only the browser tests set it (a fake Paystack, apps/web-e2e); production
+ * refuses any other address (packages/utils/config/production.ts), since the
+ * secret key is sent there.
+ */
+export const paystackApiBase = (configured: string | undefined = process.env.PAYSTACK_BASE_URL): string => {
+  const value = (configured ?? "").trim();
+  if (value === "") return PAYSTACK_API_BASE;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new PaystackError("PAYSTACK_BASE_URL is not a valid address");
+  }
+  // The secret key is sent there: plain http only to this machine (the browser tests' fake).
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (!(url.protocol === "https:" || (url.protocol === "http:" && local)) || url.username || url.password || url.search || url.hash) {
+    throw new PaystackError("PAYSTACK_BASE_URL must be a plain https:// address (http:// only for localhost)");
+  }
+  return `${url.origin}${url.pathname}`.replace(/\/+$/, "");
+};
 
 export interface InitializeInput {
   email: string;
@@ -51,12 +75,15 @@ const secretKey = (): string => {
 type Envelope<T> = { status?: boolean; message?: string; data?: T; meta?: Record<string, unknown> };
 
 const requestEnvelope = async <T>(path: string, init: RequestInit = {}): Promise<Envelope<T>> => {
+  // Settings problems are reported as such, not as Paystack being unreachable.
+  const base = paystackApiBase();
+  const key = secretKey();
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}${path}`, {
+    response = await fetch(`${base}${path}`, {
       ...init,
       headers: {
-        Authorization: `Bearer ${secretKey()}`,
+        Authorization: `Bearer ${key}`,
         "Content-Type": "application/json",
         ...init.headers,
       },

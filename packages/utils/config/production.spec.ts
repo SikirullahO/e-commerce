@@ -56,6 +56,15 @@ describe("production settings", () => {
     ]);
   });
 
+  it("refuse any Paystack address but Paystack's own", () => {
+    const env = { ...base, PAYSTACK_SECRET_KEY: "sk_live_abc", USER_UI_URL: "https://ebuy.ng", SHIPPING_FLAT_FEE_PER_SHOP: "1500" };
+    expect(checkProductionConfig("order-service", { ...env, PAYSTACK_BASE_URL: "http://localhost:4011" }).errors).toEqual([
+      expect.stringMatching(/PAYSTACK_BASE_URL/),
+    ]);
+    expect(checkProductionConfig("auth-service", { ...base, PAYSTACK_BASE_URL: "https://evil.example" }).errors.join(" ")).toMatch(/PAYSTACK_BASE_URL/);
+    expect(checkProductionConfig("order-service", { ...env, PAYSTACK_BASE_URL: "https://api.paystack.co/" }).errors).toEqual([]);
+  });
+
   it("do nothing outside production, and stop the service in production", () => {
     expect(() => assertProductionConfig("order-service", { NODE_ENV: "development" })).not.toThrow();
     const quiet = jest.spyOn(console, "error").mockImplementation(() => undefined);

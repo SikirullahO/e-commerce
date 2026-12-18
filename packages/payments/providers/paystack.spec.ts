@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { activeProviderId, getPaymentProvider, getPayoutProvider, isPaymentProviderId, PaymentProviderError } from "../index";
-import { PaystackError } from "../paystack";
+import { PaystackError, paystackApiBase } from "../paystack";
 import { paystackOutcome, paystackProvider } from "./paystack";
 
 const KEY = "sk_test_example";
@@ -128,5 +128,58 @@ describe("provider registry", () => {
     expect(() => getPaymentProvider("acmepay")).toThrow(/Unknown payment provider/);
     expect(isPaymentProviderId("paystack")).toBe(true);
     expect(isPaymentProviderId("__proto__")).toBe(false);
+  });
+});
+
+describe("paystack address", () => {
+  const fetchMock = jest.fn();
+  // Whatever the shell running the tests has set.
+  const outside = process.env.PAYSTACK_BASE_URL;
+  beforeEach(() => {
+    process.env.PAYSTACK_SECRET_KEY = KEY;
+    delete process.env.PAYSTACK_BASE_URL;
+    global.fetch = fetchMock as unknown as typeof fetch;
+    fetchMock.mockReset();
+  });
+  afterEach(() => {
+    if (outside === undefined) delete process.env.PAYSTACK_BASE_URL;
+    else process.env.PAYSTACK_BASE_URL = outside;
+  });
+  afterAll(() => {
+    delete process.env.PAYSTACK_SECRET_KEY;
+  });
+
+  it("is Paystack's own unless PAYSTACK_BASE_URL is set", () => {
+    expect(paystackApiBase()).toBe("https://api.paystack.co");
+    expect(paystackApiBase("  ")).toBe("https://api.paystack.co");
+    expect(paystackApiBase("http://localhost:4011/")).toBe("http://localhost:4011");
+    expect(paystackApiBase("https://pay.example/api/")).toBe("https://pay.example/api");
+  });
+
+  it("refuses addresses that are not plain http(s)", () => {
+    for (const bad of [
+      "not a url",
+      "ftp://pay.example",
+      "http://pay.example",
+      "https://user:pw@pay.example",
+      "https://pay.example/?x=1",
+      "https://pay.example/#x",
+    ]) {
+      expect(() => paystackApiBase(bad)).toThrow(PaystackError);
+    }
+  });
+
+  it("reports a wrong setting as a setting, not as Paystack being unreachable", async () => {
+    process.env.PAYSTACK_BASE_URL = "localhost:4011";
+    await expect(paystackProvider.verify("r1")).rejects.toThrow(/PAYSTACK_BASE_URL/);
+    await expect(paystackProvider.verify("r1")).rejects.not.toThrow(/Could not reach/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("sends requests to the configured address", async () => {
+    process.env.PAYSTACK_BASE_URL = "http://localhost:4011";
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ status: true, data: { reference: "r1", status: "success", amount: 100, currency: "NGN", paid_at: null } }) });
+    await paystackProvider.verify("r1");
+    expect(fetchMock).toHaveBeenCalledWith("http://localhost:4011/transaction/verify/r1", expect.anything());
   });
 });
