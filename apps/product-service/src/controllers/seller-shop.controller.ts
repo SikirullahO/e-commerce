@@ -1,10 +1,11 @@
 import { NextFunction, Request, Response } from "express";
-import imagekit from "@packages/libs/imagekit";
+import { deleteImage, ImageStorageError, uploadImage } from "@packages/libs/imagekit";
 import {
   AuthError,
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  ServiceUnavailableError,
   ValidationError,
 } from "@packages/error-handler";
 import { findShopForOwner } from "@packages/db/repositories/shop-directory";
@@ -70,7 +71,7 @@ export const updateOwnShop = async (req: Request, res: Response, next: NextFunct
 
 const deleteStoredImage = async (fileId: string, reason: string) => {
   try {
-    await imagekit.deleteFile(fileId);
+    await deleteImage(fileId);
   } catch (error) {
     // Not fatal for the seller; the file is only left unused in storage.
     console.error(`Could not delete ${reason} image ${fileId}:`, error);
@@ -84,11 +85,17 @@ export const uploadOwnShopImage = async (req: Request, res: Response, next: Next
     const kind = parseShopImageKind(req.params.kind);
     const { base64, extension } = parseImageDataUrl(req.body.image);
 
-    const uploaded = await imagekit.upload({
-      file: base64,
-      fileName: `shop-${kind}-${Date.now()}.${extension}`,
-      folder: "/shops",
-    });
+    let uploaded;
+    try {
+      uploaded = await uploadImage({ base64, fileName: `shop-${kind}-${Date.now()}.${extension}`, folder: "/shops" });
+    } catch (error) {
+      if (!(error instanceof ImageStorageError)) throw error;
+      console.error("Shop image upload failed:", error.message);
+      if (error.fileRejected) {
+        throw new ValidationError("This image could not be used. Please choose another PNG, JPEG, WebP or GIF image.");
+      }
+      throw new ServiceUnavailableError("The image could not be uploaded right now. Please try again.");
+    }
 
     let result;
     try {

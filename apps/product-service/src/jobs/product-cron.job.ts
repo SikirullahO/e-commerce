@@ -1,4 +1,4 @@
-import imagekit from "@packages/libs/imagekit";
+import { deleteImage } from "@packages/libs/imagekit";
 import { purgeExpiredProducts as deleteExpiredProducts } from "@packages/db/repositories/products";
 import { finalizeClosedShops } from "@packages/db/repositories/shops";
 import { scheduleJob } from "@packages/db/scheduler";
@@ -21,7 +21,7 @@ export const purgeExpiredProducts = async () => {
 
     const fileIds = purged.flatMap((product) => product.imageFileIds);
     const results = await Promise.allSettled(
-      fileIds.map((fileId) => imagekit.deleteFile(fileId)),
+      fileIds.map((fileId) => deleteImage(fileId)),
     );
     results.forEach((result, index) => {
       if (result.status === "rejected") {

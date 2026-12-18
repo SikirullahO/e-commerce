@@ -60,6 +60,10 @@ export const checkProductionConfig = (service: ServiceName, env: Env): ConfigRep
   if (set(env, "PAYSTACK_BASE_URL") && (env.PAYSTACK_BASE_URL ?? "").trim().replace(/\/+$/, "").toLowerCase() !== "https://api.paystack.co") {
     errors.push("PAYSTACK_BASE_URL must not be set in production (Paystack's own address is used).");
   }
+  // Same for ImageKit's private key (the browser tests use a fake ImageKit).
+  if (set(env, "IMAGEKIT_API_BASE_URL")) {
+    errors.push("IMAGEKIT_API_BASE_URL must not be set in production (ImageKit's own address is used).");
+  }
 
   switch (service) {
     case "api-gateway":
@@ -76,7 +80,7 @@ export const checkProductionConfig = (service: ServiceName, env: Env): ConfigRep
       if (set(env, "REFRESH_TOKEN_SECRET")) warnings.push("REFRESH_TOKEN_SECRET is set: remove it a week after sessions went live (old cookies are no longer needed).");
       break;
     case "product-service":
-      for (const name of ["IMAGEKIT_PUBLIC_KEY", "IMAGEKIT_PRIVATE_KEY", "IMAGEKIT_URL_ENDPOINT"]) need(name, "product and shop images");
+      need("IMAGEKIT_PRIVATE_KEY", "product and shop images");
       need("PLATFORM_DOMAINS", "Ebuy's own domains, which shops cannot claim");
       need("SHOP_DOMAIN_TARGET", "where shops point their domains");
       break;

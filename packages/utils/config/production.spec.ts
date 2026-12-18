@@ -75,6 +75,14 @@ describe("production settings", () => {
     expect(checkProductionConfig("order-service", { ...env, PAYSTACK_BASE_URL: "https://api.paystack.co/" }).errors).toEqual([]);
   });
 
+  it("refuse a test ImageKit address", () => {
+    const env = { ...base, IMAGEKIT_PRIVATE_KEY: "private_x", PLATFORM_DOMAINS: "ebuy.ng", SHOP_DOMAIN_TARGET: "shops.ebuy.ng" };
+    expect(checkProductionConfig("product-service", env).errors).toEqual([]);
+    expect(checkProductionConfig("product-service", { ...env, IMAGEKIT_API_BASE_URL: "http://localhost:4012" }).errors).toEqual([
+      expect.stringMatching(/IMAGEKIT_API_BASE_URL/),
+    ]);
+  });
+
   it("do nothing outside production, and stop the service in production", () => {
     expect(() => assertProductionConfig("order-service", { NODE_ENV: "development" })).not.toThrow();
     const quiet = jest.spyOn(console, "error").mockImplementation(() => undefined);

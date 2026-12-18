@@ -3,15 +3,18 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  ServiceUnavailableError,
   ValidationError,
 } from "@packages/error-handler";
-import imagekit from "@packages/libs/imagekit";
+import { deleteImage, ImageStorageError, uploadImage } from "@packages/libs/imagekit";
 import redis from "@packages/libs/redis";
 import {
   createDiscountCode,
   deleteSellerDiscountCode,
+  DiscountCodeLimitError,
   DiscountCodeTakenError,
   filterSellerDiscountCodeIds,
+  MAX_DISCOUNT_CODES_PER_SELLER,
   listDiscountCodesForSeller,
 } from "@packages/db/repositories/discount-codes";
 import {
@@ -79,6 +82,50 @@ const requireShopId = (req: Request): string => {
 
 const uploadOwnerKey = (fileId: string) => `product_upload:${fileId}`;
 
+/**
+ * An upload not yet attached to a product: who uploaded it, and where it is
+ * served. `url` is null for uploads recorded before the address was kept
+ * (the value was just the seller's id): those can still be deleted, but must
+ * be uploaded again to go on a product.
+ */
+type PendingUpload = { sellerId: string; url: string | null };
+
+const readPendingUpload = async (fileId: string): Promise<PendingUpload | null> => {
+  const raw = await redis.get(uploadOwnerKey(fileId));
+  if (!raw) return null;
+  if (!raw.startsWith("{")) return { sellerId: raw, url: null };
+  try {
+    const value = JSON.parse(raw) as Partial<PendingUpload>;
+    if (typeof value.sellerId === "string" && typeof value.url === "string") {
+      return { sellerId: value.sellerId, url: value.url };
+    }
+  } catch {
+    // Not ours: treat as unknown.
+  }
+  return null;
+};
+
+/** The same stored file; a query (ImageKit transformations) may differ. */
+const sameStoredFile = (given: string, stored: string) => {
+  try {
+    const a = new URL(given);
+    const b = new URL(stored);
+    return a.origin === b.origin && a.pathname === b.pathname;
+  } catch {
+    return false;
+  }
+};
+
+/** Image storage failures: logged in full, shown to the seller in plain words. */
+const imageStorageFailed = (error: unknown, action: string) => {
+  if (!(error instanceof ImageStorageError)) return error;
+  console.error(`Product image ${action} failed:`, error.message);
+  if (action === "upload" && error.fileRejected) {
+    return new ValidationError("This image could not be used. Please choose another PNG, JPEG, WebP or GIF image.");
+  }
+  return new ServiceUnavailableError(`The image could not be ${action === "upload" ? "uploaded" : "deleted"} right now. Please try again.`);
+};
+
 /** Route parameter that must be a record id; anything else is "not found". */
 const requireId = (value: unknown, notFoundMessage: string): string => {
   if (!isUuid(value)) throw new NotFoundError(notFoundMessage);
@@ -118,6 +165,11 @@ export const createDiscountCodes = async (
       .status(201)
       .json({ success: true, discount_code: toApiDiscountCode(discountCode) });
   } catch (error) {
+    if (error instanceof DiscountCodeLimitError) {
+      return next(
+        new ValidationError(`You can have at most ${MAX_DISCOUNT_CODES_PER_SELLER} discount codes. Delete one to add another.`),
+      );
+    }
     if (error instanceof DiscountCodeTakenError) {
       return next(
         new ConflictError("Discount code already available please use a different code!"),
@@ -178,17 +230,19 @@ export const uploadProductImage = async (
     const seller = requireSeller(req);
     const { base64, extension } = parseImageDataUrl(req.body.fileName);
 
-    const response = await imagekit.upload({
-      file: base64,
-      fileName: `product-${Date.now()}.${extension}`,
-      folder: "/products",
-    });
+    let response;
+    try {
+      response = await uploadImage({ base64, fileName: `product-${Date.now()}.${extension}`, folder: "/products" });
+    } catch (error) {
+      throw imageStorageFailed(error, "upload");
+    }
 
     // Remember who uploaded the file so only they can delete it before it
     // is attached to a product.
+    const pending: PendingUpload = { sellerId: seller.id, url: response.url };
     await redis.set(
       uploadOwnerKey(response.fileId),
-      seller.id,
+      JSON.stringify(pending),
       "EX",
       UNATTACHED_UPLOAD_TTL_SECONDS,
     );
@@ -221,11 +275,15 @@ export const deleteProductImage = async (
       if (attachment.shopId !== seller.shop?.id) {
         throw new ForbiddenError("You can only delete your own images.");
       }
-    } else if ((await redis.get(uploadOwnerKey(fileId))) !== seller.id) {
+    } else if ((await readPendingUpload(fileId))?.sellerId !== seller.id) {
       throw new ForbiddenError("You can only delete your own images.");
     }
 
-    await imagekit.deleteFile(fileId);
+    try {
+      await deleteImage(fileId);
+    } catch (error) {
+      throw imageStorageFailed(error, "delete");
+    }
     if (attachment && seller.shop) {
       await deleteShopProductImage(fileId, seller.shop.id);
     }
@@ -247,6 +305,17 @@ export const createProduct = async (
     const seller = requireSeller(req);
     const shopId = requireShopId(req);
     const input = parseProductInput(req.body);
+
+    // Only images this seller uploaded (and not yet used), at the address
+    // the upload returned, so a product never points at someone else's file.
+    const pending = await Promise.all(input.images.map((image) => readPendingUpload(image.fileId)));
+    const allOwned = input.images.every((image, i) => {
+      const upload = pending[i];
+      return upload?.sellerId === seller.id && upload.url !== null && sameStoredFile(image.url, upload.url);
+    });
+    if (!allOwned) {
+      throw new ValidationError("Please upload the product images again: one of them is no longer available.");
+    }
 
     const ownedCodeIds = await filterSellerDiscountCodeIds(
       seller.id,
