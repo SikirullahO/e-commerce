@@ -2,13 +2,14 @@
 import "dotenv/config";
 import "./config-check";
 import { healthHandler } from "@packages/libs/health";
-import express, { Response } from "express";
+import express from "express";
 import cors from "cors";
 import proxy from "express-http-proxy";
 import morgan from "morgan";
 import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 import cookieParser from "cookie-parser";
 import { BlockList, isIP } from "node:net";
+import { proxyErrorHandler } from "./proxy-error";
 import { RedisRateLimitStore } from "./rate-limit-store";
 
 const app = express();
@@ -150,8 +151,7 @@ app.get("/gateway-health", (_req, res) => {
   res.send({ message: "Welcome to api-gateway!" });
 });
 
-// Respond with JSON (not an HTML stack trace) when an upstream service is
-// unreachable, and log the cause for operators.
+// An unreachable service gets a JSON 502 and a log line (see proxy-error.ts).
 const proxyTo = (serviceName: string, target: string) =>
   proxy(target, {
     // The gateway has already read the body, so the client's
@@ -165,20 +165,7 @@ const proxyTo = (serviceName: string, target: string) =>
       }
       return options;
     },
-    proxyErrorHandler: (error: NodeJS.ErrnoException, res: Response) => {
-      // The visitor left (closed the page or navigated away) mid-request:
-      // nothing failed here, and nobody is waiting for an answer.
-      if (res.req.destroyed) return;
-      console.error(
-        `Proxy to ${serviceName} failed:`,
-        error.code ?? error.message,
-      );
-      if (res.headersSent) return;
-      res.status(502).json({
-        status: "error",
-        message: "Service temporarily unavailable, please try again shortly.",
-      });
-    },
+    proxyErrorHandler: proxyErrorHandler(serviceName),
   });
 
 app.use("/product", proxyTo("product-service", productServiceUrl));
