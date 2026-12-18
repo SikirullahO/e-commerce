@@ -9,17 +9,17 @@ import {
 
 import {
   Search,
-  Pencil,
   Trash,
-  Eye,
+  RotateCcw,
+  ExternalLink,
   Plus,
-  BarChart,
   Star,
   ChevronRight,
   ImageOff,
 } from "lucide-react";
 
 import Link from "next/link";
+import toast from "react-hot-toast";
 
 import axiosInstance from "apps/seller-ui/src/utils/axiosInstance";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -28,6 +28,10 @@ import DeleteConfirmationModal from "apps/seller-ui/src/shared/components/modals
 import { fetchOwnShop, SHOP_QUERY_KEY } from "apps/seller-ui/src/shared/modules/shop/shop-api";
 
 const DEFAULT_LOW_STOCK_THRESHOLD = 10;
+const STOREFRONT = (process.env.NEXT_PUBLIC_USER_UI_LINK || "http://localhost:3000").replace(/\/+$/, "");
+const storefrontLink = (slug: string) => `${STOREFRONT}/product/${encodeURIComponent(slug)}`;
+
+const errorMessage = (error: any, fallback: string) => error?.response?.data?.message || fallback;
 
 const money = (amount: number, currency = "NGN") =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency }).format(amount);
@@ -69,6 +73,7 @@ const ProductList = () => {
       queryClient.invalidateQueries({ queryKey: ["shop-products"] });
       setShowDeleteModal(false);
     },
+    onError: (error) => toast.error(errorMessage(error, "The product could not be deleted. Please try again.")),
   });
 
   //   Restore product mutation
@@ -78,6 +83,7 @@ const ProductList = () => {
       queryClient.invalidateQueries({ queryKey: ["shop-products"] });
       setShowDeleteModal(false);
     },
+    onError: (error) => toast.error(errorMessage(error, "The product could not be restored. Please try again.")),
   });
 
   const columns = useMemo(
@@ -102,6 +108,8 @@ const ProductList = () => {
               alt={row.original.title}
               width={200}
               height={200}
+              // ImageKit already serves sized, compressed images.
+              unoptimized
               className="w-12 h-12 rounded-md object-cover"
             />
           );
@@ -118,7 +126,7 @@ const ProductList = () => {
 
           const link = (
             <Link
-              href={`${process.env.NEXT_PUBLIC_USER_UI_LINK}/product/${row.original.slug}`}
+              href={storefrontLink(row.original.slug)}
               className=" text-blue-600 hover:underline"
               title={row.original.title}
             >
@@ -193,28 +201,24 @@ const ProductList = () => {
         header: "Actions",
         cell: ({ row }: any) => (
           <div className="flex gap-3">
-            <Link
-              href={`/product/${row.original.id}`}
-              className="text-blue-400 hover:text-blue-300 transition"
-            >
-              <Eye size={18} />
-            </Link>
-
-            <Link
-              href={`/product/edit/${row.original.id}`}
-              className="text-yellow-400 hover:text-yellow-300 transition"
-            >
-              <Pencil size={18} />
-            </Link>
-
-            <button className="text-green-400 hover:text-green-300 transition">
-              <BarChart size={18} />
-            </button>
+            {!row.original.removedAt && !row.original.isDeleted && (
+              <a
+                href={storefrontLink(row.original.slug)}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={`View ${row.original.title} in the store`}
+                className="text-blue-400 hover:text-blue-300 transition"
+              >
+                <ExternalLink size={18} aria-hidden />
+              </a>
+            )}
             <button
-              className="text-red-400 hover:text-red-300 transition"
+              type="button"
+              className={`${row.original.isDeleted ? "text-green-400 hover:text-green-300" : "text-red-400 hover:text-red-300"} transition`}
               onClick={() => openDeleteModal(row.original)}
+              aria-label={`${row.original.isDeleted ? "Restore" : "Delete"} ${row.original.title}`}
             >
-              <Trash size={18} />
+              {row.original.isDeleted ? <RotateCcw size={18} aria-hidden /> : <Trash size={18} aria-hidden />}
             </button>
           </div>
         ),
@@ -319,6 +323,7 @@ const ProductList = () => {
             onClose={() => setShowDeleteModal(false)}
             onConfirm={() => deleteMutation.mutate(selectedProduct?.id)}
             onRestore={() => restoreMutation.mutate(selectedProduct?.id)}
+            pending={deleteMutation.isPending || restoreMutation.isPending}
           />
         )}
       </div>
