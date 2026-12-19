@@ -22,7 +22,13 @@ else (services, Postgres, Redis) is only reachable inside the server.
 - **DNS:** point `ebuy.ng`, `www`, `seller`, `admin`, `api` and `shops` at the
   server (A/AAAA records).
 - **Accounts and keys:** Paystack live secret key, an SMTP account for email,
-  ImageKit keys, and (for the assistants) an OpenAI key.
+  the ImageKit private key, and (for the assistants) an OpenAI key.
+- **Legal pages:** the storefront publishes Terms of Service, a Privacy Policy,
+  Returns and Refunds, and Seller Terms. Set `COMPANY_NAME`, `COMPANY_ADDRESS`
+  and `SUPPORT_EMAIL`, have a lawyer review the text
+  (`apps/user-ui/src/app/(routes)/{terms,privacy,returns,seller-terms}`), and
+  The policies state your commission, delivery fee, return window and other
+  settings, taken from `.env.production` when the storefront is built.
 - **Settings:** copy `.env.production.example` to `.env.production` on the
   server and fill it in. Generate secrets with `openssl rand -hex 32`. The file
   is never committed. Each service checks its settings when it starts and
@@ -56,6 +62,11 @@ taken).
 cd /srv/ebuy && git pull
 docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
 ```
+
+Compare `.env.production` with `.env.production.example` after pulling: a new
+required setting stops the build or the service that needs it, naming it. (The
+storefront's policies, added 2026-12-19, need `COMPANY_NAME`, `COMPANY_ADDRESS`
+and `SUPPORT_EMAIL`.)
 
 Migrations run first; then each service restarts. Changing a `NEXT_PUBLIC_*`
 value or `MAIN_DOMAIN` needs this rebuild, because those are built into the
