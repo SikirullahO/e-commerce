@@ -65,8 +65,8 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d --bui
 
 Compare `.env.production` with `.env.production.example` after pulling: a new
 required setting stops the build or the service that needs it, naming it. (The
-storefront's policies, added 2026-12-19, need `COMPANY_NAME`, `COMPANY_ADDRESS`
-and `SUPPORT_EMAIL`.)
+storefront's policies, added 2026-12-19, need `COMPANY_NAME`, `COMPANY_ADDRESS`,
+`SUPPORT_EMAIL`, `PLATFORM_COMMISSION_BPS` and `SHIPPING_FLAT_FEE_PER_SHOP`.)
 
 Migrations run first; then each service restarts. Changing a `NEXT_PUBLIC_*`
 value or `MAIN_DOMAIN` needs this rebuild, because those are built into the

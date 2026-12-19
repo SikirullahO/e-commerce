@@ -2,7 +2,9 @@
  * The business behind Ebuy and the business settings its policies state.
  * docker-compose.prod.yml builds the storefront with these from the same
  * .env.production settings the services use, so the published terms always
- * match what is charged and allowed. The defaults are the services' defaults.
+ * match what is charged and allowed. The defaults are Ebuy's business
+ * settings; a production build refuses to run without the commission and
+ * delivery fee (docker/ui.Dockerfile), so they are only used in development.
  */
 export const COMPANY = {
   name: process.env.NEXT_PUBLIC_COMPANY_NAME || "Ebuy",

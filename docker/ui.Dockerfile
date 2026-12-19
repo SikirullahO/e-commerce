@@ -31,10 +31,12 @@ ARG NEXT_PUBLIC_AGENT_SESSION_RETENTION_DAYS
 ARG NEXT_PUBLIC_AGENT_MEMORY_RETENTION_DAYS
 ENV NEXT_TELEMETRY_DISABLED=1
 
-# The storefront's policies must name the business and a contact address.
+# The storefront's policies must name the business and a contact address,
+# and state the commission and delivery fee the services really charge.
 RUN if [ "$APP" = "user-ui" ] && { [ -z "$NEXT_PUBLIC_COMPANY_NAME" ] || \
-      [ -z "$NEXT_PUBLIC_COMPANY_ADDRESS" ] || [ -z "$NEXT_PUBLIC_SUPPORT_EMAIL" ]; }; then \
-      echo "Set COMPANY_NAME, COMPANY_ADDRESS and SUPPORT_EMAIL in .env.production: the storefront's policies need them." >&2; \
+      [ -z "$NEXT_PUBLIC_COMPANY_ADDRESS" ] || [ -z "$NEXT_PUBLIC_SUPPORT_EMAIL" ] || \
+      [ -z "$NEXT_PUBLIC_COMMISSION_BPS" ] || [ -z "$NEXT_PUBLIC_FLAT_DELIVERY_NAIRA" ]; }; then \
+      echo "Set COMPANY_NAME, COMPANY_ADDRESS, SUPPORT_EMAIL, PLATFORM_COMMISSION_BPS and SHIPPING_FLAT_FEE_PER_SHOP in .env.production: the storefront's policies need them." >&2; \
       exit 1; \
     fi
 
