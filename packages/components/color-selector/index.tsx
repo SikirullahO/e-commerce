@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Controller } from "react-hook-form";
+import { Controller, useWatch } from "react-hook-form";
 import { Plus } from "lucide-react";
 
 const defaultColors = [
@@ -14,7 +14,11 @@ const defaultColors = [
 ];
 
 const ColorSelector = ({ control }: any) => {
-  const [customColors, setCustomColors] = useState<string[]>([]);
+  const selected: string[] | undefined = useWatch({ control, name: "colors" });
+  // The product's own colours (when it is edited) stay offered even if unticked.
+  const [customColors, setCustomColors] = useState<string[]>(() =>
+    (selected ?? []).filter((color) => !defaultColors.includes(color)),
+  );
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [newColor, setNewColor] = useState("#ffffff");
   return (
@@ -25,7 +29,7 @@ const ColorSelector = ({ control }: any) => {
         control={control}
         render={({ field }) => (
           <div className="flex flex-wrap gap-3">
-            {[...defaultColors, ...customColors].map((color) => {
+            {[...new Set([...defaultColors, ...customColors])].map((color: string) => {
               const isSelected = (field.value || []).includes(color);
               const isLightColor = ["#ffffff", "#ffff00"].includes(color);
               return (
@@ -41,6 +45,8 @@ const ColorSelector = ({ control }: any) => {
                   }
                   className={`w-7 h-7 p-2 rounded-md my-1 flex items-center justify-center border-2 transition ${isSelected ? "scale-110 border-white" : "border-transparent"} ${isLightColor ? "border-gray-600" : ""}`}
                   style={{ backgroundColor: color }}
+                  aria-label={`Colour ${color}`}
+                  aria-pressed={isSelected}
                 />
               );
             })}
@@ -50,8 +56,10 @@ const ColorSelector = ({ control }: any) => {
               type="button"
               className="w-8 h-8 flex items-center justify-center rounded-full border-2 border-gray-500 bg-gray-800 hover:bg-gray-700 transition"
               onClick={() => setShowColorPicker(!showColorPicker)}
+              aria-label="Add a colour"
+              aria-expanded={showColorPicker}
             >
-              <Plus size={16} color="white" />
+              <Plus size={16} color="white" aria-hidden />
             </button>
 
             {/* Color picker */}
@@ -61,6 +69,7 @@ const ColorSelector = ({ control }: any) => {
                   type="color"
                   value={newColor}
                   onChange={(e) => setNewColor(e.target.value)}
+                  aria-label="New colour"
                   className="w-10 h-10 p-0 border-none cursor-pointer"
                 />
                 <button

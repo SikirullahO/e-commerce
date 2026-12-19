@@ -4,15 +4,16 @@ import Input from "../input";
 import { Plus, X } from "lucide-react";
 
 const CustomProperties = ({ control, errors }: any) => {
+  const {
+    field: { onChange, value },
+  } = useController({ name: "customProperties", control, defaultValue: [] });
+
+  // Starts from the form's value, so a product being edited keeps its properties.
   const [properties, setProperties] = useState<
     { label: string; values: string[] }[]
-  >([]);
+  >(() => (Array.isArray(value) ? value : []));
   const [newLabel, setNewLabel] = useState("");
   const [newValue, setNewValue] = useState("");
-
-  const {
-    field: { onChange },
-  } = useController({ name: "customProperties", control, defaultValue: [] });
 
   useEffect(() => {
     onChange(properties);
@@ -59,8 +60,8 @@ const CustomProperties = ({ control, errors }: any) => {
                   <span className="text-white font-medium">
                     {property.label}
                   </span>
-                  <button type="button" onClick={() => removeProperty(index)}>
-                    <X size={18} className="text-red-500" />
+                  <button type="button" onClick={() => removeProperty(index)} aria-label={`Remove ${property.label}`}>
+                    <X size={18} className="text-red-500" aria-hidden />
                   </button>
                 </div>
 
@@ -70,6 +71,7 @@ const CustomProperties = ({ control, errors }: any) => {
                     type="text"
                     className="border outline-none border-gray-700 bg-gray-800 p-2 rounded-md text-white w-full"
                     placeholder="Enter value..."
+                    aria-label={`New value for ${property.label}`}
                     value={newValue}
                     onChange={(e) => setNewValue(e.target.value)}
                   />
@@ -99,6 +101,7 @@ const CustomProperties = ({ control, errors }: any) => {
             <div className="flex items-center gap-2 mt-1">
               <Input
                 placeholder="Enter property label (e.g., Material, Warranty)"
+                aria-label="New property label"
                 value={newLabel}
                 onChange={(e: any) => setNewLabel(e.target.value)}
               />
