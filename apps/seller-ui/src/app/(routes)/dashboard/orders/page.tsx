@@ -124,14 +124,10 @@ const OrdersPage = () => {
 
   return (
     <div className="w-full min-h-screen p-8 text-white">
-      <h2 className="text-2xl font-semibold mb-2">Orders</h2>
-      <nav aria-label="Breadcrumb" className="flex items-center mb-6 text-sm">
-        <Link href="/dashboard" className="text-[#80Deea]">
-          Dashboard
-        </Link>
-        <ChevronRight size={18} className="opacity-80" aria-hidden />
-        <span>Orders</span>
-      </nav>
+      <h1 className="text-2xl font-semibold text-white">Orders</h1>
+      <p className="mt-1 mb-6 text-sm text-gray-400">
+        Pack and ship each order, then mark its progress so the buyer can follow it.
+      </p>
 
       <div
         role="tablist"
@@ -147,8 +143,8 @@ const OrdersPage = () => {
             onClick={() => setStatus(tab.status)}
             className={`px-4 py-2 rounded-md text-sm ${
               status === tab.status
-                ? "bg-blue-600"
-                : "bg-gray-800 hover:bg-gray-700"
+                ? "bg-sky-600"
+                : "border border-slate-800 bg-slate-900 hover:bg-slate-800"
             }`}
           >
             {tab.label}
@@ -165,9 +161,9 @@ const OrdersPage = () => {
       ) : orders.data?.length === 0 ? (
         <p className="text-gray-400">No orders here yet.</p>
       ) : (
-        <div className="bg-gray-900 rounded-lg overflow-x-auto">
+        <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900">
           <table className="w-full text-sm">
-            <thead className="text-left text-gray-400">
+            <thead className="text-left text-slate-400">
               <tr>
                 <th scope="col" className="p-3">
                   <span className="sr-only">Details</span>
@@ -201,7 +197,7 @@ const OrdersPage = () => {
                 const isOpen = expanded === order.id;
                 return (
                   <React.Fragment key={order.id}>
-                    <tr className="border-t border-gray-800">
+                    <tr className="border-t border-slate-800">
                       <td className="p-3">
                         <button
                           type="button"
@@ -239,7 +235,7 @@ const OrdersPage = () => {
                             onClick={() =>
                               advance.mutate({ id: order.id, to: next.to })
                             }
-                            className="px-3 py-1 bg-blue-600 rounded disabled:opacity-60"
+                            className="rounded-lg bg-sky-600 px-3 py-1 font-medium hover:bg-sky-500 disabled:opacity-60"
                           >
                             {next.label}
                           </button>
@@ -247,7 +243,7 @@ const OrdersPage = () => {
                       </td>
                     </tr>
                     {isOpen && (
-                      <tr id={`order-${order.id}`} className="bg-gray-950">
+                      <tr id={`order-${order.id}`} className="bg-slate-950">
                         <td colSpan={8} className="p-4">
                           <div className="grid md:grid-cols-2 gap-6">
                             <div>
