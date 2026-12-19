@@ -458,6 +458,11 @@ const CheckoutPage = () => {
                   ? "Place order and pay"
                   : "Place order"}
               </button>
+              <p className="mt-2 text-xs text-gray-500">
+                By placing your order you agree to our{" "}
+                <Link href="/terms" className="underline">Terms of Service</Link> and{" "}
+                <Link href="/returns" className="underline">Returns and Refunds</Link> policy.
+              </p>
               {!cart.canCheckout && (
                 <p className="text-sm text-red-600 mt-2">
                   Some items need attention.{" "}

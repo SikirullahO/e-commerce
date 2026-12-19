@@ -204,6 +204,11 @@ const Signup = () => {
               >
                 {signupMutation.isPending ? "Signing up ..." : "Signup"}
               </button>
+              <p className="mt-3 text-center text-xs text-gray-500">
+                By signing up you agree to our{" "}
+                <Link href="/terms" className="underline">Terms of Service</Link> and{" "}
+                <Link href="/privacy" className="underline">Privacy Policy</Link>.
+              </p>
             </form>
           ) : (
             <div>

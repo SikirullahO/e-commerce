@@ -10,6 +10,9 @@ import { countries } from "apps/seller-ui/src/utils/countries";
 import CreateShop from "apps/seller-ui/src/shared/modules/auth/create-shop";
 import ConnectBank from "apps/seller-ui/src/shared/modules/auth/connect-bank";
 
+// The policies are published on the storefront.
+const STOREFRONT = (process.env.NEXT_PUBLIC_USER_UI_LINK || "http://localhost:3000").replace(/\/+$/, "");
+
 const Signup = () => {
   const queryClient = useQueryClient();
   const [activeStep, setActiveStep] = useState(1);
@@ -252,6 +255,21 @@ const Signup = () => {
                 >
                   {signupMutation.isPending ? "Signing up ..." : "Signup"}
                 </button>
+                <p className="mt-3 text-center text-xs text-gray-500">
+                  By signing up you agree to the{" "}
+                  <a href={`${STOREFRONT}/seller-terms`} className="underline" target="_blank" rel="noreferrer">
+                    Seller Terms
+                  </a>
+                  ,{" "}
+                  <a href={`${STOREFRONT}/terms`} className="underline" target="_blank" rel="noreferrer">
+                    Terms of Service
+                  </a>{" "}
+                  and{" "}
+                  <a href={`${STOREFRONT}/privacy`} className="underline" target="_blank" rel="noreferrer">
+                    Privacy Policy
+                  </a>
+                  .
+                </p>
 
                 <p className="pt-3 text-center">
                   Already have an account?{" "}

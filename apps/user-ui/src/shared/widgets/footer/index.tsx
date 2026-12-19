@@ -27,6 +27,15 @@ const COLUMNS = [
     links: [
       { label: "Become a seller", href: `${sellerUrl}/signup` },
       { label: "Seller login", href: `${sellerUrl}/login` },
+      { label: "Seller Terms", href: "/seller-terms" },
+    ],
+  },
+  {
+    title: "Policies",
+    links: [
+      { label: "Terms of Service", href: "/terms" },
+      { label: "Privacy Policy", href: "/privacy" },
+      { label: "Returns and Refunds", href: "/returns" },
     ],
   },
 ];
@@ -50,7 +59,7 @@ const Footer = () => (
       </ul>
     </div>
 
-    <div className="md:w-[80%] w-[90%] mx-auto py-10 grid grid-cols-2 md:grid-cols-4 gap-8">
+    <div className="md:w-[80%] w-[90%] mx-auto py-10 grid grid-cols-2 md:grid-cols-5 gap-8">
       <div className="col-span-2 md:col-span-1">
         <Link href="/" className="flex items-center gap-2 text-white" aria-label="Ebuy home">
           <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-400 text-brand">
