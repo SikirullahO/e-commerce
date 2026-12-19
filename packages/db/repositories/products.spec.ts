@@ -1,6 +1,6 @@
 import { closePool, resetTables, verifySeller } from "../test/helpers";
 import { query } from "../index";
-import { createSeller } from "./accounts";
+import { createSeller, createUser } from "./accounts";
 import { createShop } from "./shops";
 import { createDiscountCode } from "./discount-codes";
 import {
@@ -23,7 +23,14 @@ import {
   searchWords,
   SlugTakenError,
   softDeleteShopProduct,
+  Product,
+  ProductChangedError,
+  updateShopProduct,
+  UpdateProductInput,
 } from "./products";
+import { createUserAddress } from "./addresses";
+import { addToCart } from "./cart";
+import { placeOrder } from "./orders";
 
 beforeEach(resetTables);
 afterAll(closePool);
@@ -147,6 +154,161 @@ describe("createProduct", () => {
       createProduct(productInput(shop.id, { images: [{ fileId: "dup", url: "u" }] })),
     ).rejects.toBeInstanceOf(ImageAlreadyUsedError);
     expect(await listShopProducts(shop.id)).toHaveLength(1);
+  });
+});
+
+describe("updateShopProduct", () => {
+  /** An edit of `product` that changes nothing unless overridden. */
+  const edit = (product: Product, overrides: Partial<UpdateProductInput> = {}): UpdateProductInput => {
+    const { currency: _c, startingDate: _s, endingDate: _e, slug: _slug, ...fields } = productInput(product.shopId);
+    const images = overrides.images ?? product.images.map(({ fileId, url }) => ({ fileId, url }));
+    const attached = new Set(product.images.map((i) => i.fileId));
+    return {
+      ...fields,
+      title: product.title,
+      stock: product.stock,
+      regularPriceMinor: product.regularPriceMinor,
+      salePriceMinor: product.normalPriceMinor,
+      productId: product.id,
+      expectedStock: product.stock,
+      ...overrides,
+      images,
+      keptFileIds: overrides.keptFileIds ?? images.map((i) => i.fileId).filter((id) => attached.has(id)),
+    };
+  };
+
+  it("saves the details, keeps, reorders, adds and drops images, and replaces discount codes", async () => {
+    const { seller, shop } = await newShop();
+    const product = await createProduct(productInput(shop.id));
+    const [a, b] = product.images;
+    const code = await createDiscountCode({ sellerId: seller.id, publicName: "X", code: "EDIT10", discountType: "percentage", percentOff: 10 });
+
+    const result = await updateShopProduct(
+      edit(product, {
+        title: "Navy Shirt",
+        regularPriceMinor: 600000,
+        salePriceMinor: 600000,
+        stock: 9,
+        status: "Draft",
+        images: [
+          { fileId: b.fileId, url: `${b.url}?tr=e-removedotbg` },
+          { fileId: "file-new", url: "https://ik.imagekit.io/x/new.jpg" },
+        ],
+        discountCodeIds: [code.id],
+      }),
+    );
+
+    expect(result).toMatchObject({ status: "updated", removedFileIds: [a.fileId] });
+    if (result.status !== "updated") return;
+    expect(result.product).toMatchObject({
+      title: "Navy Shirt",
+      slug: product.slug,
+      regularPriceMinor: 600000,
+      salePriceMinor: 600000,
+      stock: 9,
+      status: "Draft",
+      discountCodeIds: [code.id],
+    });
+    expect(result.product.images.map((i) => [i.fileId, i.url, i.position])).toEqual([
+      [b.fileId, `${b.url}?tr=e-removedotbg`, 0],
+      ["file-new", "https://ik.imagekit.io/x/new.jpg", 1],
+    ]);
+  });
+
+  it("is only for the owning shop's products that are not deleted", async () => {
+    const { shop } = await newShop();
+    const { shop: other } = await newShop();
+    const product = await createProduct(productInput(shop.id));
+    expect(await updateShopProduct(edit(product, { shopId: other.id }))).toEqual({ status: "not_found" });
+    await softDeleteShopProduct(product.id, shop.id, new Date(Date.now() + 60_000));
+    expect(await updateShopProduct(edit(product))).toEqual({ status: "not_found" });
+  });
+
+  it("never overwrites a sale made while the seller was editing", async () => {
+    const { shop } = await newShop();
+    const product = await createProduct(productInput(shop.id, { stock: 3 }));
+    await query("UPDATE products SET stock = 2 WHERE id = $1", [product.id]);
+
+    // The seller left the stock as they saw it (3): their other changes save, and the sale stands.
+    expect(await updateShopProduct(edit(product, { title: "Renamed" }))).toMatchObject({
+      status: "updated",
+      product: { stock: 2, title: "Renamed" },
+    });
+    // The seller changed it from the 3 they saw: refused, with the real stock.
+    expect(await updateShopProduct(edit(product, { stock: 10 }))).toEqual({ status: "stock_changed", stock: 2 });
+    // Once they have seen the real stock, their number is saved.
+    expect(await updateShopProduct(edit(product, { stock: 10, expectedStock: 2 }))).toMatchObject({
+      status: "updated",
+      product: { stock: 10 },
+    });
+  });
+
+  it("keeps a running offer below the selling price", async () => {
+    const { shop } = await newShop();
+    const product = await createProduct(
+      productInput(shop.id, { startingDate: new Date(Date.now() - 60_000), endingDate: new Date(Date.now() + 86_400_000) }),
+    );
+    await query("UPDATE products SET offer_price_minor = 400000 WHERE id = $1", [product.id]);
+    expect(await updateShopProduct(edit(product, { salePriceMinor: 400000 }))).toEqual({ status: "below_offer", offerPriceMinor: 400000 });
+    expect(await updateShopProduct(edit(product, { salePriceMinor: 410000 }))).toMatchObject({ status: "updated" });
+  });
+
+  it("refuses another product's image, changing nothing", async () => {
+    const { shop } = await newShop();
+    const product = await createProduct(productInput(shop.id));
+    const other = await createProduct(productInput(shop.id));
+
+    await expect(updateShopProduct(edit(product, { title: "X", images: [other.images[0]], keptFileIds: [] }))).rejects.toBeInstanceOf(
+      ImageAlreadyUsedError,
+    );
+    const stored = (await listShopProducts(shop.id)).find((p) => p.id === product.id)!;
+    expect(stored.title).toBe("Blue Shirt");
+    expect(stored.images.map((i) => i.fileId)).toEqual(product.images.map((i) => i.fileId));
+    expect((await listShopProducts(shop.id)).find((p) => p.id === other.id)!.images).toHaveLength(2);
+  });
+
+  it("refuses to bring back an image another save removed meanwhile", async () => {
+    const { shop } = await newShop();
+    const product = await createProduct(productInput(shop.id));
+    const [a, b] = product.images;
+    // Another window saved without image a.
+    await updateShopProduct(edit(product, { images: [b] }));
+    // This window still had a on the product.
+    await expect(updateShopProduct(edit(product, { images: [a, b], keptFileIds: [a.fileId, b.fileId] }))).rejects.toBeInstanceOf(
+      ProductChangedError,
+    );
+  });
+
+  it("keeps the files of images that past orders show", async () => {
+    const { shop } = await newShop();
+    const product = await createProduct(productInput(shop.id));
+    const [a, b] = product.images;
+    const buyer = await createUser({ name: "B", email: `buyer${counter}@example.com`, passwordHash: null });
+    const address = await createUserAddress(buyer.id, {
+      label: "Home",
+      fullName: "Bola",
+      phoneNumber: "08012345678",
+      line1: "12 Allen Ave",
+      city: "Ikeja",
+      state: "Lagos",
+      country: "NG",
+      isDefault: true,
+    });
+    await addToCart(buyer.id, product.id, 1);
+    await placeOrder({
+      userId: buyer.id,
+      idempotencyKey: `key-${counter}`,
+      paymentMethod: "cash_on_delivery",
+      address: address!,
+      shippingPerShopMinor: 150000,
+      commissionBps: 500,
+      reservationMinutes: 30,
+    });
+
+    // The order shows image a (the first): taking both off the product only frees b's file.
+    const result = await updateShopProduct(edit(product, { stock: 2, expectedStock: 2, images: [{ fileId: "file-c", url: "https://ik.imagekit.io/x/c.jpg" }] }));
+    expect(result).toMatchObject({ status: "updated", removedFileIds: [b.fileId] });
+    expect(a.fileId).not.toBe(b.fileId);
   });
 });
 

@@ -246,6 +246,151 @@ export const createProduct = async (input: CreateProductInput): Promise<Product>
   }
 };
 
+export interface UpdateProductInput extends Omit<
+  CreateProductInput,
+  "currency" | "startingDate" | "endingDate" | "slug"
+> {
+  productId: string;
+  /** The stock the seller saw. A sale since then is never overwritten. */
+  expectedStock: number;
+  /** Images the caller checked as already on this product (the rest were checked as the seller's uploads). */
+  keptFileIds: string[];
+}
+
+/** An image the caller saw on the product was removed by another save meanwhile. */
+export class ProductChangedError extends Error {
+  constructor() {
+    super("The product was changed by another save");
+  }
+}
+
+/**
+ * A stored image file that orders still show (their copy of the product's
+ * first image), matched without ImageKit's ?tr= effects: its file must stay.
+ */
+const imageInOrdersSql = (url: string) =>
+  `EXISTS (SELECT 1 FROM order_items oi WHERE split_part(oi.image_url, '?', 1) = split_part(${url}, '?', 1))`;
+
+export type UpdateProductResult =
+  /** `removedFileIds`: images taken off the product whose files nothing uses any more. */
+  | { status: "updated"; product: Product; removedFileIds: string[] }
+  | { status: "not_found" }
+  /** The seller changed the stock, and it also changed (a sale) since they opened the product. */
+  | { status: "stock_changed"; stock: number }
+  /** A running or coming offer must stay below the selling price. */
+  | { status: "below_offer"; offerPriceMinor: number };
+
+/**
+ * Saves a seller's edit of their own product (not deleted) atomically: its
+ * details, prices, stock, images (in the given order) and discount codes.
+ * The slug (orders and shared links use it), currency and offer window are
+ * kept. A stock the seller left alone stays as it is now (sales meanwhile
+ * count). Returns the images no longer used, whose stored files the caller
+ * deletes once this has committed. Images and discount codes must already
+ * have been checked to be the seller's.
+ */
+export const updateShopProduct = (input: UpdateProductInput): Promise<UpdateProductResult> =>
+  withTransaction(async (client): Promise<UpdateProductResult> => {
+    const current = await queryOne<{ stock: number; offerPriceMinor: number | null; offerOk: boolean }>(
+      `SELECT stock, offer_price_minor AS "offerPriceMinor",
+                (offer_price_minor IS NULL OR ending_date <= now() OR offer_price_minor < $3) AS "offerOk"
+         FROM products WHERE id = $1 AND shop_id = $2 AND deleted_at IS NULL
+         FOR UPDATE`,
+      [input.productId, input.shopId, input.salePriceMinor],
+      client,
+    );
+    if (!current) return { status: "not_found" };
+    const stockEdited = input.stock !== input.expectedStock;
+    if (stockEdited && current.stock !== input.expectedStock && input.stock !== current.stock) {
+      return { status: "stock_changed", stock: current.stock };
+    }
+    const stock = stockEdited ? input.stock : current.stock;
+
+    // The images the caller saw on the product must still be there (another save may have removed them).
+    const kept = await queryOne<{ count: number }>(
+      "SELECT count(*)::int AS count FROM product_images WHERE product_id = $1 AND file_id = ANY($2::text[])",
+      [input.productId, input.keptFileIds],
+      client,
+    );
+    if (kept!.count !== new Set(input.keptFileIds).size) throw new ProductChangedError();
+    if (!current.offerOk) return { status: "below_offer", offerPriceMinor: current.offerPriceMinor! };
+
+    await lockListedCategory(client, input.category, input.subCategory);
+    await client.query(
+      `UPDATE products SET
+           title = $3, category = $4, sub_category = $5, short_description = $6,
+           detailed_description = $7, video_url = $8, brand = $9, warranty = $10, tags = $11,
+           colors = $12, sizes = $13, custom_specifications = $14::jsonb, custom_properties = $15::jsonb,
+           regular_price_minor = $16, sale_price_minor = $17, stock = $18, cash_on_delivery = $19, status = $20
+         WHERE id = $1 AND shop_id = $2`,
+      [
+        input.productId,
+        input.shopId,
+        input.title,
+        input.category,
+        input.subCategory,
+        input.shortDescription,
+        input.detailedDescription,
+        input.videoUrl ?? null,
+        input.brand ?? null,
+        input.warranty ?? null,
+        input.tags,
+        input.colors,
+        input.sizes,
+        JSON.stringify(input.customSpecifications),
+        JSON.stringify(input.customProperties),
+        input.regularPriceMinor,
+        input.salePriceMinor,
+        stock,
+        input.cashOnDelivery,
+        input.status,
+      ],
+    );
+
+    const removed = await query<{ fileId: string; inOrders: boolean }>(
+      `DELETE FROM product_images img WHERE img.product_id = $1 AND NOT (img.file_id = ANY($2::text[]))
+         RETURNING img.file_id AS "fileId", ${imageInOrdersSql("img.url")} AS "inOrders"`,
+      [input.productId, input.images.map((i) => i.fileId)],
+      client,
+    );
+    // Kept images take their new place and address (e.g. an enhancement); new ones are added.
+    await client.query(
+      `INSERT INTO product_images (product_id, file_id, url, position)
+         SELECT $1, image.file_id, image.url, image.position - 1
+         FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS image(file_id, url, position)
+         ON CONFLICT (file_id) DO UPDATE SET url = EXCLUDED.url, position = EXCLUDED.position
+           WHERE product_images.product_id = EXCLUDED.product_id`,
+      [input.productId, input.images.map((i) => i.fileId), input.images.map((i) => i.url)],
+    );
+    const attached = await queryOne<{ count: number }>(
+      "SELECT count(*)::int AS count FROM product_images WHERE product_id = $1",
+      [input.productId],
+      client,
+    );
+    // An image of another product would have been skipped by the upsert above.
+    if (attached!.count !== input.images.length) throw new ImageAlreadyUsedError();
+
+    await client.query("DELETE FROM product_discount_codes WHERE product_id = $1", [input.productId]);
+    if (input.discountCodeIds.length > 0) {
+      await client.query(
+        `INSERT INTO product_discount_codes (product_id, discount_code_id)
+           SELECT $1, unnest($2::uuid[])`,
+        [input.productId, input.discountCodeIds],
+      );
+    }
+
+    const product = await queryOne<Product>(
+      `${PRODUCT_SELECT} FROM products p WHERE p.id = $1`,
+      [input.productId],
+      client,
+    );
+    return {
+      status: "updated",
+      product: product!,
+      removedFileIds: removed.filter((r) => !r.inOrders).map((r) => r.fileId),
+    };
+  });
+
 export type SoftDeleteResult =
   | { status: "deleted"; purgeAfter: Date }
   | { status: "already_deleted" }
@@ -318,8 +463,10 @@ export const purgeExpiredProducts = async (
        FOR UPDATE SKIP LOCKED
      ),
      files AS (
+       -- Files that orders still show are kept.
        SELECT e.id AS product_id,
-              ARRAY(SELECT file_id FROM product_images WHERE product_id = e.id) AS file_ids
+              ARRAY(SELECT i.file_id FROM product_images i
+                    WHERE i.product_id = e.id AND NOT ${imageInOrdersSql("i.url")}) AS file_ids
        FROM expired e
      ),
      removed AS (
