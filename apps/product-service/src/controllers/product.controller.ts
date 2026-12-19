@@ -24,6 +24,7 @@ import {
   deleteShopProductImage,
   findImageAttachment,
   findLiveProductBySlug,
+  findShopProductDetails,
   getBrowseFacets,
   ImageAlreadyUsedError,
   listLiveProducts,
@@ -31,7 +32,9 @@ import {
   restoreShopProduct,
   searchLiveProducts,
   SlugTakenError,
+  ProductChangedError,
   softDeleteShopProduct,
+  updateShopProduct,
 } from "@packages/db/repositories/products";
 import { CategoryNotListedError, getCategoryLists } from "@packages/db/repositories/categories";
 import type { AuthenticatedSeller } from "@packages/middleware/types";
@@ -44,6 +47,7 @@ import {
   parseImageDataUrl,
   parsePagination,
   parseProductInput,
+  ProductInput,
 } from "../utils/product.validation";
 import { sanitizeRichText } from "@packages/utils/sanitize";
 import {
@@ -295,6 +299,49 @@ export const deleteProductImage = async (
   }
 };
 
+/**
+ * A product may only use images its seller uploaded (and not yet used), at
+ * the address the upload returned, or images it already has (`attached`,
+ * by file id), at their own address; and only the seller's discount codes.
+ * So a product never points at someone else's file.
+ */
+const requireOwnImagesAndCodes = async (
+  sellerId: string,
+  input: ProductInput,
+  attached: Map<string, string> = new Map(),
+) => {
+  const owned = await Promise.all(
+    input.images.map(async (image) => {
+      const attachedUrl = attached.get(image.fileId);
+      if (attachedUrl !== undefined) return sameStoredFile(image.url, attachedUrl);
+      const upload = await readPendingUpload(image.fileId);
+      return upload?.sellerId === sellerId && upload.url !== null && sameStoredFile(image.url, upload.url);
+    }),
+  );
+  if (!owned.every(Boolean)) {
+    throw new ValidationError("Please upload the product images again: one of them is no longer available.");
+  }
+
+  const ownedCodeIds = await filterSellerDiscountCodeIds(sellerId, input.discountCodeIds);
+  if (ownedCodeIds.length !== input.discountCodeIds.length) {
+    throw new ValidationError("One or more discount codes are invalid.");
+  }
+};
+
+/** A product save failed on a rule the seller can fix: say which. */
+const productSaveError = (error: unknown) => {
+  if (error instanceof SlugTakenError) {
+    return new ConflictError("Slug already exists! Please use a different slug.");
+  }
+  if (error instanceof ImageAlreadyUsedError) {
+    return new ConflictError("An image is already used by another product.");
+  }
+  if (error instanceof CategoryNotListedError) {
+    return new ValidationError(error.message);
+  }
+  return error;
+};
+
 // create product
 export const createProduct = async (
   req: Request,
@@ -305,25 +352,7 @@ export const createProduct = async (
     const seller = requireSeller(req);
     const shopId = requireShopId(req);
     const input = parseProductInput(req.body);
-
-    // Only images this seller uploaded (and not yet used), at the address
-    // the upload returned, so a product never points at someone else's file.
-    const pending = await Promise.all(input.images.map((image) => readPendingUpload(image.fileId)));
-    const allOwned = input.images.every((image, i) => {
-      const upload = pending[i];
-      return upload?.sellerId === seller.id && upload.url !== null && sameStoredFile(image.url, upload.url);
-    });
-    if (!allOwned) {
-      throw new ValidationError("Please upload the product images again: one of them is no longer available.");
-    }
-
-    const ownedCodeIds = await filterSellerDiscountCodeIds(
-      seller.id,
-      input.discountCodeIds,
-    );
-    if (ownedCodeIds.length !== input.discountCodeIds.length) {
-      throw new ValidationError("One or more discount codes are invalid.");
-    }
+    await requireOwnImagesAndCodes(seller.id, input);
 
     const product = await insertProduct({ ...input, shopId });
 
@@ -333,16 +362,79 @@ export const createProduct = async (
 
     return res.status(201).json({ success: true, newProduct: toApiProduct(product) });
   } catch (error) {
-    if (error instanceof SlugTakenError) {
-      return next(new ConflictError("Slug already exists! Please use a different slug."));
-    }
-    if (error instanceof ImageAlreadyUsedError) {
-      return next(new ConflictError("An image is already used by another product."));
-    }
-    if (error instanceof CategoryNotListedError) {
-      return next(new ValidationError(error.message));
-    }
+    return next(productSaveError(error));
+  }
+};
+
+// one of the seller's own products (drafts too), for editing
+export const getOwnProduct = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const shopId = requireOwnShopId(req);
+    const productId = requireId(req.params.productId, "Product not found.");
+    const product = await findShopProductDetails(shopId, productId);
+    if (!product) throw new NotFoundError("Product not found.");
+    return res.status(200).json({ success: true, product: toApiProduct(product) });
+  } catch (error) {
     return next(error);
+  }
+};
+
+// edit one of the seller's own products
+export const updateProduct = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const seller = requireSeller(req);
+    const shopId = requireShopId(req);
+    const productId = requireId(req.params.productId, "Product not found.");
+    const current = await findShopProductDetails(shopId, productId);
+    if (!current) throw new NotFoundError("Product not found.");
+
+    const expectedStock = Number(req.body.expected_stock);
+    if (!Number.isInteger(expectedStock) || expectedStock < 0) {
+      throw new ValidationError("expected_stock is required: the stock shown when editing began.");
+    }
+    // Prices stay in the product's currency (its offers are priced in it), and
+    // the slug stays: orders and shared links point at it.
+    const input = parseProductInput({ ...req.body, currency: current.currency, slug: current.slug });
+    const attached = new Map(current.images.map((image) => [image.fileId, image.url]));
+    await requireOwnImagesAndCodes(seller.id, input, attached);
+
+    const { slug: _slug, currency: _currency, ...fields } = input;
+    const result = await updateShopProduct({
+      ...fields,
+      shopId,
+      productId,
+      expectedStock,
+      keptFileIds: input.images.map((image) => image.fileId).filter((fileId) => attached.has(fileId)),
+    });
+    if (result.status === "not_found") throw new NotFoundError("Product not found.");
+    if (result.status === "stock_changed") {
+      throw new ConflictError(
+        `The stock changed to ${result.stock} while you were editing (an order or another change). Check it and save again.`,
+      );
+    }
+    if (result.status === "below_offer") {
+      throw new ValidationError(
+        `An offer sells this product at ${new Intl.NumberFormat("en-NG", { style: "currency", currency: current.currency }).format(
+          fromMinorUnits(result.offerPriceMinor, current.currency),
+        )}: the sale price must stay above it.`,
+      );
+    }
+
+    // New images are now attached; files no longer used are deleted (not fatal: only storage is left over).
+    await Promise.all(input.images.map((image) => redis.del(uploadOwnerKey(image.fileId))));
+    const deletions = await Promise.allSettled(result.removedFileIds.map((fileId) => deleteImage(fileId)));
+    deletions.forEach((outcome, i) => {
+      if (outcome.status === "rejected") {
+        console.error(`Could not delete removed product image ${result.removedFileIds[i]}:`, outcome.reason);
+      }
+    });
+
+    return res.status(200).json({ success: true, product: toApiProduct(result.product) });
+  } catch (error) {
+    if (error instanceof ProductChangedError) {
+      return next(new ConflictError("This product was changed in another window while you were editing. Reload it and try again."));
+    }
+    return next(productSaveError(error));
   }
 };
 

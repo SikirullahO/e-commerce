@@ -281,6 +281,9 @@ export const parseProductInput = (body: Record<string, unknown>): ProductInput =
   if (images.length > MAX_PRODUCT_IMAGES) {
     throw new ValidationError(`A product can have at most ${MAX_PRODUCT_IMAGES} images.`);
   }
+  if (new Set(images.map((image) => image.fileId)).size !== images.length) {
+    throw new ValidationError("Each image can only be added once.");
+  }
 
   return {
     title: String(body.title).trim(),

@@ -51,6 +51,11 @@ describe("parseProductInput", () => {
     expect(result.salePriceMinor).toBe(110);
   });
 
+  it("refuses the same image twice", () => {
+    const image = { fileId: "file-1", file_url: "https://ik.imagekit.io/x/1.jpg" };
+    expect(() => parseProductInput(validProduct({ images: [image, image] }))).toThrow(/only be added once/);
+  });
+
   it("sells at the regular price when there is no sale price", () => {
     for (const sale_price of [undefined, null, ""]) {
       expect(parseProductInput(validProduct({ regular_price: "50", sale_price })).salePriceMinor).toBe(5000);
