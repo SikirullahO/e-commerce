@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import ImagePlaceHolder, { UploadedImage } from "apps/seller-ui/src/shared/components/image-placeholder";
 import { enhancements } from "apps/seller-ui/src/utils/AI.enhancements";
 import axiosInstance from "apps/seller-ui/src/utils/axiosInstance";
-import { ChevronRight, Wand, X } from "lucide-react";
+import { ChevronLeft, Wand, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -95,7 +95,7 @@ const ProductForm = ({ product }: { product?: EditableProduct }) => {
     watch,
     setValue,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = useForm({ defaultValues: product ? formValues(product) : undefined });
   const queryClient = useQueryClient();
 
@@ -278,33 +278,39 @@ const ProductForm = ({ product }: { product?: EditableProduct }) => {
   };
 
   const onSubmit = (data: any) => submitProduct(data, "Active");
+  // Leaving an edit drops unsaved changes, so ask first.
+  const confirmLeave = (event: React.MouseEvent) => {
+    const imagesChanged =
+      uploaded.length !== attachedIds.size || uploaded.some((image) => !attachedIds.has(image.fileId));
+    if ((isDirty || imagesChanged) && !window.confirm("Leave without saving your changes?")) event.preventDefault();
+  };
   const handleSaveDraft = handleSubmit((data) => submitProduct(data, "Draft"));
 
   return (
     <form
-      className="w-full mx-auto p-8 shadow-md rounded-lg text-white"
+      className="w-full p-8 text-white"
       onSubmit={handleSubmit(onSubmit)}
     >
-      {/* Headings & Breadcrumbs */}
-      <h2 className="text-2xl py-2 font-semibold font-Poppins text-white">
+      <h1 className="text-2xl font-semibold text-white">
         {editing ? "Edit Product" : "Create Product"}
-      </h2>
-      <nav aria-label="Breadcrumb" className="flex items-center">
-        <Link href="/dashboard" className="text-[#80Deea]">Dashboard</Link>
-        <ChevronRight size={20} className="opacity-[.8]" aria-hidden />
-        {editing && (
-          <>
-            <Link href="/dashboard/all-products" className="text-[#80Deea]">All Products</Link>
-            <ChevronRight size={20} className="opacity-[.8]" aria-hidden />
-          </>
-        )}
-        <span aria-current="page">{editing ? "Edit Product" : "Create Product"}</span>
-      </nav>
+      </h1>
+      <p className="mt-1 text-sm text-gray-400">
+        {!editing
+          ? "Add photos and details. Publish it now, or save a draft to finish later."
+          : product?.status === "Draft"
+            ? "This draft is hidden from buyers until you publish it."
+            : "Changes show on your storefront as soon as you save them."}
+      </p>
+      {editing && (
+        <Link href="/dashboard/all-products" onClick={confirmLeave} className="mt-2 inline-flex items-center gap-1 text-sm text-sky-400 hover:underline">
+          <ChevronLeft size={16} aria-hidden /> Back to all products
+        </Link>
+      )}
 
       {/* Content Layout */}
-      <div className="py-4 w-full flex gap-6">
+      <div className="mt-6 flex w-full flex-col gap-6 md:flex-row md:items-start">
         {/* Left side - Image upload section */}
-        <div className="md:w-[35%]">
+        <section aria-label="Product images" className="rounded-lg border border-slate-800 bg-slate-900 p-5 md:w-[35%]">
           <ImagePlaceHolder
             key={slots[0]?.fileId ?? "empty"}
             size="765 x 850"
@@ -333,13 +339,13 @@ const ProductForm = ({ product }: { product?: EditableProduct }) => {
               />
             ))}
           </div>
-        </div>
+        </section>
 
         {/* Right side - form inputs */}
-        <div className="md:w-[65%]">
-          <div className="w-full flex gap-6">
+        <section aria-label="Product details" className="rounded-lg border border-slate-800 bg-slate-900 p-5 md:w-[65%]">
+          <div className="flex w-full flex-col gap-6 lg:flex-row">
             {/* Product Title Input */}
-            <div className="w-2/4">
+            <div className="lg:w-1/2">
               <Input
                 label="Product Title *"
                 placeholder="Enter product title"
@@ -478,12 +484,12 @@ const ProductForm = ({ product }: { product?: EditableProduct }) => {
                     required: "Cash on Delivery is required",
                   })}
                   defaultValue="yes"
-                  className="w-full border outline-none border-gray-700 bg-transparent"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
                 >
-                  <option value="yes" className="bg-black">
+                  <option value="yes">
                     Yes
                   </option>
-                  <option value="no" className="bg-black">
+                  <option value="no">
                     No
                   </option>
                 </select>
@@ -494,7 +500,7 @@ const ProductForm = ({ product }: { product?: EditableProduct }) => {
                 )}
               </div>
             </div>
-            <div className="w-2/4">
+            <div className="lg:w-1/2">
               <label htmlFor="product-category" className="block font-semibold text-gray-300 mb-1">
                 Category *
               </label>
@@ -511,16 +517,15 @@ const ProductForm = ({ product }: { product?: EditableProduct }) => {
                     <select
                       {...field}
                       id="product-category"
-                      className="w-full border outline-none border-gray-700 bg-transparent"
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
                     >
-                      <option value="" className="bg-black">
+                      <option value="">
                         Select Category
                       </option>
                       {categories?.map((category: string) => (
                         <option
                           value={category}
                           key={category}
-                          className="bg-black"
                         >
                           {category}
                         </option>
@@ -547,16 +552,15 @@ const ProductForm = ({ product }: { product?: EditableProduct }) => {
                     <select
                       {...field}
                       id="product-subcategory"
-                      className="w-full border outline-none border-gray-700 bg-transparent"
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-sky-500 focus:outline-none"
                     >
-                      <option value="" className="bg-black">
+                      <option value="">
                         Select Subcategory
                       </option>
                       {subcategories?.map((subcategory: string) => (
                         <option
                           value={subcategory}
                           key={subcategory}
-                          className="bg-black"
                         >
                           {subcategory}
                         </option>
@@ -716,7 +720,7 @@ const ProductForm = ({ product }: { product?: EditableProduct }) => {
                         key={code.id}
                         type="button"
                         aria-pressed={Boolean(watch("discountCodes")?.includes(code.id))}
-                        className={`px-3 py-1 rounded-md text-sm font-semibold border ${watch("discountCodes")?.includes(code.id) ? "bg-blue-600 text-white border-blue-600" : "bg-gray-800 text-gray-300 border-gray-600 hover:bg-gray-700"}`}
+                        className={`px-3 py-1 rounded-md text-sm font-semibold border ${watch("discountCodes")?.includes(code.id) ? "bg-sky-600 text-white border-sky-600" : "bg-slate-950 text-gray-300 border-slate-700 hover:bg-slate-800"}`}
                         onClick={() => {
                           const currentSelection = watch("discountCodes") || [];
                           const updatedSelection = currentSelection?.includes(
@@ -738,7 +742,7 @@ const ProductForm = ({ product }: { product?: EditableProduct }) => {
               </div>
             </div>
           </div>
-        </div>
+        </section>
       </div>
 
       {enhancedImage && (
@@ -746,10 +750,10 @@ const ProductForm = ({ product }: { product?: EditableProduct }) => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="enhance-title"
-          className="fixed top-0 left-0 w-full h-full flex items-center justify-center bg-black bg-opacity-60 z-50"
+          className="fixed top-0 left-0 w-full h-full flex items-center justify-center bg-black/60 z-50"
           onKeyDown={(event) => event.key === "Escape" && closeEnhance()}
         >
-          <div className="bg-gray-800 p-6 rounded-lg w-[450px] text-white">
+          <div className="w-[450px] max-w-[calc(100vw-2rem)] rounded-lg border border-slate-800 bg-slate-900 p-6 text-white">
             <div className="flex justify-between items-center pb-3 mb-4">
               <h2 id="enhance-title" className="text-lg font-semibold">Enhance Product Image</h2>
               <button type="button" onClick={closeEnhance} aria-label="Close" autoFocus>
@@ -757,7 +761,7 @@ const ProductForm = ({ product }: { product?: EditableProduct }) => {
               </button>
             </div>
 
-            <div className="relative w-full h-[250px] rounded-md overflow-hidden border border-gray-600">
+            <div className="relative w-full h-[250px] rounded-md overflow-hidden border border-slate-700">
               <Image src={previewUrl} alt="Preview of the enhanced image" fill unoptimized className="object-contain" />
             </div>
 
@@ -770,7 +774,7 @@ const ProductForm = ({ product }: { product?: EditableProduct }) => {
                     key={effect}
                     type="button"
                     aria-pressed={activeEffect === effect}
-                    className={`p-2 rounded-md flex items-center gap-2 ${activeEffect === effect ? "bg-blue-600 text-white" : "bg-gray-700 hover:bg-gray-600"}`}
+                    className={`p-2 rounded-md flex items-center gap-2 ${activeEffect === effect ? "bg-sky-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
                     onClick={() => setActiveEffect(activeEffect === effect ? null : effect)}
                   >
                     <Wand size={18} aria-hidden />
@@ -779,14 +783,14 @@ const ProductForm = ({ product }: { product?: EditableProduct }) => {
                 ))}
               </div>
               <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={closeEnhance} className="px-3 py-2 rounded-md bg-gray-700">
+                <button type="button" onClick={closeEnhance} className="rounded-lg bg-slate-800 px-3 py-2 hover:bg-slate-700">
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={applyEnhancedImage}
                   disabled={!activeEffect}
-                  className="px-3 py-2 rounded-md bg-blue-600 disabled:opacity-50"
+                  className="rounded-lg bg-sky-600 px-3 py-2 font-medium hover:bg-sky-500 disabled:opacity-50"
                 >
                   Use this version
                 </button>
@@ -798,7 +802,7 @@ const ProductForm = ({ product }: { product?: EditableProduct }) => {
 
       <div className="mt-6 flex justify-end gap-3">
         {editing && (
-          <Link href="/dashboard/all-products" className="px-4 py-2 bg-gray-800 text-white rounded-md">
+          <Link href="/dashboard/all-products" onClick={confirmLeave} className="rounded-lg border border-slate-700 px-4 py-2 text-white hover:bg-slate-800">
             Cancel
           </Link>
         )}
@@ -807,13 +811,13 @@ const ProductForm = ({ product }: { product?: EditableProduct }) => {
           type="button"
           onClick={handleSaveDraft}
           disabled={loading || imageBusy}
-          className="px-4 py-2 bg-gray-700 text-white rounded-md disabled:opacity-50"
+          className="rounded-lg bg-slate-800 px-4 py-2 text-white hover:bg-slate-700 disabled:opacity-50"
         >
           {editing && product?.status !== "Draft" ? "Move to Drafts" : "Save Draft"}
         </button>
         <button
           type="submit"
-          className="px-4 py-2 bg-blue-600 text-white rounded-md disabled:opacity-50"
+          className="rounded-lg bg-sky-600 px-4 py-2 font-medium text-white hover:bg-sky-500 disabled:opacity-50"
           disabled={loading || imageBusy}
         >
           {loading ? (editing ? "Saving ..." : "Creating ...") : editing ? (product?.status === "Draft" ? "Publish" : "Save Changes") : "Create"}
