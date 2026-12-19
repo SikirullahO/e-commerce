@@ -10,6 +10,7 @@ import {
 import {
   Search,
   Trash,
+  Pencil,
   RotateCcw,
   ExternalLink,
   Plus,
@@ -211,6 +212,15 @@ const ProductList = () => {
               >
                 <ExternalLink size={18} aria-hidden />
               </a>
+            )}
+            {!row.original.isDeleted && (
+              <Link
+                href={`/dashboard/edit-product/${row.original.id}`}
+                aria-label={`Edit ${row.original.title}`}
+                className="text-yellow-400 hover:text-yellow-300 transition"
+              >
+                <Pencil size={18} aria-hidden />
+              </Link>
             )}
             <button
               type="button"
