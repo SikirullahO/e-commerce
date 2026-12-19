@@ -88,14 +88,19 @@ Legend: `[x]` done · `[~]` partly done · `[ ]` not started
               image uploads through our own ImageKit client (and a fake one for the tests),
               All Products actions, discount codes (8 per seller, enforced by the server),
               toasts shown on the seller site and storefront; 3 more browser tests (15)
-        - [ ] Editing a product after it is created (sellers can only delete and re-create)
-        - [ ] Remove REFRESH_TOKEN_SECRET a week after sessions go live
+        - [x] Editing a product after it is created (2026-12-19): stock sold meanwhile is
+              reported, not overwritten; images on past orders are kept
+        - [x] Terms of Service, Privacy Policy, Returns and Seller Terms (2026-12-19), built
+              from the production settings; a lawyer should review them before launch
+        - [ ] Remove REFRESH_TOKEN_SECRET a week after sessions go live (older sign-ins
+              still need it until they expire, so it cannot go before launch)
 
 ## Known leftovers
 
 - [x] Storefront header is too wide on phones
-- [ ] Create Product, Orders and Discount Codes pages still use the older seller style
-      (they work and are tested; only the look is older)
-- [ ] npm audit: quill, the seller's description editor (low: its HTML export; the
-      server sanitises descriptions), and build/test tools only (jest's glob and
-      minimatch, esbuild, postcss)
+- [x] Create Product, Orders and Discount Codes pages restyled (2026-12-19)
+- [~] npm audit: postcss raised to a fixed release (2026-12-19). Accepted, as none
+      reaches a buyer: quill, the seller's description editor (low: its HTML export,
+      which we don't use; the server sanitises descriptions); esbuild (its dev
+      server, which we don't run); jest's glob and minimatch (test tools only).
+      Their fixes are major upgrades, so leave them for a planned upgrade
