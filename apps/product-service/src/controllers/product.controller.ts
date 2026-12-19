@@ -410,6 +410,7 @@ export const updateProduct = async (req: Request, res: Response, next: NextFunct
     if (result.status === "stock_changed") {
       throw new ConflictError(
         `The stock changed to ${result.stock} while you were editing (an order or another change). Check it and save again.`,
+        { code: "stock_changed", stock: result.stock },
       );
     }
     if (result.status === "below_offer") {

@@ -268,8 +268,9 @@ export class ProductChangedError extends Error {
  * A stored image file that orders still show (their copy of the product's
  * first image), matched without ImageKit's ?tr= effects: its file must stay.
  */
-const imageInOrdersSql = (url: string) =>
-  `EXISTS (SELECT 1 FROM order_items oi WHERE split_part(oi.image_url, '?', 1) = split_part(${url}, '?', 1))`;
+const imageInOrdersSql = (productId: string, url: string) =>
+  `EXISTS (SELECT 1 FROM order_items oi
+           WHERE oi.product_id = ${productId} AND split_part(oi.image_url, '?', 1) = split_part(${url}, '?', 1))`;
 
 export type UpdateProductResult =
   /** `removedFileIds`: images taken off the product whose files nothing uses any more. */
@@ -349,7 +350,7 @@ export const updateShopProduct = (input: UpdateProductInput): Promise<UpdateProd
 
     const removed = await query<{ fileId: string; inOrders: boolean }>(
       `DELETE FROM product_images img WHERE img.product_id = $1 AND NOT (img.file_id = ANY($2::text[]))
-         RETURNING img.file_id AS "fileId", ${imageInOrdersSql("img.url")} AS "inOrders"`,
+         RETURNING img.file_id AS "fileId", ${imageInOrdersSql("img.product_id", "img.url")} AS "inOrders"`,
       [input.productId, input.images.map((i) => i.fileId)],
       client,
     );
@@ -466,7 +467,7 @@ export const purgeExpiredProducts = async (
        -- Files that orders still show are kept.
        SELECT e.id AS product_id,
               ARRAY(SELECT i.file_id FROM product_images i
-                    WHERE i.product_id = e.id AND NOT ${imageInOrdersSql("i.url")}) AS file_ids
+                    WHERE i.product_id = e.id AND NOT ${imageInOrdersSql("i.product_id", "i.url")}) AS file_ids
        FROM expired e
      ),
      removed AS (

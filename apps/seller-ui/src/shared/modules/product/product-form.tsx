@@ -193,14 +193,10 @@ const ProductForm = ({ product }: { product?: EditableProduct }) => {
         error?.response?.data?.message ||
           (product ? "The changes could not be saved. Please try again." : "Failed to create product. Please try again."),
       );
-      // The stock changed meanwhile: the seller has now been told the real number, so the next save may set theirs.
-      if (product && error?.response?.status === 409) {
-        try {
-          const fresh = await axiosInstance.get(`/product/api/seller/products/${product.id}`);
-          setExpectedStock(fresh.data.product.stock);
-        } catch {
-          // Keep the old value: the next save reports the change again.
-        }
+      // The stock changed meanwhile and the message gave the real number: the next save may set the seller's own.
+      const details = error?.response?.data?.details;
+      if (product && details?.code === "stock_changed" && Number.isInteger(details.stock)) {
+        setExpectedStock(details.stock);
       }
     } finally {
       setLoading(false);
