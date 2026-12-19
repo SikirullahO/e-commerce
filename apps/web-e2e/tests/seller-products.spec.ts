@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, Page, test } from "@playwright/test";
-import { closeDb, restoreProduct, storedProduct } from "../setup/db.mjs";
-import { FAKE_IMAGEKIT_PORT } from "../setup/env.mjs";
+import { addProduct, closeDb, restoreProduct, setStock, storedProduct } from "../setup/db.mjs";
+import { E2E, FAKE_IMAGEKIT_PORT } from "../setup/env.mjs";
 import { SELLER_UI, signInSeller } from "./helpers.ts";
 
 /**
@@ -18,6 +18,16 @@ const PNG = Buffer.from(
   "base64",
 );
 const image = (name: string) => ({ name, mimeType: "image/png", buffer: PNG });
+
+/** Stores a file in the fake ImageKit as the product service would. */
+const storeImage = async (page: Page, name: string) => {
+  const response = await page.request.post(`${FAKE_IMAGEKIT}/api/v1/files/upload`, {
+    headers: { Authorization: `Basic ${Buffer.from(`${E2E.IMAGEKIT_PRIVATE_KEY}:`).toString("base64")}` },
+    multipart: { file: PNG.toString("base64"), fileName: name, folder: "/products" },
+  });
+  const { fileId, url } = await response.json();
+  return { fileId: fileId as string, url: url as string };
+};
 
 const storedFiles = async (page: Page): Promise<string[]> =>
   (await (await page.request.get(`${FAKE_IMAGEKIT}/test/files`)).json()).fileIds;
@@ -44,7 +54,7 @@ test("a seller adds a product with an image and a discount code, and buyers see 
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Create Discount" }).click();
   const form = page.getByRole("dialog", { name: "Create Discount Code" });
-  await form.getByLabel("Title (Public Name)").fill("Hiking week");
+  await form.getByLabel("Title (Public Name)").fill(`Hiking week ${run}`);
   await form.getByLabel("Percentage off").fill("150");
   await form.getByLabel("Discount Code").fill(code);
   await form.getByRole("button", { name: "Create" }).click();
@@ -77,7 +87,7 @@ test("a seller adds a product with an image and a discount code, and buyers see 
   await page.getByLabel("Regular price (₦) *").fill("30000");
   // No sale price: it sells at the regular price.
   await page.getByLabel("Stock *").fill("12");
-  await page.getByRole("button", { name: `Hiking week (10%)` }).click();
+  await page.getByRole("button", { name: `Hiking week ${run} (10%)` }).click();
   await page.getByRole("button", { name: "Create", exact: true }).click();
 
   await page.waitForURL(`${SELLER_UI}/dashboard/all-products`);
@@ -154,4 +164,65 @@ test("a seller deletes a product and restores it", async ({ page }) => {
   await page.getByRole("dialog", { name: "Restore Product" }).getByRole("button", { name: "Restore" }).click();
   await expect(row.getByRole("button", { name: "Delete E2E Trail Sneaker" })).toBeVisible();
   expect((await storedProduct("e2e-trail-sneaker")).deleted).toBe(false);
+});
+
+test("a seller edits a product, and is told of a sale made meanwhile", async ({ page }) => {
+  const run = randomUUID().slice(0, 6);
+  const title = `E2E Desert Boot ${run}`;
+  const slug = `e2e-desert-boot-${run}`;
+  const oldImage = await storeImage(page, "old.png");
+  await addProduct({ title, slug, stock: 5, priceNaira: 20_000, image: oldImage });
+
+  await signInSeller(page);
+  await page.goto(`${SELLER_UI}/dashboard/all-products`);
+  await page.getByRole("link", { name: `Edit ${title}` }).click();
+  await expect(page.getByRole("heading", { name: "Edit Product" })).toBeVisible();
+
+  // The form opens with what is stored.
+  await expect(page.getByLabel("Product Title *")).toHaveValue(title);
+  await expect(page.getByLabel("Stock *")).toHaveValue("5");
+  await expect(page.getByLabel("Regular price (₦) *")).toHaveValue("20000");
+  await expect(page.getByLabel("Category *", { exact: true })).toHaveValue("Fashion");
+  await expect(page.getByLabel("Subcategory *")).toHaveValue("Footwear");
+  await expect(page.getByRole("button", { name: "Colour #123456" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Leather", { exact: true })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Product image 1" })).toHaveAttribute("src", oldImage.url);
+  // Orders and shared links use the slug, so it is fixed.
+  await expect(page.getByLabel("Slug *")).toHaveAttribute("readonly", "");
+
+  // A new picture replaces the old one; the old file goes only when the changes are saved.
+  await page.getByRole("button", { name: "Remove image 1" }).click();
+  await page.getByLabel("Upload image 1").setInputFiles(image("new.png"));
+  await expect(page.getByRole("img", { name: "Product image 1" })).toBeVisible();
+  expect(await storedFiles(page)).toContain(oldImage.fileId);
+
+  await page.getByLabel("Product Title *").fill(`${title} v2`);
+  await page.getByLabel("Regular price (₦) *").fill("22000");
+  await page.getByLabel("Sale price (₦), optional").fill("18000");
+  await page.getByLabel("Stock *").fill("9");
+
+  // Meanwhile a buyer bought one: the seller is told before their 9 replaces the 4 left.
+  await setStock(slug, 4);
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByText("The stock changed to 4 while you were editing")).toBeVisible();
+  expect((await storedProduct(slug)).title).toBe(title);
+
+  // Having seen it, the seller keeps 9 (say, a restock) and saves.
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await page.waitForURL(`${SELLER_UI}/dashboard/all-products`);
+  await expect(page.getByText("Changes saved.")).toBeVisible();
+  await expect(page.getByRole("link", { name: `${title} v2`, exact: true })).toBeVisible();
+
+  const stored = await storedProduct(slug);
+  expect(stored).toMatchObject({
+    title: `${title} v2`,
+    regularPriceMinor: 2_200_000,
+    salePriceMinor: 1_800_000,
+    stock: 9,
+    colors: ["#123456"],
+    customProperties: [{ label: "Material", values: ["Leather"] }],
+  });
+  expect(stored.imageUrls).toHaveLength(1);
+  expect(stored.imageUrls[0]).not.toBe(oldImage.url);
+  expect(await storedFiles(page)).not.toContain(oldImage.fileId);
 });

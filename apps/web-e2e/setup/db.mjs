@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import pg from "pg";
-import { E2E } from "./env.mjs";
+import { E2E, SEED } from "./env.mjs";
 
 // One pool per test file: each file closes it when done (the files share a worker).
 let current = null;
@@ -67,7 +67,8 @@ export const latestOrder = async (userId) => {
 /** A product as stored: its prices, whether it is deleted, its images and discount codes. */
 export const storedProduct = async (slug) => {
   const { rows } = await pool.query(
-    `SELECT p.title, p.status, p.stock, p.sale_price_minor::int AS "salePriceMinor",
+    `SELECT p.title, p.status, p.stock, p.sale_price_minor::int AS "salePriceMinor", p.colors,
+            p.custom_properties AS "customProperties",
             p.regular_price_minor::int AS "regularPriceMinor", p.deleted_at IS NOT NULL AS deleted,
             (SELECT array_agg(i.url ORDER BY i.position) FROM product_images i WHERE i.product_id = p.id) AS "imageUrls",
             (SELECT array_agg(d.code) FROM product_discount_codes pd JOIN discount_codes d ON d.id = pd.discount_code_id
@@ -76,6 +77,29 @@ export const storedProduct = async (slug) => {
     [slug],
   );
   return rows[0] ?? null;
+};
+
+/** Adds a product with one stored image to the seed seller's shop, for a test to change. */
+export const addProduct = async ({ title, slug, stock, priceNaira, image }) => {
+  const { rows } = await pool.query(
+    `INSERT INTO products (shop_id, title, slug, category, sub_category, short_description,
+       detailed_description, warranty, regular_price_minor, sale_price_minor, stock, tags, colors,
+       custom_properties, status)
+     SELECT s.id, $2, $3, 'Fashion', 'Footwear', 'A product for an edit test',
+            '<p>Suede upper, crepe sole and a cushioned leather footbed: a light desert boot for everyday wear in town, at work and on weekend trips.</p>',
+            '1 year', $4, $4, $5,
+            ARRAY['boots'], ARRAY['#123456'], '[{"label": "Material", "values": ["Leather"]}]'::jsonb, 'Active'
+     FROM shops s JOIN sellers se ON se.id = s.seller_id WHERE se.email = $1
+     RETURNING id`,
+    [SEED.seller.email, title, slug, priceNaira * 100, stock],
+  );
+  await pool.query("INSERT INTO product_images (product_id, file_id, url) VALUES ($1, $2, $3)", [rows[0].id, image.fileId, image.url]);
+  return rows[0].id;
+};
+
+/** Sets a product's stock behind the seller's back, as an order would. */
+export const setStock = async (slug, stock) => {
+  await pool.query("UPDATE products SET stock = $2 WHERE slug = $1", [slug, stock]);
 };
 
 /** Undoes a test's delete of a product (e.g. the seed product, which other tests buy). */
