@@ -1,24 +1,67 @@
 # Ebuy
 
-Ebuy is a multi-vendor marketplace: buyers shop from many independent sellers,
-each running their own shop.
+A multi-vendor marketplace for Nigeria: buyers shop from many independent
+sellers in one cart, pay online with Paystack or on delivery, and follow each
+shop's part of the order to their door. Sellers run their own shop, and an
+admin team oversees orders, payouts and disputes. Two AI assistants help
+buyers shop and help sellers run their business.
 
-The repository is an npm workspace with Node.js services behind an API gateway
-and two Next.js frontends.
+> **Demo video:** _link coming soon_ · **Live demo:** _being deployed_
+> (payments run in Paystack test mode; no real money moves)
+
+## Features
+
+**Buyers (storefront)**
+- Search and browse products and shops, wishlist, cart across many shops
+- Checkout with delivery prices per shop, discount codes, and Paystack or pay on delivery
+- Order tracking per shop, cancellations, returns and disputes, messages with sellers
+- A shopping assistant that searches the catalogue and fills the cart, asking before it acts
+
+**Sellers (Seller Centre)**
+- Create and edit products with images, sizes, colours and stock; drafts; discount codes
+- Orders to pack and ship, payouts after a 5% commission, delivery prices by state
+- Returns and disputes, buyer messages, reviews, low-stock alerts, custom shop domains
+- A business assistant that reports on sales and stock and proposes changes for approval
+
+**Admins**
+- All orders and sellers; decide disputes with a full or partial refund, or payment to the seller
+
+**Under the hood**
+- Payments are only marked paid after Paystack confirms them (verified webhook, never the browser)
+- Money as integer kobo, stock and payouts changed in database transactions with row locks
+- Sign-in sessions with rotation and per-device sign-out; rate limits; sanitised rich text
+- Published Terms, Privacy Policy (NDPA 2023), Returns and Seller Terms built from the live settings
+
+## Tech
+
+TypeScript throughout · Next.js and React (three sites) · Node.js and Express
+services behind an API gateway · PostgreSQL with parameterised SQL and
+ordered migrations · Redis · Paystack · ImageKit · OpenAI (assistants) ·
+Docker Compose and Caddy for production · Jest, and Playwright browser tests
+against the built stack · GitHub Actions CI
+
+**Tests:** about 650 automated tests (unit, database and browser) run on every push.
+
+## Architecture
+
+The repository is an npm workspace. The sites call the gateway only
+(`NEXT_PUBLIC_SERVER_URI`), and the gateway forwards to the services.
 
 | Path | What it is | Port |
 | --- | --- | --- |
-| `apps/api-gateway` | Express gateway: rate limiting, CORS, proxies `/product/*` to the product service and everything else to the auth service | 8081 |
-| `apps/auth-service` | Buyer and seller accounts: registration with email OTP, login, sessions, password reset, shop onboarding | 6001 |
-| `apps/product-service` | Products, categories, discount codes, image uploads, search, analytics event intake | 6002 |
-| `apps/kafka-service` | Kafka consumer that turns buyer events into user and product analytics | – |
+| `apps/api-gateway` | Express gateway: rate limiting, CORS, routes each request to its service | 8081 |
+| `apps/auth-service` | Buyer and seller accounts: email codes, sign-in sessions, password reset, shops | 6001 |
+| `apps/product-service` | Products, categories, discount codes, images, search, reviews | 6002 |
+| `apps/order-service` | Cart, checkout, Paystack payments and webhooks, orders, payouts, returns and disputes | 6003 |
+| `apps/agent-service` | The shopping and business assistants | 6004 |
+| `apps/kafka-service` | Optional analytics consumer (not needed to run the marketplace) | – |
 | `apps/user-ui` | Storefront (Next.js) | 3000 |
-| `apps/seller-ui` | Seller dashboard (Next.js) | 3001 |
-| `apps/auth-service-e2e` | Smoke tests against a running auth service | – |
-| `packages/` | Shared code imported as `@packages/*`: PostgreSQL access and repositories (`packages/db`), error classes, auth middleware, Redis/ImageKit clients, Kafka helpers, money and id utilities, form components | – |
+| `apps/seller-ui` | Seller Centre (Next.js) | 3001 |
+| `apps/admin-ui` | Admin dashboard (Next.js) | 3002 |
+| `apps/web-e2e` | Playwright browser tests with fake Paystack, ImageKit and AI model | – |
+| `packages/` | Shared code: database repositories, payments, agents, auth middleware, components | – |
 | `db/migrations/` | PostgreSQL schema as ordered SQL migrations | – |
-
-The frontends call the gateway only (`NEXT_PUBLIC_SERVER_URI`).
+| `docs/` | Deployment guide, roadmap, assistant specification | – |
 
 ## Requirements
 
@@ -34,9 +77,10 @@ npm install
 cp .env.example .env                 # fill in real values
 cp apps/user-ui/.env.example apps/user-ui/.env
 cp apps/seller-ui/.env.example apps/seller-ui/.env
+cp apps/admin-ui/.env.example apps/admin-ui/.env
 docker compose up -d                 # PostgreSQL 55432, Redis 56379, Mailpit 51025
 npm run db:migrate                   # creates the schema
-npm run dev                          # all services and both apps
+npm run dev                          # all services and the three sites
 ```
 
 To start only one side, use `npm run dev:services` or `npm run dev:ui`. To start
@@ -80,8 +124,9 @@ docker build -f docker/service.Dockerfile --build-arg SERVICE=auth-service -t eb
 docker run --env-file .env -p 6001:6001 ebuy-auth
 ```
 
-`SERVICE` is one of `api-gateway`, `auth-service`, `product-service` or
-`kafka-service`. Migrations can be run from any of the images:
+`SERVICE` is one of `api-gateway`, `auth-service`, `product-service`,
+`order-service`, `agent-service` or `kafka-service`. For a full production
+deployment with HTTPS, see `docs/deployment.md`. Migrations can be run from any of the images:
 
 ```sh
 docker run --env-file .env ebuy-auth node scripts/migrate.mjs
