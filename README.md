@@ -92,6 +92,16 @@ and can be read at http://localhost:58025; nothing reaches real inboxes.
 
 Never commit `.env` files; only the `.env.example` templates are tracked.
 
+### Demo catalogue
+
+`SEED_DEMO_PASSWORD=... npm run db:seed-demo` fills an empty store with two
+verified shops and 24 products, each with a matching photo copied into your
+ImageKit library. Sign in to the seller site as `yaba.style@example.com` or
+`mama.home@example.com` with that password. Running it again makes the demo
+visible again without touching prices, stock or seller edits. The photos are
+from [Unsplash](https://unsplash.com) under the
+[Unsplash License](https://unsplash.com/license).
+
 ## Scripts
 
 | Command | Description |
@@ -105,6 +115,7 @@ Never commit `.env` files; only the `.env.example` templates are tracked.
 | `npm run e2e:web` | Browser tests (Playwright) against the built stack and all three sites, with its own `ebuy_e2e` database, a fake AI model and a fake Paystack: shopping assistant, checkout (online, cancelled, pay on delivery), seller orders, admin orders and sellers. Run `npm run build` first, stop `npm run dev` (same ports); once: `npx playwright install chromium` |
 | `npm run db:migrate` | Apply pending SQL migrations from `db/migrations` |
 | `npm run db:status` | List applied and pending migrations |
+| `npm run db:seed-demo` | Add the demo shops and products with photos (needs `SEED_DEMO_PASSWORD` and ImageKit) |
 | `npm run start -w apps/<name>` | Run a built service or app |
 
 ## Data layer
