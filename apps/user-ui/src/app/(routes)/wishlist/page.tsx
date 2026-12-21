@@ -7,13 +7,15 @@ import React from "react";
 import { useStore } from "apps/user-ui/src/store";
 import Link from "next/link";
 import Image from "next/image";
+import useCart from "apps/user-ui/src/hooks/useCart";
+import { formatMoney } from "apps/user-ui/src/utils/money";
 
 const WishListPage = () => {
   const { user } = useUser();
 
   const location = useLocationTracking();
   const deviceInfo = useDeviceTracking();
-  const addToCart = useStore((state: any) => state.addToCart);
+  const cart = useCart();
   const removeFromWishlist = useStore((state: any) => state.removeFromWishlist);
   const wishlist = useStore((state: any) => state.wishlist);
 
@@ -41,7 +43,7 @@ const WishListPage = () => {
 
   return (
     <div className="w-full bg-white">
-      <div className="md:[80%] w-[95%] mx-auto min-h-screen">
+      <div className="md:w-[80%] w-[95%] mx-auto min-h-screen">
         {/* Breadcrumb */}
         <div className="pb-[50px]">
           <h1 className="md:pt-[50px] font-medium text-[44px] leading-[1] mb-[16px] font-jost">
@@ -76,22 +78,28 @@ const WishListPage = () => {
                 {wishlist?.map((item: any) => (
                   <tr key={item.id} className="border-b border-b-[#0000000e]">
                     <td className="flex items-center gap-3 p-4">
-                      <Image
-                        src={item.images[0]?.url}
-                        alt={item.title}
-                        width={80}
-                        height={80}
-                        className="rounded"
-                      />
+                      {item.images?.[0]?.url ? (
+                        <Image
+                          src={item.images[0].url}
+                          alt={item.title}
+                          width={80}
+                          height={80}
+                          className="rounded"
+                        />
+                      ) : (
+                        <div className="w-[80px] h-[80px] rounded bg-gray-100" />
+                      )}
                       <span>{item.title}</span>
                     </td>
                     <td className="px-6 text-lg">
-                      ${item?.sale_price.toFixed(2)}
+                      {formatMoney(item?.sale_price, item?.currency)}
                     </td>
 
                     <td>
                       <div className="flex justify-center items-center border border-gray-200 rounded-[20px] w-[90%] p-[2px]">
                         <button
+                          type="button"
+                          aria-label="Decrease quantity"
                           className="text-black cursor-pointer text-xl"
                           onClick={() => decreaseQuantity(item?.id)}
                         >
@@ -99,6 +107,8 @@ const WishListPage = () => {
                         </button>
                         <span className="px-4">{item?.quantity}</span>
                         <button
+                          type="button"
+                          aria-label="Increase quantity"
                           className="text-black cursor-pointer text-xl"
                           onClick={() => increaseQuantity(item?.id)}
                         >
@@ -109,16 +119,27 @@ const WishListPage = () => {
 
                     <td>
                       <button
-                        className="bg-[#2295FF] cursor-pointer text-white px-5 py-2 rounded-md hover:bg-[#007bff] transition-all"
-                        onClick={() =>
-                          addToCart(item, user, location, deviceInfo)
-                        }
+                        type="button"
+                        disabled={cart.contains(item.id) || cart.isUpdating}
+                        className="bg-[#2295FF] cursor-pointer text-white px-5 py-2 rounded-md hover:bg-[#007bff] transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+                        onClick={() => {
+                          cart
+                            .add(
+                              item,
+                              item.quantity ?? 1,
+                              item.selectedOptions ?? {},
+                            )
+                            .catch((error: unknown) => {
+                              console.error("Could not add to cart:", error);
+                            });
+                        }}
                       >
-                        Add to cart
+                        {cart.contains(item.id) ? "In cart" : "Add to cart"}
                       </button>
                     </td>
                     <td>
                       <button
+                        type="button"
                         className="text-[#818487] cursor-pointer hover:text-[#ff1826] transition duration-200"
                         onClick={() => removeItem(item.id)}
                       >

@@ -9,21 +9,33 @@ import {
 
 import {
   Search,
-  Pencil,
   Trash,
-  Eye,
+  Pencil,
+  RotateCcw,
+  ExternalLink,
   Plus,
-  BarChart,
   Star,
   ChevronRight,
+  ImageOff,
 } from "lucide-react";
 
 import Link from "next/link";
+import toast from "react-hot-toast";
 
 import axiosInstance from "apps/seller-ui/src/utils/axiosInstance";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
 import DeleteConfirmationModal from "apps/seller-ui/src/shared/components/modals/delete.confirmation.modal";
+import { fetchOwnShop, SHOP_QUERY_KEY } from "apps/seller-ui/src/shared/modules/shop/shop-api";
+
+const DEFAULT_LOW_STOCK_THRESHOLD = 10;
+const STOREFRONT = (process.env.NEXT_PUBLIC_USER_UI_LINK || "http://localhost:3000").replace(/\/+$/, "");
+const storefrontLink = (slug: string) => `${STOREFRONT}/product/${encodeURIComponent(slug)}`;
+
+const errorMessage = (error: any, fallback: string) => error?.response?.data?.message || fallback;
+
+const money = (amount: number, currency = "NGN") =>
+  new Intl.NumberFormat("en-NG", { style: "currency", currency }).format(amount);
 
 const fetchProducts = async () => {
   const response = await axiosInstance.get("/product/api/get-shop-products");
@@ -35,17 +47,18 @@ const deleteProduct = async (productId: string) => {
 };
 
 const restoreProduct = async (productId: string) => {
-  await axiosInstance.put(`/product/api/update-product/${productId}`);
+  await axiosInstance.put(`/product/api/restore-product/${productId}`);
 };
 
 const ProductList = () => {
   const [globalFilter, setGlobalFilter] = useState("");
-  const [analyticsData, setAnalyticsData] = useState(null);
-  const [showAnalytics, setShowAnalytics] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<any>();
 
   const queryClient = useQueryClient();
+  // The seller's own low-stock threshold, from Settings.
+  const shop = useQuery({ queryKey: SHOP_QUERY_KEY, queryFn: fetchOwnShop });
+  const lowStockThreshold = shop.data?.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD;
 
   const { data: products = [], isLoading } = useQuery({
     queryKey: ["shop-products"],
@@ -61,6 +74,7 @@ const ProductList = () => {
       queryClient.invalidateQueries({ queryKey: ["shop-products"] });
       setShowDeleteModal(false);
     },
+    onError: (error) => toast.error(errorMessage(error, "The product could not be deleted. Please try again.")),
   });
 
   //   Restore product mutation
@@ -70,6 +84,7 @@ const ProductList = () => {
       queryClient.invalidateQueries({ queryKey: ["shop-products"] });
       setShowDeleteModal(false);
     },
+    onError: (error) => toast.error(errorMessage(error, "The product could not be restored. Please try again.")),
   });
 
   const columns = useMemo(
@@ -78,12 +93,24 @@ const ProductList = () => {
         accessorKey: "image",
         header: "Image",
         cell: ({ row }: any) => {
+          const url = row.original.images[0]?.url;
+          // Products can be saved without a photo: show a placeholder.
+          if (!url) {
+            return (
+              <span className="flex w-12 h-12 items-center justify-center rounded-md bg-slate-800 text-slate-500">
+                <ImageOff size={18} aria-hidden="true" />
+                <span className="sr-only">No photo</span>
+              </span>
+            );
+          }
           return (
             <Image
-              src={row.original.images[0]?.url}
-              alt={row.original.images[0]?.url}
+              src={url}
+              alt={row.original.title}
               width={200}
               height={200}
+              // ImageKit already serves sized, compressed images.
+              unoptimized
               className="w-12 h-12 rounded-md object-cover"
             />
           );
@@ -98,21 +125,35 @@ const ProductList = () => {
               ? `${row.original.title.substring(0, 25)}...`
               : row.original.title;
 
-          return (
+          const link = (
             <Link
-              href={`${process.env.NEXT_PUBLIC_USER_UI_LINK}/product/${row.original.slug}`}
+              href={storefrontLink(row.original.slug)}
               className=" text-blue-600 hover:underline"
               title={row.original.title}
             >
               {truncatedTitle}
             </Link>
           );
+          // An admin took it down: buyers cannot see it until Ebuy restores it.
+          if (row.original.removedAt) {
+            return (
+              <div>
+                <span title={row.original.title}>{truncatedTitle}</span>
+                <span className="mt-1 block max-w-xs text-xs text-red-400">
+                  Taken down by Ebuy: {row.original.removalReason}
+                </span>
+              </div>
+            );
+          }
+          return link;
         },
       },
       {
         accessorKey: "price",
         header: "Price",
-        cell: ({ row }: any) => <span>${row.original.sale_price}</span>,
+        cell: ({ row }: any) => (
+          <span>{money(row.original.sale_price, row.original.currency)}</span>
+        ),
       },
 
       {
@@ -120,9 +161,16 @@ const ProductList = () => {
         header: "Stock",
         cell: ({ row }: any) => (
           <span
-            className={row.original.stock < 10 ? "text-red-500" : "text-white"}
+            className={
+              row.original.stock <= lowStockThreshold ? "text-red-400" : "text-white"
+            }
           >
             {row.original.stock} left
+            {row.original.stock <= lowStockThreshold && (
+              <span className="ml-2 rounded bg-red-500/15 px-1.5 py-0.5 text-xs">
+                {row.original.stock === 0 ? "Out of stock" : "Low stock"}
+              </span>
+            )}
           </span>
         ),
       },
@@ -138,47 +186,55 @@ const ProductList = () => {
         ),
       },
       {
-        accessorKey: "rating",
+        accessorKey: "ratings",
         header: "Rating",
-        cell: ({ row }: any) => (
-          <div className="flex items-center gap-1 text-yellow-400">
-            <Star fill="#fdeo47" size={16} />{" "}
-            <span className="text-white">{row.original.rating || 5}</span>
-          </div>
-        ),
+        cell: ({ row }: any) =>
+          row.original.ratings > 0 ? (
+            <div className="flex items-center gap-1 text-yellow-400">
+              <Star fill="#facc15" size={16} />{" "}
+              <span className="text-white">{row.original.ratings.toFixed(1)}</span>
+            </div>
+          ) : (
+            <span className="text-gray-400">No ratings yet</span>
+          ),
       },
       {
         header: "Actions",
         cell: ({ row }: any) => (
           <div className="flex gap-3">
-            <Link
-              href={`/product/${row.original.id}`}
-              className="text-blue-400 hover:text-blue-300 transition"
-            >
-              <Eye size={18} />
-            </Link>
-
-            <Link
-              href={`/product/edit/${row.original.id}`}
-              className="text-yellow-400 hover:text-yellow-300 transition"
-            >
-              <Pencil size={18} />
-            </Link>
-
-            <button className="text-green-400 hover:text-green-300 transition">
-              <BarChart size={18} />
-            </button>
+            {!row.original.removedAt && !row.original.isDeleted && (
+              <a
+                href={storefrontLink(row.original.slug)}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={`View ${row.original.title} in the store`}
+                className="text-blue-400 hover:text-blue-300 transition"
+              >
+                <ExternalLink size={18} aria-hidden />
+              </a>
+            )}
+            {!row.original.isDeleted && (
+              <Link
+                href={`/dashboard/edit-product/${row.original.id}`}
+                aria-label={`Edit ${row.original.title}`}
+                className="text-yellow-400 hover:text-yellow-300 transition"
+              >
+                <Pencil size={18} aria-hidden />
+              </Link>
+            )}
             <button
-              className="text-red-400 hover:text-red-300 transition"
+              type="button"
+              className={`${row.original.isDeleted ? "text-green-400 hover:text-green-300" : "text-red-400 hover:text-red-300"} transition`}
               onClick={() => openDeleteModal(row.original)}
+              aria-label={`${row.original.isDeleted ? "Restore" : "Delete"} ${row.original.title}`}
             >
-              <Trash size={18} />
+              {row.original.isDeleted ? <RotateCcw size={18} aria-hidden /> : <Trash size={18} aria-hidden />}
             </button>
           </div>
         ),
       },
     ],
-    [],
+    [lowStockThreshold],
   );
 
   const table = useReactTable({
@@ -199,13 +255,13 @@ const ProductList = () => {
   return (
     <div className="w-full min-h-screen p-8">
       {/* Header */}
-      <div className="flex justify-between items-center mb-1">
-        <h2 className="text-2xl font-semibold text-white">All Products</h2>
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-1">
+        <h1 className="text-2xl font-semibold text-white">All Products</h1>
         <Link
           href="/dashboard/create-product"
-          className="bg-blue-600 hover:bg-blue-700 text-white py-2 px-4 rounded-md transition"
+          className="inline-flex items-center gap-2 rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-500 outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
         >
-          <Plus size={18} /> Add Product
+          <Plus size={16} aria-hidden="true" /> Add product
         </Link>
       </div>
 
@@ -277,6 +333,7 @@ const ProductList = () => {
             onClose={() => setShowDeleteModal(false)}
             onConfirm={() => deleteMutation.mutate(selectedProduct?.id)}
             onRestore={() => restoreMutation.mutate(selectedProduct?.id)}
+            pending={deleteMutation.isPending || restoreMutation.isPending}
           />
         )}
       </div>

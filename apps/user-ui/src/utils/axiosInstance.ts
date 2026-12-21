@@ -1,70 +1,26 @@
-import axios from "axios";
+import { createApiClient } from "packages/utils/http";
+import { isMainHost, mainHosts } from "./main-hosts";
 
-const axiosInstance = axios.create({
+// On a shop's own domain the page never sends the visitor's Ebuy session
+// (the API refuses credentials from those sites); signing in and buying
+// happen on Ebuy itself.
+const onMainSite =
+  typeof window === "undefined" ||
+  isMainHost(window.location.hostname.toLowerCase(), mainHosts(process.env.NEXT_PUBLIC_MAIN_HOSTS, process.env.NEXT_PUBLIC_MAIN_SITE_URL));
+
+const axiosInstance = createApiClient({
   baseURL: process.env.NEXT_PUBLIC_SERVER_URI,
-  withCredentials: true,
+  refreshPath: "/api/refresh-token",
+  withCredentials: onMainSite,
+  noRefreshPaths: [
+    "/api/user-registration",
+    "/api/verify-user",
+    "/api/login-user",
+    "/api/refresh-token",
+    "/api/forgot-password-user",
+    "/api/verify-forgot-password-user",
+    "/api/reset-password-user",
+  ],
 });
 
-let isRefreshing = false;
-let refreshSubscribers: (() => void)[] = [];
-
-// Handle logout and prevent infinite loops
-const handleLogout = () => {
-  if (window.location.pathname != "/login") {
-    window.location.href = "/login";
-  }
-};
-
-// Handle adding a new access token to queued requests
-const subscribeTokenRefresh = (callback: () => void) => {
-  refreshSubscribers.push(callback);
-};
-
-// Execute queued requests after refresh
-const onRefreshSuccess = () => {
-  refreshSubscribers.forEach((callback) => callback());
-  refreshSubscribers = [];
-};
-
-// Handle API requests
-axiosInstance.interceptors.request.use(
-  (config) => config,
-  (error) => Promise.reject(error),
-);
-
-// Handle expired tokens and refresh logic
-axiosInstance.interceptors.response.use(
-  (response) => response,
-  async (error) => {
-    const originalRequest = error.config;
-
-    // prevent infinte retry loop
-    if (error.response?.status == 401 && !originalRequest._retry) {
-      if (isRefreshing) {
-        return new Promise((resolve) => {
-          subscribeTokenRefresh(() => resolve(axiosInstance(originalRequest)));
-        });
-      }
-      originalRequest._retry = true;
-      isRefreshing = true;
-      try {
-        await axios.post(
-          `${process.env.NEXT_PUBLIC_SERVER_URI}/api/refresh-token`,
-          {},
-          { withCredentials: true },
-        );
-        isRefreshing = false;
-        onRefreshSuccess();
-
-        return axiosInstance(originalRequest);
-      } catch (error) {
-        isRefreshing = false;
-        refreshSubscribers = [];
-        handleLogout();
-        return Promise.reject(error);
-      }
-    }
-    return Promise.reject(error);
-  },
-);
 export default axiosInstance;

@@ -3,42 +3,134 @@ name: CI
 on:
   push:
     branches:
-      - master
+      - main
+      - "refactor/**"
   pull_request:
 
 permissions:
-  actions: read
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  main:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: ebuy
+          POSTGRES_PASSWORD: ebuy
+          POSTGRES_DB: ebuy
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ebuy -d ebuy"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # Catches the emails the auth service sends during its end-to-end tests.
+      mailpit:
+        image: axllent/mailpit:v1.21
+        ports:
+          - 1025:1025
+    env:
+      # Placeholders so the apps can build; no external service is contacted.
+      NEXT_PUBLIC_SERVER_URI: http://localhost:8081
+      NEXT_PUBLIC_USER_UI_LINK: http://localhost:3000
+      POSTGRES_TEST_URL: postgres://ebuy:ebuy@localhost:5432/ebuy_test
+      REDIS_TEST_URL: redis://localhost:6379/15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # The lockfile is maintained with npm 11 (see packageManager).
+      - run: npm install -g npm@11.6.4
+
+      - run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Data layer integration tests
+        run: npm run test:db
+
+      - name: Build
+        run: npm run build
+
+      # The built gateway, services and storefront in a real browser, with
+      # their own database and a fake model instead of OpenAI. Runs before
+      # the auth tests, which leave an auth service on the same port.
+      - name: Browser tests
+        env:
+          E2E_POSTGRES_URL: postgres://ebuy:ebuy@localhost:5432/ebuy_e2e
+          E2E_REDIS_URL: redis://localhost:6379/14
+        run: |
+          npx playwright install --with-deps chromium
+          npm run e2e:web
+      - name: Browser test report (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-report
+          path: |
+            apps/web-e2e/playwright-report
+            apps/web-e2e/test-results
+          retention-days: 7
+
+      # The built auth service, started for real against the CI database
+      # and Redis, then exercised over HTTP.
+      - name: Auth service end-to-end tests
+        env:
+          POSTGRES_URL: postgres://ebuy:ebuy@localhost:5432/ebuy
+          REDIS_DATABASE_URL: redis://localhost:6379
+          ACCESS_TOKEN_SECRET: ci-only-access-token-secret-not-used-anywhere-else
+          SMTP_HOST: localhost
+          SMTP_PORT: "1025"
+          CORS_ORIGINS: http://localhost:3000
+        run: |
+          npm run db:migrate
+          node apps/auth-service/dist/main.js > auth-service.log 2>&1 &
+          npm run e2e
+      - name: Auth service log (on failure)
+        if: failure()
+        run: cat auth-service.log || true
+
+  # The production deployment files are valid (no images are built here).
+  deploy-files:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          filter: tree:0
-          fetch-depth: 0
-
-      
-      # This enables task distribution via Nx Cloud
-      # Run this command as early as possible, before dependencies are installed
-      # Learn more at https://nx.dev/ci/reference/nx-cloud-cli#npx-nxcloud-startcirun
-      # Uncomment this line to enable task distribution
-      # - run: npx nx start-ci-run --distribute-on="3 linux-medium-js" --stop-agents-after="build"
-
-      
-      # Cache node_modules
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: 'npm'
-       
-      - run: npm ci
-
-
-      # Prepend any command with "nx-cloud record --" to record its logs to Nx Cloud
-      # - run: npx nx-cloud record -- echo Hello World
-      - run: npx nx run-many -t lint test build typecheck
-      # Nx Cloud recommends fixes for failures to help you get CI green faster. Learn more: https://nx.dev/ci/features/self-healing-ci
-      - run: npx nx fix-ci
-        if: always()
+      - name: Compose file
+        run: |
+          printf 'MAIN_DOMAIN=example.test\nACME_EMAIL=ops@example.test\nPOSTGRES_PASSWORD=x\nCOMPANY_NAME=Example Ltd\nCOMPANY_ADDRESS=1 Example Road, Lagos\nSUPPORT_EMAIL=help@example.test\nPLATFORM_COMMISSION_BPS=500\nSHIPPING_FLAT_FEE_PER_SHOP=1500\n' > ci.env
+          cp ci.env .env.production
+          docker compose --env-file ci.env -f docker-compose.prod.yml config --quiet
+      - name: Caddyfile
+        run: >-
+          docker run --rm -e MAIN_DOMAIN=example.test -e ACME_EMAIL=ops@example.test
+          -v "$PWD/docker/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine
+          caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Shell scripts
+        run: shellcheck scripts/*.sh

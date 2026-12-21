@@ -1,8 +1,12 @@
-import { Controller } from "react-hook-form";
+import { useState } from "react";
+import { Controller, useWatch } from "react-hook-form";
 
 const sizes = ["XS", "S", "M", "L", "XL", "XXL", "3XL"];
 
 const SizeSelector = ({ control, errors }: any) => {
+  const selected: string[] | undefined = useWatch({ control, name: "sizes" });
+  // A product's own sizes outside the usual list (e.g. shoe sizes) stay offered, so they can be unticked and back.
+  const [extraSizes] = useState<string[]>(() => (selected ?? []).filter((size) => !sizes.includes(size)));
   return (
     <div className="mt-2">
       <label className="block text-gray-300 mb-1">Sizes</label>
@@ -11,13 +15,14 @@ const SizeSelector = ({ control, errors }: any) => {
         control={control}
         render={({ field }) => (
           <div className="flex gap-2 flex-wrap">
-            {sizes.map((size) => {
+            {[...sizes, ...extraSizes].map((size: string) => {
               const isSelected = (field.value || []).includes(size);
 
               return (
                 <button
                   type="button"
                   key={size}
+                  aria-pressed={isSelected}
                   onClick={() =>
                     field.onChange(
                       isSelected

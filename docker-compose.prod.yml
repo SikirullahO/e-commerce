@@ -1,0 +1,161 @@
+# Production on one server: Caddy (HTTPS) in front of the web apps and the
+# API, with Postgres and Redis on a private network. See docs/deployment.md.
+#
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+#
+# .env.production is never committed; start from .env.production.example.
+# Only Caddy publishes ports (80 and 443); everything else is internal.
+name: ebuy
+
+x-node-service: &node-service
+  restart: unless-stopped
+  env_file: .env.production
+  environment: &node-env
+    NODE_ENV: production
+    # Containers reach each other by service name.
+    AUTH_SERVICE_URL: http://auth-service:6001
+    PRODUCT_SERVICE_URL: http://product-service:6002
+    ORDER_SERVICE_URL: http://order-service:6003
+    AGENT_SERVICE_URL: http://agent-service:6004
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    migrate: { condition: service_completed_successfully }
+
+x-ui-build-args: &ui-build-args
+  NEXT_PUBLIC_SERVER_URI: https://api.${MAIN_DOMAIN:?set MAIN_DOMAIN}
+  NEXT_PUBLIC_USER_UI_LINK: https://${MAIN_DOMAIN}
+  NEXT_PUBLIC_SELLER_UI_LINK: https://seller.${MAIN_DOMAIN}
+  NEXT_PUBLIC_MAIN_SITE_URL: https://${MAIN_DOMAIN}
+  NEXT_PUBLIC_MAIN_HOSTS: ${MAIN_DOMAIN},www.${MAIN_DOMAIN}
+  # The storefront's policies name the business and state these settings
+  # (ui.Dockerfile refuses to build the storefront without the first three).
+  NEXT_PUBLIC_COMPANY_NAME: ${COMPANY_NAME:-}
+  NEXT_PUBLIC_COMPANY_ADDRESS: ${COMPANY_ADDRESS:-}
+  NEXT_PUBLIC_SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
+  NEXT_PUBLIC_COMMISSION_BPS: ${PLATFORM_COMMISSION_BPS:-}
+  NEXT_PUBLIC_FLAT_DELIVERY_NAIRA: ${SHIPPING_FLAT_FEE_PER_SHOP:-}
+  NEXT_PUBLIC_RETURN_WINDOW_DAYS: ${RETURN_WINDOW_DAYS:-}
+  NEXT_PUBLIC_CASE_ANSWER_DAYS: ${CASE_ANSWER_DAYS:-}
+  NEXT_PUBLIC_CASE_ESCALATION_DAYS: ${CASE_ESCALATION_DAYS:-}
+  NEXT_PUBLIC_ORDER_RESERVATION_MINUTES: ${ORDER_RESERVATION_MINUTES:-}
+  NEXT_PUBLIC_AGENT_SESSION_RETENTION_DAYS: ${AGENT_SESSION_RETENTION_DAYS:-}
+  NEXT_PUBLIC_AGENT_MEMORY_RETENTION_DAYS: ${AGENT_MEMORY_RETENTION_DAYS:-}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ebuy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ebuy
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ebuy -d ebuy"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Saved to disk, so sign-in limits and one-time codes survive a restart.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Applies new database migrations, then exits; the services wait for it.
+  migrate:
+    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SERVICE: auth-service } }
+    image: ebuy-auth-service
+    env_file: .env.production
+    command: ["node", "scripts/migrate.mjs"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api-gateway:
+    <<: *node-service
+    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SERVICE: api-gateway } }
+    environment: { <<: *node-env, PORT: "8081" }
+    healthcheck: &node-health
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:$${PORT}/health > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  auth-service:
+    <<: *node-service
+    image: ebuy-auth-service
+    environment: { <<: *node-env, PORT: "6001" }
+    healthcheck: *node-health
+
+  product-service:
+    <<: *node-service
+    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SERVICE: product-service } }
+    environment: { <<: *node-env, PORT: "6002" }
+    healthcheck: *node-health
+
+  order-service:
+    <<: *node-service
+    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SERVICE: order-service } }
+    environment: { <<: *node-env, PORT: "6003" }
+    healthcheck: *node-health
+
+  agent-service:
+    <<: *node-service
+    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SERVICE: agent-service } }
+    environment: { <<: *node-env, AGENT_PORT: "6004", PORT: "6004" }
+    healthcheck: *node-health
+
+  user-ui:
+    build: { context: ., dockerfile: docker/ui.Dockerfile, args: { APP: user-ui, <<: *ui-build-args } }
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      # The storefront's server calls the API on the private network.
+      API_INTERNAL_URL: http://api-gateway:8081
+      # Read at start-up by the shop-domain proxy: these hosts are Ebuy itself.
+      MAIN_HOSTS: ${MAIN_DOMAIN},www.${MAIN_DOMAIN}
+    depends_on: [api-gateway]
+
+  seller-ui:
+    build: { context: ., dockerfile: docker/ui.Dockerfile, args: { APP: seller-ui, <<: *ui-build-args } }
+    restart: unless-stopped
+    environment: { PORT: "3001" }
+    depends_on: [api-gateway]
+
+  admin-ui:
+    build: { context: ., dockerfile: docker/ui.Dockerfile, args: { APP: admin-ui, <<: *ui-build-args } }
+    restart: unless-stopped
+    environment: { PORT: "3002" }
+    depends_on: [api-gateway]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      MAIN_DOMAIN: ${MAIN_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [user-ui, seller-ui, admin-ui, api-gateway, product-service]
+
+volumes:
+  postgres-data:
+  redis-data:
+  caddy-data:
+  caddy-config:

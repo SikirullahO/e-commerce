@@ -16,6 +16,7 @@ type FormData = {
 const ForgotPassword = () => {
   const [otp, setOtp] = useState(["", "", "", ""]);
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [resetToken, setResetToken] = useState<string | null>(null);
   const [step, setStep] = useState<"email" | "otp" | "reset">("email");
   const [serverError, setServerError] = useState<string | null>(null);
   const [canResend, setCanResend] = useState(true);
@@ -74,7 +75,8 @@ const ForgotPassword = () => {
       );
       return response.data;
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
+      setResetToken(data?.resetToken ?? null);
       setStep("reset");
       setServerError(null);
     },
@@ -87,14 +89,15 @@ const ForgotPassword = () => {
 
   const resetPasswordMutation = useMutation({
     mutationFn: async ({ password }: { password: string }) => {
-      if (!password) return;
+      if (!password || !userEmail || !resetToken) return;
       const response = await axios.post(
         `${process.env.NEXT_PUBLIC_SERVER_URI}/api/reset-password-user`,
-        { email: userEmail, newPassword: password }
+        { email: userEmail, newPassword: password, resetToken }
       );
       return response.data;
     },
     onSuccess: () => {
+      setResetToken(null);
       setStep("email");
       toast.success(
         "Password reset successfully! Please login with your new password."
@@ -105,7 +108,7 @@ const ForgotPassword = () => {
     onError: (error: AxiosError) => {
       const errorMessage = (error.response?.data as { message?: string })
         ?.message;
-      setServerError(errorMessage || "Failed ro reset password. Try again!");
+      setServerError(errorMessage || "Failed to reset password. Try again!");
     },
   });
 
@@ -113,7 +116,7 @@ const ForgotPassword = () => {
     index: number,
     e: React.KeyboardEvent<HTMLInputElement>
   ) => {
-    if (e.key == "Backspace" && !otp[index] && index > 0) {
+    if (e.key === "Backspace" && !otp[index] && index > 0) {
       inputRefs.current[index - 1]?.focus();
     }
   };
@@ -148,10 +151,10 @@ const ForgotPassword = () => {
       </p>
       <div className="w-full flex justify-center">
         <div className="md:w-[480px] p-8 bg-white shadow rounded-lg">
-          {step == "email" && (
+          {step === "email" && (
             <>
               <h3 className="text-3xl font-semibold text-center mb-2">
-                Login to Eshop
+                Login to Ebuy
               </h3>
               <p className="text-center text-gray-500 mb-4">
                 Go back to?{" "}
@@ -164,7 +167,7 @@ const ForgotPassword = () => {
                 <label className="block text-gray-700 mb-1">Email</label>
                 <input
                   type="email"
-                  placeholder="support@becodemy.com"
+                  placeholder="you@example.com"
                   className="w-full p-2 border border-gray-300 outline-0 !rounded mb-1"
                   {...register("email", {
                     required: "Email is required",
@@ -195,7 +198,7 @@ const ForgotPassword = () => {
             </>
           )}
 
-          {step == "otp" && (
+          {step === "otp" && (
             <>
               <h3 className="text-xl font-semibold text-center mb-4">
                 Enter OTP
@@ -243,7 +246,7 @@ const ForgotPassword = () => {
             </>
           )}
 
-          {step == "reset" && (
+          {step === "reset" && (
             <>
               <h3 className="text-xl font-semibold text-center mb-4">
                 Reset Password

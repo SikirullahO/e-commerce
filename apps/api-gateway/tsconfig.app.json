@@ -1,11 +1,23 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "dist",
-    "types": ["node", "express"],
-    "rootDir": "../../",
-    "tsBuildInfoFile": "dist/tsconfig.app.tsbuildinfo"
+    "types": [
+      "node",
+      "express"
+    ],
+    "rootDir": "../../"
   },
-  "include": ["src/**/*.ts", "../../generated/**/*.ts"],
-  "exclude": []
+  "include": [
+    "src/**/*.ts",
+    "../../packages/**/*.ts"
+  ],
+  "exclude": [
+    "dist",
+    "src/**/*.spec.ts",
+    "src/**/*.test.ts",
+    "../../packages/**/*.spec.ts",
+    "../../packages/**/*.test.ts",
+    "../../packages/**/eval/**",
+    "../../packages/**/test/**"
+  ]
 }

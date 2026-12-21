@@ -4,16 +4,14 @@
     {
       "type": "node",
       "request": "launch",
-      "name": "Debug @e-commerce/auth-service with Nx",
-      "runtimeExecutable": "npx",
-      "runtimeArgs": [
-        "nx",
-        "serve",
-        "@e-commerce/auth-service"
+      "name": "Debug api-gateway",
+      "program": "${workspaceFolder}/scripts/build-service.mjs",
+      "args": [
+        "api-gateway",
+        "--watch"
       ],
-      "env": {
-        "NODE_OPTIONS": "--inspect=9229"
-      },
+      "cwd": "${workspaceFolder}",
+      "autoAttachChildProcesses": true,
       "console": "integratedTerminal",
       "internalConsoleOptions": "neverOpen",
       "skipFiles": [
@@ -21,23 +19,21 @@
       ],
       "sourceMaps": true,
       "outFiles": [
-        "${workspaceFolder}/apps/auth-service/dist/**/*.(m|c|)js",
+        "${workspaceFolder}/apps/api-gateway/dist/**/*.js",
         "!**/node_modules/**"
       ]
     },
     {
       "type": "node",
       "request": "launch",
-      "name": "Debug @e-commerce/api-gateway with Nx",
-      "runtimeExecutable": "npx",
-      "runtimeArgs": [
-        "nx",
-        "serve",
-        "@e-commerce/api-gateway"
+      "name": "Debug auth-service",
+      "program": "${workspaceFolder}/scripts/build-service.mjs",
+      "args": [
+        "auth-service",
+        "--watch"
       ],
-      "env": {
-        "NODE_OPTIONS": "--inspect=9230"
-      },
+      "cwd": "${workspaceFolder}",
+      "autoAttachChildProcesses": true,
       "console": "integratedTerminal",
       "internalConsoleOptions": "neverOpen",
       "skipFiles": [
@@ -45,23 +41,21 @@
       ],
       "sourceMaps": true,
       "outFiles": [
-        "${workspaceFolder}/apps/api-gateway/dist/**/*.(m|c|)js",
+        "${workspaceFolder}/apps/auth-service/dist/**/*.js",
         "!**/node_modules/**"
       ]
     },
     {
       "type": "node",
       "request": "launch",
-      "name": "Debug @e-commerce/product-service with Nx",
-      "runtimeExecutable": "npx",
-      "runtimeArgs": [
-        "nx",
-        "serve",
-        "@e-commerce/product-service"
+      "name": "Debug product-service",
+      "program": "${workspaceFolder}/scripts/build-service.mjs",
+      "args": [
+        "product-service",
+        "--watch"
       ],
-      "env": {
-        "NODE_OPTIONS": "--inspect=9231"
-      },
+      "cwd": "${workspaceFolder}",
+      "autoAttachChildProcesses": true,
       "console": "integratedTerminal",
       "internalConsoleOptions": "neverOpen",
       "skipFiles": [
@@ -69,23 +63,21 @@
       ],
       "sourceMaps": true,
       "outFiles": [
-        "${workspaceFolder}/apps/product-service/dist/**/*.(m|c|)js",
+        "${workspaceFolder}/apps/product-service/dist/**/*.js",
         "!**/node_modules/**"
       ]
     },
     {
       "type": "node",
       "request": "launch",
-      "name": "Debug @e-commerce/kafka-service with Nx",
-      "runtimeExecutable": "npx",
-      "runtimeArgs": [
-        "nx",
-        "serve",
-        "@e-commerce/kafka-service"
+      "name": "Debug kafka-service",
+      "program": "${workspaceFolder}/scripts/build-service.mjs",
+      "args": [
+        "kafka-service",
+        "--watch"
       ],
-      "env": {
-        "NODE_OPTIONS": "--inspect=9232"
-      },
+      "cwd": "${workspaceFolder}",
+      "autoAttachChildProcesses": true,
       "console": "integratedTerminal",
       "internalConsoleOptions": "neverOpen",
       "skipFiles": [
@@ -93,7 +85,7 @@
       ],
       "sourceMaps": true,
       "outFiles": [
-        "${workspaceFolder}/apps/kafka-service/dist/**/*.(m|c|)js",
+        "${workspaceFolder}/apps/kafka-service/dist/**/*.js",
         "!**/node_modules/**"
       ]
     }

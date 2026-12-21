@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/.next
+.git
+.nx
+tmp
+**/*.log
+**/.env
+**/.env.*
+!**/.env.example

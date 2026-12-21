@@ -1,22 +1,24 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "out-tsc/auth-service",
-    "types": ["node"],
-    "rootDir": "../../",
-    "tsBuildInfoFile": "out-tsc/auth-service/tsconfig.app.tsbuildinfo"
+    "types": [
+      "node"
+    ],
+    "rootDir": "../../"
   },
   "include": [
     "src/**/*.ts",
-    "../../packages/**/*.ts",
-    "../../generated/**/*.ts"
+    "../../packages/**/*.ts"
   ],
   "exclude": [
     "out-tsc",
     "dist",
-    "jest.config.ts",
-    "jest.config.cts",
+    "jest.config.cjs",
     "src/**/*.spec.ts",
-    "src/**/*.test.ts"
+    "src/**/*.test.ts",
+    "../../packages/**/*.spec.ts",
+    "../../packages/**/*.test.ts",
+    "../../packages/**/eval/**",
+    "../../packages/**/test/**"
   ]
 }

@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import ProductImage from "apps/user-ui/src/shared/components/product-image";
 import React, { useState } from "react";
 import Ratings from "../ratings";
 import { Heart, MapPin, X } from "lucide-react";
@@ -9,6 +10,9 @@ import useUser from "apps/user-ui/src/hooks/useUser";
 import useLocationTracking from "apps/user-ui/src/hooks/useLocationTracking";
 import useDeviceTracking from "apps/user-ui/src/hooks/useDeviceTracking";
 import { useStore } from "apps/user-ui/src/store";
+import useCart from "apps/user-ui/src/hooks/useCart";
+import { formatMoney } from "apps/user-ui/src/utils/money";
+import { inboxLink } from "apps/user-ui/src/api/chat";
 
 const ProductDetailsCard = ({
   data,
@@ -22,16 +26,16 @@ const ProductDetailsCard = ({
   const [quantity, setQuantity] = useState(1);
   const [isSizeSelected, setIsSizeSelected] = useState(data?.sizes?.[0] || "");
 
-  const user = useUser();
+  const { user } = useUser();
   const location = useLocationTracking();
   const deviceInfo = useDeviceTracking();
   const addToWishlist = useStore((state: any) => state.addToWishlist);
   const removeFromWishlist = useStore((state: any) => state.removeFromWishlist);
-  const addToCart = useStore((state: any) => state.addToCart);
   const wishlist = useStore((state: any) => state.wishlist);
   const isWishlisted = wishlist.some((item: any) => item.id === data.id);
-  const cart = useStore((state: any) => state.cart);
-  const isInCart = cart.some((item: any) => item.id === data.id);
+  const cart = useCart();
+  const isInCart = cart.contains(data.id);
+  const outOfStock = (data?.stock ?? 0) <= 0;
 
   const estimatedDelivery = new Date();
   estimatedDelivery.setDate(estimatedDelivery.getDate() + 5);
@@ -48,12 +52,11 @@ const ProductDetailsCard = ({
       >
         <div className="w-full flex flex-col md:flex-row">
           <div className="w-full md:w-1/2 h-full">
-            <Image
+            <ProductImage
               src={data?.images?.[activeImage]?.url}
-              alt={data?.images?.[activeImage].url}
-              width={400}
-              height={400}
-              className="w-full rounded-lg object-contain"
+              alt={data?.title ?? "Product image"}
+              eager
+              className="w-full h-[360px] rounded-lg object-contain"
             />
             {/* Thumnails */}
             <div className="flex gap-2 mt-4">
@@ -63,12 +66,10 @@ const ProductDetailsCard = ({
                   className={`cursor-pointer border rounded-md ${activeImage === index ? "border-gray-500 pt-1" : "border-transparent "}`}
                   onClick={() => setActiveImage(index)}
                 >
-                  <Image
+                  <ProductImage
                     src={img?.url}
-                    alt={`Thumbnail ${index}`}
-                    width={80}
-                    height={80}
-                    className="rounded-md"
+                    alt={`Thumbnail ${index + 1}`}
+                    className="rounded-md w-[80px] h-[80px] object-cover"
                   />
                 </div>
               ))}
@@ -80,13 +81,19 @@ const ProductDetailsCard = ({
             <div className="border-b relative pb-3 border-gray-200 flex items-center justify-between">
               <div className="flex items-start gap-3">
                 {/* Shop Logo */}
-                <Image
-                  src={data?.Shop?.avatar}
-                  alt="Shop Logo"
-                  width={60}
-                  height={60}
-                  className="rounded-full w-[60px] h-[60px] object-cover"
-                />
+                {data?.Shop?.avatar?.url ? (
+                  <Image
+                    src={data.Shop.avatar.url}
+                    alt="Shop Logo"
+                    width={60}
+                    height={60}
+                    className="rounded-full w-[60px] h-[60px] object-cover"
+                  />
+                ) : (
+                  <div className="rounded-full w-[60px] h-[60px] bg-gray-200 flex items-center justify-center text-xl font-semibold text-gray-600">
+                    {data?.Shop?.name?.charAt(0)?.toUpperCase() ?? "?"}
+                  </div>
+                )}
                 <div>
                   <Link
                     href={`/shop/${data?.Shop?.id}`}
@@ -96,7 +103,7 @@ const ProductDetailsCard = ({
                   </Link>
                   {/* Shop Ratings */}
                   <span className="block mt-1">
-                    <Ratings rating={data?.Shop?.ratings} />
+                    <Ratings rating={data?.Shop?.ratings} size={14} showValue />
                   </span>
 
                   {/* Shop Location */}
@@ -109,7 +116,9 @@ const ProductDetailsCard = ({
                   <button
                     className="flex cursor-pointer items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium"
                     onClick={() =>
-                      router.push(`/inbox?shopId=${data?.Shop?.id}`)
+                      router.push(
+                        inboxLink(data?.Shop?.id, { productId: data?.id, label: data?.title }),
+                      )
                     }
                   >
                     💬 Chat with Seller
@@ -121,12 +130,7 @@ const ProductDetailsCard = ({
                 </div>
                 <h3 className="text-xl font-semibold mt-3">{data?.title}</h3>
                 <p className="mt-2 text-gray-700 whitespace-pre-wrap w-full">
-                  {data?.short_description}{" "}
-                  {/* {`Lorem ipsum dolor sit amet consectetur
-                     adipisicing elit. Nesciunt rerum dolore aspernatur similique
-                     expedita impedit ducimus quo suit in vitae. Explicabo cupiditate
-                     reprehenderit minus iste quaerat fugit dolorem sapiente! ..
-                    `} */}
+                  {data?.short_description}
                 </p>
                 {/* Brand */}
                 {data?.brand && (
@@ -178,17 +182,19 @@ const ProductDetailsCard = ({
                 {/* Price Section */}
                 <div className="mt-5 flex items-center gap-4">
                   <h3 className="text-2xl font-semibold text-gray-900">
-                    ${data?.sale_price}
+                    {formatMoney(data?.sale_price, data?.currency)}
                   </h3>
                   {data?.regular_price && (
                     <h3 className="text-lg text-red-600 line-through">
-                      ${data?.regular_price}
+                      {formatMoney(data?.regular_price, data?.currency)}
                     </h3>
                   )}
                 </div>
                 <div className="mt-5 flex items-center gap-5">
                   <div className="flex items-center rounded-md">
                     <button
+                      type="button"
+                      aria-label="Decrease quantity"
                       className="px-3 cursor-pointer py-1 bg-gray-300 hover:bg-gray-400   text-black font-semibold rounded-l-md"
                       onClick={() =>
                         setQuantity((prev) => Math.max(1, prev - 1))
@@ -198,60 +204,70 @@ const ProductDetailsCard = ({
                     </button>
                     <span className="px-4 bg-gray-100 py-1">{quantity}</span>
                     <button
-                      className="px-3 py-1 cursor-pointer bg-gray-300 hover:bg-gray-400   text-black font-semibold rounded-r-md"
-                      onClick={() => setQuantity((prev) => prev + 1)}
+                      type="button"
+                      aria-label="Increase quantity"
+                      disabled={quantity >= (data?.stock ?? 0)}
+                      className="px-3 py-1 cursor-pointer bg-gray-300 hover:bg-gray-400   text-black font-semibold rounded-r-md disabled:opacity-50"
+                      onClick={() =>
+                        setQuantity((prev) =>
+                          Math.min(prev + 1, data?.stock ?? prev),
+                        )
+                      }
                     >
                       +
                     </button>
                   </div>
                   <button
-                    disabled={isInCart}
-                    onClick={() =>
-                      addToCart(
-                        {
-                          ...data,
-                          quantity,
-                          selectedOptions: {
-                            color: isSelected,
-                            size: isSizeSelected,
-                          },
-                        },
-                        user,
-                        location,
-                        deviceInfo,
-                      )
-                    }
-                    className={`flex items-center gap-2 px-4 py-2 bg-[#ff5722] hover:bg-[#e64a19] text-white font-medium rounded-lg transition ${isInCart ? "cursor-not-allowed" : "cursor-pointer"}`}
+                    type="button"
+                    disabled={isInCart || outOfStock || cart.isUpdating}
+                    onClick={() => {
+                      cart
+                        .add(data, quantity, {
+                          color: isSelected,
+                          size: isSizeSelected,
+                        })
+                        .catch((error: unknown) => {
+                          console.error("Could not add to cart:", error);
+                        });
+                    }}
+                    className="flex items-center gap-2 px-4 py-2 bg-[#ff5722] hover:bg-[#e64a19] text-white font-medium rounded-lg transition disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    <CartIcon /> Add to Cart
+                    <CartIcon /> {isInCart ? "In Cart" : "Add to Cart"}
                   </button>
-                  <button className="opacity-[.7] cursor-pointer hover:opacity-100 hover:scale-110 transition">
+                  <button
+                    type="button"
+                    aria-label={
+                      isWishlisted ? "Remove from wishlist" : "Add to wishlist"
+                    }
+                    aria-pressed={isWishlisted}
+                    className="opacity-[.7] cursor-pointer hover:opacity-100 hover:scale-110 transition"
+                    onClick={() =>
+                      isWishlisted
+                        ? removeFromWishlist(
+                            data.id,
+                            user,
+                            location,
+                            deviceInfo,
+                          )
+                        : addToWishlist(
+                            {
+                              ...data,
+                              quantity,
+                              selectedOptions: {
+                                color: isSelected,
+                                size: isSizeSelected,
+                              },
+                            },
+                            user,
+                            location,
+                            deviceInfo,
+                          )
+                    }
+                  >
                     <Heart
                       size={30}
                       fill={isWishlisted ? "red" : "transparent"}
                       color={isWishlisted ? "transparent" : "black"}
-                      onClick={() =>
-                        isWishlisted
-                          ? removeFromWishlist(
-                              data.id,
-                              user,
-                              location,
-                              deviceInfo,
-                            )
-                          : addToWishlist(
-                              {
-                                ...data,
-                                quantity,
-                                selectedOptions: {
-                                  color: isSelected,
-                                  size: isSizeSelected,
-                                },
-                              },
-                              user,
-                              location,
-                              deviceInfo,
-                            )
-                      }
                     />
                   </button>
                 </div>

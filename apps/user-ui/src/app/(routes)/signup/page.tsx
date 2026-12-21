@@ -62,7 +62,7 @@ const Signup = () => {
       startResendTimer();
     },
   });
-  9;
+
   const verifyOtpMutation = useMutation({
     mutationFn: async () => {
       if (!userData) return;
@@ -97,7 +97,7 @@ const Signup = () => {
     index: number,
     e: React.KeyboardEvent<HTMLInputElement>,
   ) => {
-    if (e.key == "Backspace" && !otp[index] && index > 0) {
+    if (e.key === "Backspace" && !otp[index] && index > 0) {
       inputRefs.current[index - 1]?.focus();
     }
   };
@@ -119,7 +119,7 @@ const Signup = () => {
       <div className="w-full flex justify-center">
         <div className="md:w-[480px] p-8 bg-white shadow rounded-lg">
           <h3 className="text-3xl font-semibold text-center mb-2">
-            Signup to Eshop
+            Sign up to Ebuy
           </h3>
           <p className="text-center text-gray-500 mb-4">
             Already have an account?{" "}
@@ -139,22 +139,22 @@ const Signup = () => {
               <label className="block text-gray-700 mb-1">Name</label>
               <input
                 type="text"
-                placeholder="sikirullah"
+                placeholder="Your full name"
                 className="w-full p-2 border border-gray-300 outline-0 !rounded mb-1"
                 {...register("name", {
                   required: "Name is required",
                 })}
               />
-              {errors.email && (
+              {errors.name && (
                 <p className="text-red-500 text-sm">
-                  {String(errors.email.message)}
+                  {String(errors.name.message)}
                 </p>
               )}
 
               <label className="block text-gray-700 mb-1">Email</label>
               <input
                 type="email"
-                placeholder="support@becodemy.com"
+                placeholder="you@example.com"
                 className="w-full p-2 border border-gray-300 outline-0 !rounded mb-1"
                 {...register("email", {
                   required: "Email is required",
@@ -204,6 +204,11 @@ const Signup = () => {
               >
                 {signupMutation.isPending ? "Signing up ..." : "Signup"}
               </button>
+              <p className="mt-3 text-center text-xs text-gray-500">
+                By signing up you agree to our{" "}
+                <Link href="/terms" className="underline">Terms of Service</Link> and{" "}
+                <Link href="/privacy" className="underline">Privacy Policy</Link>.
+              </p>
             </form>
           ) : (
             <div>

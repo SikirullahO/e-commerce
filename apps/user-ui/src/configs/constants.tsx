@@ -17,6 +17,7 @@ export const navItems: NavItemsTypes[] = [
   },
   {
     title: "Become a Seller",
-    href: "/become-seller",
+    // The seller dashboard is a separate app.
+    href: `${process.env.NEXT_PUBLIC_SELLER_UI_LINK ?? ""}/signup`,
   },
 ];

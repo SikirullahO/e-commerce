@@ -1,0 +1,12 @@
+{
+  "name": "@e-commerce/order-service",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "dev": "node ../../scripts/build-service.mjs order-service --watch",
+    "build": "node ../../scripts/build-service.mjs order-service",
+    "start": "cd ../.. && node --enable-source-maps apps/order-service/dist/main.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "jest -c jest.config.cjs"
+  }
+}

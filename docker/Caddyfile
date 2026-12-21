@@ -1,0 +1,68 @@
+# HTTPS for Ebuy and for shops' own domains (docker-compose.prod.yml).
+# Certificates come from Let's Encrypt automatically and renew themselves.
+
+{
+	email {$ACME_EMAIL}
+	# Shops' domains get a certificate on their first visit, but only once
+	# Ebuy confirms the domain is verified and its shop is open: nobody can
+	# make this server request certificates for domains they do not control.
+	on_demand_tls {
+		ask http://product-service:6002/api/domains/tls-allowed
+	}
+}
+
+(secure_headers) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
+# The storefront.
+{$MAIN_DOMAIN}, www.{$MAIN_DOMAIN} {
+	import secure_headers
+	reverse_proxy user-ui:3000
+}
+
+# Seller and admin dashboards: never shown inside another site's frame.
+seller.{$MAIN_DOMAIN} {
+	import secure_headers
+	header X-Frame-Options "DENY"
+	reverse_proxy seller-ui:3001
+}
+
+admin.{$MAIN_DOMAIN} {
+	import secure_headers
+	header X-Frame-Options "DENY"
+	reverse_proxy admin-ui:3002
+}
+
+# The API. Health checks stay inside the server network.
+api.{$MAIN_DOMAIN} {
+	import secure_headers
+	@health path /health /*/health
+	respond @health 404
+	reverse_proxy api-gateway:8081
+}
+
+# Where shops point their domains (SHOP_DOMAIN_TARGET), and the shops' own
+# domains themselves: the storefront decides which shop a host shows.
+shops.{$MAIN_DOMAIN} {
+	import secure_headers
+	reverse_proxy user-ui:3000
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	header {
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+	reverse_proxy user-ui:3000
+}

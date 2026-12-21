@@ -1,17 +1,27 @@
-import { waitForPortOpen } from '@nx/node/utils';
+import { authServiceUrl } from "./service-url";
 
-/* eslint-disable */
-var __TEARDOWN_MESSAGE__: string;
+const TIMEOUT_MS = 30_000;
+const RETRY_DELAY_MS = 500;
 
-module.exports = async function() {
-  // Start services that that the app needs to run (e.g. database, docker-compose, etc.).
-  console.log('\nSetting up...\n');
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  const host = process.env.HOST ?? 'localhost';
-  const port = process.env.PORT ? Number(process.env.PORT) : 3000;
-  await waitForPortOpen(port, { host });
+/** Waits until the auth service answers HTTP requests. */
+module.exports = async function waitForAuthService() {
+  const deadline = Date.now() + TIMEOUT_MS;
+  let lastError: unknown;
 
-  // Hint: Use `globalThis` to pass variables to global teardown.
-  globalThis.__TEARDOWN_MESSAGE__ = '\nTearing down...\n';
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`${authServiceUrl}/`);
+      if (response.ok) return;
+      lastError = new Error(`Unexpected status ${response.status}`);
+    } catch (error) {
+      lastError = error;
+    }
+    await sleep(RETRY_DELAY_MS);
+  }
+
+  throw new Error(
+    `Auth service at ${authServiceUrl} did not become ready within ${TIMEOUT_MS / 1000}s: ${String(lastError)}`,
+  );
 };
-

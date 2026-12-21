@@ -1,159 +1,185 @@
 "use client";
 
-import useDeviceTracking from "apps/user-ui/src/hooks/useDeviceTracking";
-import useLocationTracking from "apps/user-ui/src/hooks/useLocationTracking";
-import useUser from "apps/user-ui/src/hooks/useUser";
-import { useStore } from "apps/user-ui/src/store";
-import { Loader2 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import React, { useState } from "react";
+import { Loader2 } from "lucide-react";
+import useCart from "apps/user-ui/src/hooks/useCart";
+import { apiErrorMessage, CartItem } from "apps/user-ui/src/api/commerce";
+import { formatMoney } from "apps/user-ui/src/utils/money";
+import RecommendedProducts from "apps/user-ui/src/shared/modules/recommendations/recommended-products";
+import { fetchForCart, recommendationKeys } from "apps/user-ui/src/api/recommendations";
+
+const PROBLEM_TEXT: Record<NonNullable<CartItem["problem"]>, string> = {
+  unavailable: "No longer available. Remove it to continue.",
+  insufficient_stock: "Not enough stock for this quantity.",
+};
 
 const CartPage = () => {
-  const { user } = useUser();
+  const cart = useCart();
+  const [error, setError] = useState<string | null>(null);
 
-  const location = useLocationTracking();
-  const deviceInfo = useDeviceTracking();
-  const router = useRouter();
-  const cart = useStore((state: any) => state.cart);
-  const [discountPercent, setDiscountPercent] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [selectedAddressId, setSelectedAddressId] = useState("");
-  const [discountAmount, setDiscountAmount] = useState(0);
-  const [couponCode, setCouponCode] = useState("");
-  const [discountedProductId, setDiscountedProductId] = useState("");
-
-  const removeFromCart = useStore((state: any) => state.removeFromCart);
-
-  const decreaseQuantity = (id: string) => {
-    useStore.setState((state: any) => ({
-      cart: state.cart.map((item: any) =>
-        item.id === id && item.quantity > 1
-          ? { ...item, quantity: item.quantity - 1 }
-          : item,
-      ),
-    }));
+  const run = (action: Promise<void>) => {
+    setError(null);
+    action.catch((err: unknown) => {
+      setError(
+        apiErrorMessage(
+          err,
+          "Your cart could not be updated. Please try again.",
+        ),
+      );
+    });
   };
 
-  const increaseQuantity = (id: string) => {
-    useStore.setState((state: any) => ({
-      cart: state.cart.map((item: any) =>
-        item.id === id ? { ...item, quantity: (item.quantity ?? 1) + 1 } : item,
-      ),
-    }));
-  };
-
-  const removeItem = (id: string) => {
-    removeFromCart(id, user, location, deviceInfo);
-  };
-
-  const subTotal = cart.reduce(
-    (total: number, item: any) => total + item.quantity * item.sale_price || 0,
-  );
+  // Guests see an estimate (computed in kobo); signed-in buyers see the
+  // server's subtotal.
+  const guestSubtotal =
+    cart.items.reduce(
+      (sum, item) => sum + Math.round(item.unitPrice * 100) * item.quantity,
+      0,
+    ) / 100;
+  const currency = cart.items[0]?.currency ?? "NGN";
+  const subtotalText = cart.subtotals
+    ? cart.subtotals
+        .map((s) => formatMoney(s.amount, s.currency))
+        .join(" + ") || formatMoney(0, currency)
+    : formatMoney(guestSubtotal, currency);
 
   return (
     <div className="w-full bg-white">
       <div className="md:w-[80%] w-[95%] mx-auto min-h-screen">
         <div className="pb-[50px]">
-          <h1 className="md:pt-[50px] font-medium text-[44px] leadind[1px] mb-[16px] font-Jost">
+          <h1 className="md:pt-[50px] font-medium text-[44px] leading-[1] mb-[16px] font-Jost">
             Shopping Cart
           </h1>
-          <Link href={"/"} className="text-[#55585b] hover:underline">
-            Home
-          </Link>
-          <span className="inline-block p-[1.5px] mx-1 bg-[#a8acb0] rounded-full"></span>
-          <span className="text-[#55585b]">Cart</span>
+          <nav aria-label="Breadcrumb">
+            <Link href="/" className="text-[#55585b] hover:underline">
+              Home
+            </Link>
+            <span className="inline-block p-[1.5px] mx-1 bg-[#a8acb0] rounded-full" />
+            <span className="text-[#55585b]">Cart</span>
+          </nav>
         </div>
 
-        {CartPage.length === 0 ? (
+        {error && (
+          <p role="alert" className="mb-4 text-red-600">
+            {error}
+          </p>
+        )}
+
+        {cart.isLoading ? (
+          <div className="flex justify-center py-20">
+            <Loader2 className="animate-spin" aria-label="Loading cart" />
+          </div>
+        ) : cart.items.length === 0 ? (
           <div className="text-center text-gray-600 text-lg">
-            Your cart is empty! Start adding products.
+            Your cart is empty.{" "}
+            <Link href="/" className="text-blue-600 underline">
+              Start shopping
+            </Link>
           </div>
         ) : (
           <div className="lg:flex items-start gap-10">
             <table className="w-full lg:w-[70%] border-collapse">
-              <thead className="bg-[#f1f3f4] rounded">
+              <thead className="bg-[#f1f3f4]">
                 <tr>
-                  <th className="py-3 text-left pl-4">Product</th>
-                  <th className="py-3 text-left pl-4">Price</th>
-                  <th className="py-3 text-left pl-4">Quantity</th>
-                  <th className="py-3 text-left pl-4">Action</th>
-                  <th className="py-3 text-left pl-4"></th>
+                  <th scope="col" className="py-3 text-left pl-4">
+                    Product
+                  </th>
+                  <th scope="col" className="py-3 text-left pl-4">
+                    Price
+                  </th>
+                  <th scope="col" className="py-3 text-left pl-4">
+                    Quantity
+                  </th>
+                  <th scope="col" className="py-3 text-left pl-4">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {cart?.map((item: any) => (
+                {cart.items.map((item) => (
                   <tr key={item.id} className="border-b border-b-[#0000000e]">
-                    <td className="flex items-center gap-4 p-4">
-                      <Image
-                        src={item?.images[0].url}
-                        alt={item.title}
-                        height={80}
-                        width={80}
-                        className="rounded"
-                      />
-                      <div className="flex flex-col">
-                        <span className="font-medium">{item.title}</span>
-                        {item?.selectedOptions && (
-                          <div className="text-sm text-gray-500">
-                            {item.selectedOptions?.color && (
-                              <span>
-                                Color: {}
-                                <span
-                                  style={{
-                                    backgroundColor:
-                                      item?.selectedOptions?.color,
-                                    width: "12px",
-                                    height: "12px",
-                                    borderRadius: "100%",
-                                    display: "inline-block",
-                                  }}
-                                />
-                              </span>
-                            )}
-                            {item?.selectedOptions.size && (
-                              <span className="ml-2">
-                                Size: {item?.selectedOptions?.size}
-                              </span>
-                            )}
-                          </div>
+                    <td className="p-4">
+                      <div className="flex items-center gap-4">
+                        {item.image ? (
+                          <Image
+                            src={item.image}
+                            alt={item.title}
+                            height={80}
+                            width={80}
+                            className="rounded"
+                          />
+                        ) : (
+                          <div className="w-[80px] h-[80px] rounded bg-gray-100" />
                         )}
+                        <div className="flex flex-col">
+                          <Link
+                            href={`/product/${item.slug}`}
+                            className="font-medium hover:underline"
+                          >
+                            {item.title}
+                          </Link>
+                          {(item.selectedOptions.color ||
+                            item.selectedOptions.size) && (
+                            <span className="text-sm text-gray-500">
+                              {item.selectedOptions.color && (
+                                <span className="inline-flex items-center gap-1">
+                                  Color:
+                                  <span
+                                    aria-label={item.selectedOptions.color}
+                                    className="inline-block w-3 h-3 rounded-full border"
+                                    style={{
+                                      backgroundColor:
+                                        item.selectedOptions.color,
+                                    }}
+                                  />
+                                </span>
+                              )}
+                              {item.selectedOptions.size && (
+                                <span className="ml-2">
+                                  Size: {item.selectedOptions.size}
+                                </span>
+                              )}
+                            </span>
+                          )}
+                          {item.problem && (
+                            <span className="text-sm text-red-600">
+                              {PROBLEM_TEXT[item.problem]}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </td>
-                    <td className="px-6 text-lg text-center">
-                      {item?.id === discountedProductId ? (
-                        <div className="flex flex-col items-center">
-                          <span className="line-through text-gray-500 text-sm">
-                            ${item.sale_price.toFixed(2)}
-                          </span>{" "}
-                          <span className="text-green-600 font-semibold">
-                            $
-                            {(
-                              (item.sale_price * (100 - discountPercent)) /
-                              100
-                            ).toFixed(2)}
-                          </span>
-                          <span className="text-xs text-gray-700 bg-white">
-                            Discount Applied
-                          </span>
-                        </div>
-                      ) : (
-                        <span>${item?.sale_price.toFixed(2)}</span>
-                      )}
+                    <td className="px-6 text-lg">
+                      {formatMoney(item.unitPrice, item.currency)}
                     </td>
                     <td>
                       <div className="flex justify-center items-center border border-gray-200 rounded-[20px] w-[90%] p-[2px]">
                         <button
-                          className="text-black cursor-pointer text-xl"
-                          onClick={() => decreaseQuantity(item?.id)}
+                          type="button"
+                          aria-label={`Decrease quantity of ${item.title}`}
+                          className="text-black text-xl px-2 disabled:opacity-40"
+                          disabled={item.quantity <= 1 || cart.isUpdating}
+                          onClick={() =>
+                            run(cart.setQuantity(item.id, item.quantity - 1))
+                          }
                         >
                           -
                         </button>
-                        <span className="px-4">{item?.quantity}</span>
+                        <span className="px-4" aria-live="polite">
+                          {item.quantity}
+                        </span>
                         <button
-                          className="text-black cursor-pointer text-xl"
-                          onClick={() => increaseQuantity(item?.id)}
+                          type="button"
+                          aria-label={`Increase quantity of ${item.title}`}
+                          className="text-black text-xl px-2 disabled:opacity-40"
+                          disabled={
+                            item.quantity >= item.stock || cart.isUpdating
+                          }
+                          onClick={() =>
+                            run(cart.setQuantity(item.id, item.quantity + 1))
+                          }
                         >
                           +
                         </button>
@@ -161,10 +187,12 @@ const CartPage = () => {
                     </td>
                     <td className="text-center">
                       <button
-                        className="text-[#818487] cursor-pointer hover:text-[#ff1826] transition duration-200"
-                        onClick={() => removeItem(item?.id)}
+                        type="button"
+                        className="text-[#818487] hover:text-[#ff1826] transition duration-200 disabled:opacity-40"
+                        disabled={cart.isUpdating}
+                        onClick={() => run(cart.remove(item.id))}
                       >
-                        x Remove
+                        Remove
                       </button>
                     </td>
                   </tr>
@@ -172,92 +200,46 @@ const CartPage = () => {
               </tbody>
             </table>
 
-            <div className="p-6 shadow-md w-full lg:w-[30%] bg-[#f9f9f9] rounded-lg">
-              {discountAmount > 0 && (
-                <div className="flex justify-between items-center text-[#010f1c] text-base font-medium pb-1">
-                  <span className="font-jost">
-                    Discount ({discountPercent}%)
-                  </span>
-                  <span className="text-green-600">
-                    - ${discountAmount.toFixed(2)}
-                  </span>
-                </div>
-              )}
-
+            <aside className="p-6 shadow-md w-full lg:w-[30%] bg-[#f9f9f9] rounded-lg mt-6 lg:mt-0">
               <div className="flex justify-between items-center text-[#010f1c] text-[20px] font-[550] pb-3">
                 <span className="font-jost">Subtotal</span>
-                <span>${(subTotal - discountAmount).toFixed(2)}</span>
+                <span>{subtotalText}</span>
               </div>
-              <hr className="my-4 text-slate-200" />
+              <p className="text-sm text-gray-500 mb-4">
+                Shipping is calculated at checkout.
+              </p>
 
-              <div className="mb-4">
-                <h4 className="mb-[7px] font-[500] text-[15px]">
-                  Have a Coupon?
-                </h4>
-                <div className="flex">
-                  <input
-                    type="text"
-                    value={couponCode}
-                    onChange={(e: any) => setCouponCode(e.target.value)}
-                    placeholder="Enter coupon code"
-                    className="w-full p-2 border border-gray-200 rounded-l-md focus:outline-none focus:border-blue-500"
-                  />
-                  <button
-                    className="bg-blue-500 cursor-pointer text-white px-4 rounded-r-md hover:bg-blue-600 transition-all"
-                    //  onClick={() => couponCodeapply}
+              {cart.signedIn ? (
+                cart.canCheckout ? (
+                  <Link
+                    href="/checkout"
+                    className="w-full flex items-center justify-center py-3 rounded-lg text-white bg-[#010f1c] hover:bg-[#0989FF] transition-all"
                   >
-                    Apply
-                  </button>
-                  {/* {error && (
-                    <p className="text-sm pt-2 text-red-500">{error}</p>
-                  )} */}
-                </div>
-                <hr className="my-4 text-slate-200" />
-
-                <div className="mt-4">
-                  <h4 className="mb-[7px] font-medium text-[15px]">
-                    Select Shipping Address
-                  </h4>
-
-                  <select
-                    className="w-full p-2 border border-gray-200 rounded-md focus:outline-none focus:border-blue-500"
-                    value={selectedAddressId}
-                    onChange={(e: any) => setSelectedAddressId(e.target.value)}
-                  >
-                    <option value="123">Home - New York - USA</option>
-                  </select>
-                </div>
-                <hr className="my-4 text-slate-200" />
-
-                <div className="mb-4">
-                  <h4 className="mb-[7px] font-medium text-[15px]">
-                    Select Payment Method
-                  </h4>
-
-                  <select className="w-full p-2 border border-gray-200 rounded-md focus:outline-none focus:border-blue-500">
-                    <option value="credit_card">Online Payment</option>
-                    <option value="cash_on_delivery">Cash on Delivery</option>
-                  </select>
-                </div>
-
-                <hr className="my-4 text-slate-200" />
-
-                <div className="flex justify-between items-center text-[#010f1c] text-[20px] font-[550] pb-3">
-                  <span className="font-jost">Total</span>
-                  <span>${(subTotal - discountAmount).toFixed(2)}</span>
-                </div>
-
-                <button
-                  disabled={loading}
-                  className="w-full flex items-center justify-center gap-2 cursor-pointer mt-4 py-3 bg-[#010f1c] text-white rounded-lg hover:bg-[#0989FF] transition-all"
+                    Proceed to Checkout
+                  </Link>
+                ) : (
+                  <p className="text-sm text-red-600">
+                    Fix the highlighted items to continue.
+                  </p>
+                )
+              ) : (
+                <Link
+                  href="/login"
+                  className="w-full flex items-center justify-center py-3 rounded-lg text-white bg-[#010f1c] hover:bg-[#0989FF] transition-all"
                 >
-                  {loading && <Loader2 className="animate-spin w-5 h-5" />}
-                  {loading ? "Redirecting ..." : "Proceed to Checkout"}
-                </button>
-              </div>
-            </div>
+                  Sign in to check out
+                </Link>
+              )}
+            </aside>
           </div>
         )}
+        {/* Based on what is in the cart right now; refreshed when it changes. */}
+        <RecommendedProducts
+          title="You might also need"
+          enabled={cart.signedIn && cart.items.length > 0}
+          queryKey={[...recommendationKeys.forCart, cart.items.map((item) => item.productId).sort().join(",")]}
+          fetcher={() => fetchForCart(5)}
+        />
       </div>
     </div>
   );

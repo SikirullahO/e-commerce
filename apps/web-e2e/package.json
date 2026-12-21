@@ -1,0 +1,16 @@
+{
+  "name": "@e-commerce/web-e2e",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "node setup/prepare.mjs && playwright test",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "bcryptjs": "^3.0.3",
+    "ioredis": "^5.8.2",
+    "pg": "^8.23.1"
+  }
+}

@@ -1,11 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
+import { isUnauthenticated } from "packages/utils/http";
 import axiosInstance from "../utils/axiosInstance";
 
-// fetch user data from API
+/** The signed-in user, or null for a visitor who is not signed in. */
 const fetchUser = async () => {
-  const response = await axiosInstance.get("/api/logged-in-user");
-
-  return response.data.user;
+  try {
+    const response = await axiosInstance.get("/api/logged-in-user");
+    return response.data.user;
+  } catch (error) {
+    if (isUnauthenticated(error)) return null;
+    throw error;
+  }
 };
 
 const useUser = () => {
@@ -18,6 +23,7 @@ const useUser = () => {
     queryKey: ["user"],
     queryFn: fetchUser,
     staleTime: 1000 * 60 * 5,
+    // Only network or server errors are worth retrying; "not signed in" is an answer.
     retry: 1,
   });
 

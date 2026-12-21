@@ -1,12 +1,14 @@
 import Header from "../shared/widgets/header";
+import Footer from "../shared/widgets/footer";
+import AssistantWidget from "../shared/widgets/assistant";
 import "./global.css";
 
 import { Poppins, Roboto } from "next/font/google";
 import Providers from "./providers";
 
 export const metadata = {
-  title: "Eshop",
-  description: "Eshop",
+  title: "Ebuy",
+  description: "Shop quality products from trusted sellers on Ebuy.",
 };
 
 const roboto = Roboto({
@@ -28,10 +30,14 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className={`${roboto.variable} ${poppins.variable} `}>
+      <body
+        className={`${roboto.variable} ${poppins.variable} min-h-screen flex flex-col bg-[#f5f5f5]`}
+      >
         <Providers>
           <Header />
-          {children}
+          <main className="flex-1">{children}</main>
+          <Footer />
+          <AssistantWidget />
         </Providers>
       </body>
     </html>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import React, { useRef, useState } from "react";
@@ -8,16 +8,19 @@ import { useForm } from "react-hook-form";
 import axios, { AxiosError } from "axios";
 import { countries } from "apps/seller-ui/src/utils/countries";
 import CreateShop from "apps/seller-ui/src/shared/modules/auth/create-shop";
-import { StripeLogo } from "apps/seller-ui/src/assets/svgs/stripe-logo";
+import ConnectBank from "apps/seller-ui/src/shared/modules/auth/connect-bank";
+
+// The policies are published on the storefront.
+const STOREFRONT = (process.env.NEXT_PUBLIC_USER_UI_LINK || "http://localhost:3000").replace(/\/+$/, "");
 
 const Signup = () => {
+  const queryClient = useQueryClient();
   const [activeStep, setActiveStep] = useState(1);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [showOtp, setShowOtp] = useState(false);
   const [canResend, setCanResend] = useState(true);
   const [timer, setTimer] = useState(60);
   const [otp, setOtp] = useState(["", "", "", ""]);
-  const [sellerId, setSellerId] = useState("");
   const [sellerData, setSellerData] = useState<FormData | null>(null);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -63,11 +66,13 @@ const Signup = () => {
       const response = await axios.post(
         `${process.env.NEXT_PUBLIC_SERVER_URI}/api/verify-seller`,
         { ...sellerData, otp: otp.join("") },
+        { withCredentials: true },
       );
       return response.data;
     },
-    onSuccess: (data) => {
-      setSellerId(data?.seller?.id);
+    onSuccess: () => {
+      // The seller is now signed in; drop any cached "not signed in" answer.
+      queryClient.removeQueries({ queryKey: ["seller"] });
       setActiveStep(2);
     },
   });
@@ -92,7 +97,7 @@ const Signup = () => {
     index: number,
     e: React.KeyboardEvent<HTMLInputElement>,
   ) => {
-    if (e.key == "Backspace" && !otp[index] && index > 0) {
+    if (e.key === "Backspace" && !otp[index] && index > 0) {
       inputRefs.current[index - 1]?.focus();
     }
   };
@@ -100,21 +105,6 @@ const Signup = () => {
   const resendOtp = () => {
     if (sellerData) {
       signupMutation.mutate(sellerData);
-    }
-  };
-
-  const connectStripe = async () => {
-    try {
-      const response = await axios.post(
-        `${process.env.NEXT_PUBLIC_SERVER_URI}/api/create-stripe-link`,
-        { sellerId },
-      );
-
-      if (response.data.url) {
-        window.location.href = response.data.url;
-      }
-    } catch (error) {
-      console.log("Stripe Connection Error:", error);
     }
   };
 
@@ -133,9 +123,9 @@ const Signup = () => {
               {step}
             </div>
             <span className="ml-[-15px]">
-              {step == 1
+              {step === 1
                 ? "Create Account"
-                : step == 2
+                : step === 2
                   ? "Setup Shop"
                   : "Connect Bank"}
             </span>
@@ -144,7 +134,7 @@ const Signup = () => {
       </div>
       {/* Steps content */}
       <div className="md:w-[480px] p-8 bg-white shadow rounded-lg">
-        {activeStep == 1 && (
+        {activeStep === 1 && (
           <>
             {!showOtp ? (
               <form onSubmit={handleSubmit(onSubmit)}>
@@ -154,7 +144,7 @@ const Signup = () => {
                 <label className="block text-gray-700 mb-1">Name</label>
                 <input
                   type="text"
-                  placeholder="sikirullah"
+                  placeholder="Your full name"
                   className="w-full p-2 border border-gray-300 outline-0 !rounded mb-1"
                   {...register("name", {
                     required: "Name is required",
@@ -169,7 +159,7 @@ const Signup = () => {
                 <label className="block text-gray-700 mb-1">Email</label>
                 <input
                   type="email"
-                  placeholder="support@becodemy.com"
+                  placeholder="you@example.com"
                   className="w-full p-2 border border-gray-300 outline-0 !rounded mb-1"
                   {...register("email", {
                     required: "Email is required",
@@ -265,6 +255,21 @@ const Signup = () => {
                 >
                   {signupMutation.isPending ? "Signing up ..." : "Signup"}
                 </button>
+                <p className="mt-3 text-center text-xs text-gray-500">
+                  By signing up you agree to the{" "}
+                  <a href={`${STOREFRONT}/seller-terms`} className="underline" target="_blank" rel="noreferrer">
+                    Seller Terms
+                  </a>
+                  ,{" "}
+                  <a href={`${STOREFRONT}/terms`} className="underline" target="_blank" rel="noreferrer">
+                    Terms of Service
+                  </a>{" "}
+                  and{" "}
+                  <a href={`${STOREFRONT}/privacy`} className="underline" target="_blank" rel="noreferrer">
+                    Privacy Policy
+                  </a>
+                  .
+                </p>
 
                 <p className="pt-3 text-center">
                   Already have an account?{" "}
@@ -324,21 +329,10 @@ const Signup = () => {
             )}
           </>
         )}
-        {activeStep == 2 && (
-          <CreateShop sellerId={sellerId} setActiveStep={setActiveStep} />
+        {activeStep === 2 && (
+          <CreateShop setActiveStep={setActiveStep} />
         )}
-        {activeStep == 3 && (
-          <div className="text-center">
-            <h3 className="text-2xl font-semibold">Withdraw Method</h3>
-            <br />
-            <button
-              className="w-full m-auto flex items-center justify-center gap-3 text-lg bg-[#334155] text-white py-2 rounded-lg"
-              onClick={connectStripe}
-            >
-              Connect Stripe <StripeLogo />
-            </button>
-          </div>
-        )}
+        {activeStep === 3 && <ConnectBank />}
       </div>
     </div>
   );
