@@ -17,6 +17,7 @@
     "db:status": "node scripts/migrate.mjs --status",
     "eval:agents": "jest -c packages/agents/eval/jest.config.cjs",
     "admin:create": "node scripts/create-admin.mjs",
+    "db:seed-demo": "node scripts/seed-demo.mjs",
     "auth-docs": "node apps/auth-service/src/swagger.js",
     "product-docs": "node apps/product-service/src/swagger.js",
     "load-test": "node scripts/load-test.mjs"
